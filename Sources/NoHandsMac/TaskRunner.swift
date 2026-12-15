@@ -607,11 +607,14 @@ public enum TaskOutcome: Equatable, Sendable {
         return .acted(failure: failure, ms: ms)
     }
 
-    /// The point-click rule on the batch's presses at points (`IrreversibleGuard.pressPoints`), hit-tested now.
+    /// The point-click rule on every press the batch makes (`IrreversibleGuard.pressTargets`): points hit-tested now,
+    /// known elements judged as the executor judges them at press time (NH-222).
     func pointVerdict(_ actions: [Action], labels: [Int: UIElementInfo], goal: String, pointer: CGPoint?) -> PointClickGuard.Verdict {
-        let points = IrreversibleGuard.pressPoints(actions, labels: labels, overlay: overlay.state, cursor: pointer)
-        guard !points.isEmpty else { return .run }
-        return PointClickGuard.verdict(points.map { executor.ax.hitTest(at: $0) }, goal: goal, pointLike: true)
+        let targets = IrreversibleGuard.pressTargets(actions, labels: labels, overlay: overlay.state, cursor: pointer)
+        guard !targets.isEmpty else { return .run }
+        let ax = executor.ax
+        let hits = targets.map { PointClickGuard.hits(known: $0.element, at: $0.point, hitTest: ax.hitTest(at:)) }
+        return PointClickGuard.verdict(hits, goal: goal, pointLike: true)
     }
 
     /// The verbs to say yes to: the guard's, then the point rule's asks, without repeats; nil when neither asks.

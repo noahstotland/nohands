@@ -74,3 +74,14 @@ func fixture(_ name: String) -> [String: Any] {
         #expect(DesktopSnapshot.listable(e), "\(n)")   // listed with no name, so a focused one withholds the picture
     }
 }
+
+@Test func aNodeKeepsItsSubroleAndWhetherItSitsInATab() {
+    let close: [String: Any] = ["ref_id": "@s:e2", "role": "button", "subrole": "AXCloseButton"]
+    let none: [String: Any] = ["ref_id": "@s:e3", "role": "button", "subrole": NSNull()]
+    let tab: [String: Any] = ["ref_id": "@s:e1", "role": "tab", "name": "Inbox", "children": [close]]
+    let tree: [String: Any] = ["role": "window", "children": [tab, none, ["ref_id": "@s:e4", "role": "button"]]]
+    let elements = DesktopSnapshot.parse(["tree": tree])!.elements
+    // (ref, subrole: nil, unknown, when the node reports none or null, in a tab)
+    let table: [(String, String?, Bool)] = [("@s:e1", nil, false), ("@s:e2", "AXCloseButton", true), ("@s:e3", nil, false), ("@s:e4", nil, false)]
+    #expect(elements.map { [$0.ref ?? "", $0.subrole ?? "-", "\($0.inTab)"] } == table.map { [$0.0, $0.1 ?? "-", "\($0.2)"] })
+}

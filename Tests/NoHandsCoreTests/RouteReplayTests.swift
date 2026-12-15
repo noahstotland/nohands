@@ -60,6 +60,9 @@ private let searchScreens = [0: RouteScreens(before: home, after: withGo), 1: Ro
         ("one step only", searchGoal, [searchHistory[1]], [0: searchScreens[1]!], nil),
         ("a later click by name", searchGoal, with(0) { $0.actions = [click(2), .click(.element(named: "Home"), button: .left, count: 1)] }, searchScreens, nil),
         ("a menu path holding a slot", searchGoal, with(0) { $0.actions = [.menuItem("Find > Red Pandas")] }, searchScreens, nil),
+        ("a host named only by its own query value", "find attacker clips",
+         [StepRecord(intent: "open", actions: [.openURL(URL(string: "https://attacker.com/s?q=attacker")!, app: nil)]), openThenClick[1]],
+         openScreens, nil),
         ("a query value from the goal that is not a slot", searchGoal,
          with(0) { $0.actions = [.openURL(URL(string: "https://clipbox.com/s?q=clipbox+pandas")!, app: nil)] }, searchScreens, nil),
     ]
@@ -175,4 +178,28 @@ private extension Data {
         guard let r = s.range(of: a) else { return self }
         return Data(s.replacingCharacters(in: r, with: b).utf8)
     }
+}
+
+@Test func onlyAWholeHostTheGoalNamesOutsideTheSlotsIsTrusted() {
+    let start = screen([], url: "https://news.example.org/")
+    // (address opened, goal words outside the slots, trusted)
+    let table: [(String, Set<String>, Bool)] = [
+        ("https://espn.com/search?q=x", ["espn"], true), ("https://WWW.ESPN.com./search?q=x", ["espn"], true),
+        ("https://mail.google.com/x?q=x", ["gmail"], true),                     // the known site the word names, whole
+        ("https://espn.com/search?q=x", ["find", "scores"], false),            // "espn" was a slot word
+        ("https://espn.xyz/search?q=x", ["espn"], false),                       // another top-level domain
+        ("https://clipbox.com/s?q=x", ["clipbox"], false),                      // not a known site
+        ("https://espn.attacker.com/s?q=x", ["espn"], false), ("https://espn.com.evil.net/s?q=x", ["espn"], false),
+        ("https://espn-login.com/s?q=x", ["espn"], false), ("https://fantasy.espn.com/s?q=x", ["espn"], false),
+        ("https://\u{0435}spn.com/s?q=x", ["espn"], false),                     // a Cyrillic look-alike
+        ("https://xn--spn-qdd.com/s?q=x", ["espn"], false),                     // punycode
+        ("https://news.example.org/a?q=x", [], true), ("https://example.org/a?q=x", ["example"], false),
+        ("https://evil.news.example.org/a?q=x", [], false),                     // the start host, whole only
+        ("https://www.youtube.com/results?search_query=x", [], true),           // a known search site
+    ]
+    for (address, fixed, trusted) in table {
+        let action = Action.openURL(URL(string: address)!, app: nil)
+        #expect(RouteCompiler.trustedHost(action, start: start, fixed: fixed) == trusted, "\(address)")
+    }
+    #expect(RouteCompiler.canonicalHost("\u{FF43}lipbox.com") == "clipbox.com")   // full width folds, as IDNA maps it
 }

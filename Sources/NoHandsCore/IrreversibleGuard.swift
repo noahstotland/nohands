@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 /// What the executor checks just before it presses something in a model step: the goal, and the verbs the user
 /// already said yes to for this step.
@@ -187,34 +188,111 @@ public enum IrreversibleGuard {
         }?.name
     }
 
-    /// The screen points `actions` press at that are not a label (NH-217): a click at a point, at the cursor (where a
-    /// move in the step, or `cursor`, the real pointer, left it), on a grid cell, a mouse press or release, and a drag's end at a
-    /// point, an offset or a grid cell. The point-click rule hit-tests each before the step runs. A press whose point is
-    /// unknown (the pointer is) is left to the press-time check.
+    /// The screen points `actions` press at that are not a known element (NH-217): the points of `pressTargets`.
     public static func pressPoints(_ actions: [Action], labels: [Int: UIElementInfo], overlay: OverlayState = .none,
                                    cursor: CGPoint?) -> [CGPoint] {
+        pressTargets(actions, labels: labels, overlay: overlay, cursor: cursor).compactMap { $0.element == nil ? $0.point : nil }
+    }
+
+    /// How an action presses something on screen (NH-222). The switch has no default, so a new action cannot compile
+    /// without saying how it presses, and the test that walks the click fallbacks reads it.
+    public enum PressRoute: Equatable, Sendable {
+        /// Presses nothing on screen, or only through its own guarded route (menu items and `click_in` by their title
+        /// at press time, tabs and windows by `BrowserTabs.guarded`, keys by `ShortcutGuard`).
+        case none
+        /// A click, mouse press or release, or drag end: at a point, or on a label or name.
+        case press
+        /// An element action that clicks the element's centre when agent-desktop cannot act on it.
+        case clickFallback
+        /// A pointer move: a press only while a button is held (the release lands there).
+        case move
+    }
+
+    public static func pressRoute(_ action: Action) -> PressRoute {
+        switch action {
+        case .click, .pressMouse, .releaseMouse, .drag: return .press
+        case .setValue, .typeInto, .clearField, .setChecked, .setExpanded, .focusElement: return .clickFallback
+        case .moveCursor: return .move
+        case .typeText, .pressKey, .scroll, .showGrid, .zoomGrid, .showLabels, .hideOverlay, .setMode, .setSpokenFeedback,
+             .openApp, .openFile, .openURL, .moveWindow, .search, .searchSite, .findOnPage, .wait, .checkMedia, .ignore,
+             .look, .selectOption, .scrollTo, .scrollIn, .clickIn, .menuItem, .closeApp, .windowAction, .clipboardSet,
+             .readClipboard, .readPage, .readValue, .readNotifications, .dismissNotifications, .waitFor, .closeTab,
+             .closeWindow, .selectTab, .goToTab, .closeOtherTabs, .listTabs, .editText, .rewriteText, .media, .volume,
+             .system:
+            return .none
+        }
+    }
+
+    /// One press a step makes, as known before it runs: at a screen point, or on a known element.
+    public struct PressTarget: Equatable, Sendable {
+        public var point: CGPoint?
+        public var element: UIElementInfo?
+        public init(point: CGPoint? = nil, element: UIElementInfo? = nil) { self.point = point; self.element = element }
+    }
+
+    /// Every press `actions` make (NH-222), following the step's pointer as `held` does: a click at a point, at the
+    /// cursor (where a move in the step, or `cursor`, the real pointer, left it) or on a grid cell, a mouse press or
+    /// release, a drag's end, and a pointer move while the step holds a button down, as points; a click or drag end on
+    /// a label, badge number or name, and an element action with a click fallback, as the elements they may land on
+    /// (every element a name could mean, and for an element action every label whose title holds the name, as
+    /// agent-desktop's find may pick). The point-click rule judges each before the step runs. A press whose point is
+    /// unknown (the pointer is) is left to the press-time check.
+    public static func pressTargets(_ actions: [Action], labels: [Int: UIElementInfo], overlay: OverlayState = .none,
+                                    cursor: CGPoint?) -> [PressTarget] {
         var walk = Walk(labels: labels, overlay: overlay, pointer: cursor)
         var grid = false
         if case .grid = overlay { grid = true }
-        var points: [CGPoint] = []
+        var holding = false
+        var out: [PressTarget] = []
+        func at(_ p: CGPoint?) { if let p { out.append(PressTarget(point: p)) } }
+        func on(_ e: UIElementInfo?) { if let e { out.append(PressTarget(element: e)) } }
+        func named(_ name: String, contains: Bool) {
+            Self.named(name, in: labels).candidates.forEach(on)
+            if contains { containing(name, in: labels).forEach(on) }
+        }
+        func element(_ t: ElementTarget) {
+            switch t {
+            case .label(let n): on(labels[n])
+            case .named(let name): named(name, contains: true)
+            }
+        }
+        func moved(_ to: MoveTarget) {
+            switch to {
+            case .point, .relative, .screenCenter: at(walk.point(to))
+            case .numbered where grid: at(walk.point(to))
+            case .numbered(let n): on(walk.numbered(n))
+            case .label(let n): on(labels[n])
+            case .element(let name): named(name, contains: false)
+            }
+        }
         for action in actions {
-            var at: CGPoint?
-            switch action {
-            case .click(.point(let p), _, _): at = p
-            case .click(.cursor, _, _), .pressMouse, .releaseMouse: at = walk.pointer
-            case .click(.numbered(let n), _, _) where grid: at = walk.point(.numbered(n))
-            case .drag(_, let to):
-                switch to {
-                case .point, .relative: at = walk.point(to)
-                case .numbered where grid: at = walk.point(to)
+            switch pressRoute(action) {
+            case .press:
+                switch action {
+                case .click(.point(let p), _, _): at(p)
+                case .click(.cursor, _, _), .releaseMouse: at(walk.pointer)
+                case .pressMouse: at(walk.pointer); holding = true
+                case .click(.numbered(let n), _, _): if grid { at(walk.point(.numbered(n))) } else { on(walk.numbered(n)) }
+                case .click(.label(let n), _, _): on(labels[n])
+                case .click(.element(let name), _, _): named(name, contains: false)
+                case .drag(_, let to): moved(to)
                 default: break
                 }
-            default: break
+                if case .releaseMouse = action { holding = false }
+            case .clickFallback:
+                switch action {
+                case .setValue(let t, _), .typeInto(let t, _), .clearField(let t), .setChecked(let t, _), .setExpanded(let t, _),
+                     .focusElement(let t):
+                    element(t)
+                default: break
+                }
+            case .move:
+                if holding, case .moveCursor(let to) = action { moved(to) }
+            case .none: break
             }
-            if let at { points.append(at) }
             _ = walk.step(action)
         }
-        return points
+        return out
     }
 
     /// The smallest observed element whose frame holds `point`; nil when none does.
@@ -556,7 +634,7 @@ public enum IrreversibleGuard {
     /// The labels whose title holds `name` (any case): what agent-desktop's contains step may pick.
     private static func containing(_ name: String, in labels: [Int: UIElementInfo]) -> [UIElementInfo] {
         let q = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return q.isEmpty ? [] : labels.values.filter { $0.title.lowercased().contains(q) }
+        return q.isEmpty ? [] : labels.keys.sorted().compactMap { labels[$0] }.filter { $0.title.lowercased().contains(q) }
     }
 
     private static func isNamed(_ action: Action) -> Bool {

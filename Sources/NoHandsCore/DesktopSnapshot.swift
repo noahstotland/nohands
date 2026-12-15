@@ -38,25 +38,32 @@ public struct DesktopSnapshot: Equatable, Sendable {
     public static func parse(_ data: [String: Any]) -> DesktopSnapshot? {
         guard let tree = data["tree"] as? [String: Any] else { return nil }
         var elements: [UIElementInfo] = []
-        func walk(_ node: [String: Any]) {
+        func walk(_ node: [String: Any], inTab: Bool) {
+            let role = node["role"] as? String ?? ""
+            let subrole = Self.subrole(node)
             if let ref = node["ref_id"] as? String {
-                let role = node["role"] as? String ?? ""
                 // A password field: marked so no picture is taken while it has focus, and its value is never kept.
-                let secure = ElementRules.isSecureDesktopNode(role: role, subrole: node["subrole"] as? String)
+                let secure = ElementRules.isSecureDesktopNode(role: role, subrole: subrole)
                 elements.append(UIElementInfo(
                     id: elements.count + 1, frame: frame(node["bounds"]),
                     title: node["name"] as? String ?? "", role: role,
                     ref: ref, value: secure ? nil : value(node["value"]),
-                    states: (node["states"] as? [String] ?? []) + (secure ? ["secure"] : [])))
+                    states: (node["states"] as? [String] ?? []) + (secure ? ["secure"] : []),
+                    subrole: subrole, inTab: inTab))
             }
-            for child in node["children"] as? [[String: Any]] ?? [] { walk(child) }
+            let tab = inTab || [role, subrole ?? ""].contains { ["tab", "tabbutton"].contains(PointClickGuard.plain($0)) }
+            for child in node["children"] as? [[String: Any]] ?? [] { walk(child, inTab: tab) }
         }
-        walk(tree)
+        walk(tree, inTab: false)
         let window = data["window"] as? [String: Any]
         return DesktopSnapshot(app: data["app"] as? String ?? "", snapshotID: data["snapshot_id"] as? String ?? "",
                                windowID: window?["id"] as? String, windowTitle: window?["title"] as? String,
                                complete: data["complete"] as? Bool ?? true, elements: elements)
     }
+
+    /// A node's subrole as reported; nil when the node reports none or null, which the press check treats as unknown
+    /// (NH-222): agent-desktop could write null for a subrole it failed to read.
+    static func subrole(_ node: [String: Any]) -> String? { node["subrole"] as? String }
 
     private static func frame(_ v: Any?) -> CGRect {
         guard let b = v as? [String: Any], let x = b["x"] as? Double, let y = b["y"] as? Double,
