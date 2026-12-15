@@ -1,5 +1,11 @@
 # Release notes
 
+## 2026-12-15 act on speech sooner: partial transcripts, endpoint by command, instant stop (NH-205) (#211)
+
+Merged 2026-12-15 05:14 UTC.
+
+NoHands acts sooner on short commands that are easy to undo, such as scrolling, showing numbers or switching mode: it now waits about 200 ms of silence instead of about half a second. While a task runs, saying "stop" stops it as you finish the word. Commands that close or delete things now wait the full pause, so you can still go on speaking.
+
 ## 2026-12-15 Replay a task done before without the model, checking each step (NH-213) (#215)
 
 Merged 2026-12-15 05:07 UTC.
