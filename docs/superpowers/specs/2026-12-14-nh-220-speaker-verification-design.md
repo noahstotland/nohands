@@ -1,8 +1,9 @@
 # NH-220: Only act on the enrolled voice; drop the app's own speech by sound
 
 **Date:** 2026-12-14
-**Status:** Approved
+**Status:** Shipped
 **Ticket:** [NH-220](https://github.com/noahstotland/nohands/issues/220)
+**Shipped:** in PR #223, as specified
 
 ## Goal
 
@@ -85,7 +86,7 @@ records the microphone without echo cancellation. The audio is never written to 
   audio of the matching job from where the last take of that segment stopped (an early close followed by more speech
   in the same segment is not scored twice), then forgets that job and everything older. Entries older than 30 s or
   beyond 32 are pruned. A merged transcript is scored on its last segment.
-- `@MainActor VoiceGate { print, embedder, thresholds, tap }`, `verdict(for:trace:kind:speaker:)`: a stop returns at
+- `@MainActor VoiceGate { print, embedder, thresholds, tap }`, `verdict(for:kind:speaker:)`: a stop returns at
   once without audio work; otherwise it takes the clip, embeds it once, scores it against the print and, when
   `SpeakerRule.isSpeaking` holds for the speaker's current line, against NoHands' own voice print, then asks
   `SpeakerRule.verdict`. It logs the score, length and verdict (numbers only). A missing clip or failed embedding is
@@ -103,7 +104,7 @@ records the microphone without echo cancellation. The audio is never written to 
 
 ### Mac: `VoicePipeline.swift` (narrow edits)
 
-- `setVoicePrint(_:embedder:)` builds or clears the gate (and turns the tap on or off). Without a print there is no
+- `setVoicePrint(_:)` builds or clears the gate (and turns the tap on or off) with the pipeline's `speakerEmbedder`, which the app sets to its own shared one. Without a print there is no
   gate and nothing below runs.
 - `start()`: the recognizer-job loop records each job into the tap (one line).
 - `handle`: after the text echo check and before the job is routed, `voiceGateDrops(text, trace:)`; a dropped
@@ -176,10 +177,10 @@ handed to the pipeline.
   no score), one for `commandClass` (stop, guarded and ordinary phrases in command and dictation), one for `isSpeaking`.
 - `VoicePrintTests`: one table for `decode` (valid, wrong version, model, count, non-finite, length, phrases, junk),
   plus mean-of-embeddings and score.
-- `SpeakerTapTests`: one table-driven test for `take` (exact instant, early close then full pass, unknown instant).
-- `VoicePipelineTests`: with a fake embedder, another voice is dropped and logged without words, a stop passes from
+- `VoiceGateTests` (Mac): one table-driven test for `SpeakerTap.take` (exact instant, early close then full pass,
+  unknown instant); with a fake embedder, another voice is dropped and logged without words, a stop passes from
   any voice, and with no print nothing changes.
 - `AppConfigTests`: one table for the three keys (defaults, clamps, order, wrong type).
-- `VoicePrintStoreTests`: save then load round trip in a temp folder with modes 700/600, delete.
+- `VoiceGateTests`: save then load round trip in a temp folder with modes 700/600, delete.
 - Manual (not run here: needs the microphone or a running app): enrollment from the menu and from `nohands-cli enroll`;
   another person's command ignored with the row shown; NoHands' own spoken line ignored by sound; Delete Voice Print.
