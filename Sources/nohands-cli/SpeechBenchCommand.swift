@@ -2,13 +2,15 @@ import Foundation
 import NoHandsCore
 import NoHandsMac
 
-// `speech-bench <dir> [--real-time] [--json <file>] [--user-config] [--partials on|off] [--end-of-turn on|off] [--verbose]`:
+// `speech-bench <dir> [--real-time] [--json <file>] [--user-config] [--partials on|off] [--end-of-turn on|off|measure]
+// [--verbose]`:
 // replays every file
 // of a corpus folder through the app's speech path (VAD, partial transcripts and the short pause, early close,
 // recognizer, vocabulary, merge window, stop check, mode machine, grammar), scores it against the manifest and prints
 // the tables. `--partials` overrides `partialTranscripts` (off is the path from before partial transcripts).
 // `--end-of-turn` overrides `endOfTurnModel` (NH-228): the end-of-utterance model is loaded, used as the app uses it, and
-// also fed each file alone, for the table of when it marks the end beside the silence rule. Each pack phrase is replayed
+// also fed each file alone, for the table of when it marks the end beside the silence rule; `measure` only feeds it each
+// file alone, so the table's time saved is against the silence rule. Each pack phrase is replayed
 // with its manifest `app` as the front app. Executes
 // nothing and calls no model. `--enroll <voice>` adds the speaker check (NH-220, see `SpeakerBench`): files in that
 // voice are the enrolled set, the others the second-speaker set, and `"self": true` phrases of `--phrases` (default
@@ -19,6 +21,7 @@ func speechBench(_ args: [String]) async -> Int32 {
     var realTime = false, userConfig = false, verbose = false
     var partials: Bool?
     var endOfTurnFlag: Bool?
+    var measureOnly = false
     var enrollVoice: String?, systemVoice = "Samantha", phraseFile = defaultPhraseFile
     var jsonPath = (dir as NSString).appendingPathComponent("speech-bench.json")
     var rest = Array(args.dropFirst())
@@ -34,9 +37,10 @@ func speechBench(_ args: [String]) async -> Int32 {
             rest.removeFirst()
             partials = value == "on"
         case "--end-of-turn":
-            guard let value = rest.first, value == "on" || value == "off" else { usage() }
+            guard let value = rest.first, ["on", "off", "measure"].contains(value) else { usage() }
             rest.removeFirst()
-            endOfTurnFlag = value == "on"
+            endOfTurnFlag = value != "off"
+            measureOnly = value == "measure"
         case "--enroll": guard !rest.isEmpty else { usage() }; enrollVoice = rest.removeFirst()
         case "--system-voice": guard !rest.isEmpty else { usage() }; systemVoice = rest.removeFirst()
         case "--phrases": guard !rest.isEmpty else { usage() }; phraseFile = rest.removeFirst()
@@ -75,7 +79,7 @@ func speechBench(_ args: [String]) async -> Int32 {
     }
     print("files=\(entries.count) asr=\(config.asrModelVersion) silenceMs=\(config.silenceMs) earlySilenceMs=\(config.earlySilenceMs) "
           + "mergeWindowMs=\(config.mergeWindowMs) partials=\(config.partialTranscripts ? "on" : "off") shortPauseMs=\(config.shortPauseMs) "
-          + "endOfTurn=\(endOfTurn == nil ? "off" : "on") mode=\(realTime ? "real-time" : "fast") config=\(userConfig ? "user" : "defaults") "
+          + "endOfTurn=\(endOfTurn == nil ? "off" : measureOnly ? "measure" : "on") mode=\(realTime ? "real-time" : "fast") config=\(userConfig ? "user" : "defaults") "
           + "load=\(ms(t0.duration(to: .now)))ms")
 
     let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("nohands-speakers-\(UUID().uuidString)")
@@ -111,7 +115,7 @@ func speechBench(_ args: [String]) async -> Int32 {
             report = try await EndpointReplay.run(samples: samples, config: config, transcriber: asr, mode: mode,
                                                   realTime: realTime, trueEnd: entry.speechEnd,
                                                   known: entry.known.map(KnownTargets.init) ?? .none, frontmost: entry.app,
-                                                  endOfTurn: endOfTurn)
+                                                  endOfTurn: measureOnly ? nil : endOfTurn)
             heard = report?.emitted ?? []
             if entry.expect == .stop, let ms = report?.fastStopMs { fastStops.append(ms) }
         } catch {
@@ -164,7 +168,8 @@ func speechBench(_ args: [String]) async -> Int32 {
     if endOfTurn != nil {
         print("")
         print("end-of-utterance model beside the silence rule (marked: files it marked the end in; early: before the true end;")
-        print("saved: measured close minus its mark, floored at the short pause, on files it marked after the end)")
+        print("saved: this run's close minus its mark, floored at the short pause, on files it marked after the end;")
+        print("with --end-of-turn measure this run's close is the silence rule's)")
         for row in EndOfTurnRow.grouped(results, by: { $0.expect.rawValue }, floorMs: Double(config.shortPauseMs)) {
             print("   \(sanitized(row.key).padding(toLength: 11, withPad: " ", startingAt: 0)) files=\(row.files) marked=\(row.marked) "
                   + "early=\(row.early) saved p50=\(LatencyStats.format(row.savedP50Ms)) p95=\(LatencyStats.format(row.savedP95Ms))")

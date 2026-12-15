@@ -1,6 +1,7 @@
 import AVFoundation
 import FluidAudio
 import Foundation
+import NoHandsCore
 
 /// Hears whether the speaker has finished an utterance, from the audio itself (NH-228).
 public protocol EndOfTurnDetecting: Sendable {
@@ -53,44 +54,77 @@ public actor EndOfTurnModel: EndOfTurnDetecting {
     public func reset() async { await manager.reset() }
 }
 
-/// Feeds the end-of-utterance detector from the recognizer jobs of the audio stage (`SpeechFrontEnd`), so the app and
-/// the bench judge the same audio. A job's segment holds its utterance from the start, so the detector hears each open
-/// utterance once, from its first word, and nothing between utterances (no cost while nobody speaks). A closed or
-/// abandoned utterance resets it. `pause` and `early` jobs are tagged with what it says at that point of the audio;
-/// with no detector nothing is fed or tagged.
+/// Feeds the end-of-utterance detector from the audio stage (`SpeechFrontEnd`), so the app and the bench judge the same
+/// audio. The first recognizer job of an utterance gives its audio from the start (a job's segment holds it); after
+/// that each microphone piece is fed as it comes, until the utterance closes or is abandoned, which resets the detector.
+/// Nothing is fed between utterances (no cost while nobody speaks). `pause` and `early` jobs are tagged with what the
+/// detector says at that point. When it marks the end only after those passes went by, one more `pause` pass is added
+/// at that moment, over everything heard so far, tagged as the end of the turn: never sooner than the short pause or
+/// the early close, which have already passed, and only while it would come at least half a second before the full
+/// silence (`silenceMs`): later, it saves little and decodes the speech a second time over a different window, which
+/// can hear it differently. With no detector nothing is fed or tagged.
 struct EndOfTurnFeed {
     let detector: (any EndOfTurnDetecting)?
     private var segment: Int?
-    private var fed = 0
     private var ended = false
+    /// The end was offered to the merge buffer (a tagged pass), or a pause or early pass has gone by.
+    private var offered = false
+    private var passed = false
+    /// The latest partial or pause pass's segment (it holds the audio up to its piece), and the pieces since.
+    private var base: UtteranceSegment?
+    private var since: [Float] = []
+    /// The added pass runs only while fewer samples than this came after the latest partial or pause pass.
+    private let latest: Int
 
-    init(detector: (any EndOfTurnDetecting)?) { self.detector = detector }
+    init(detector: (any EndOfTurnDetecting)?, silenceMs: Int = 1000) {
+        self.detector = detector
+        latest = max(0, silenceMs - 500) * 16
+    }
 
-    mutating func tag(_ jobs: [VoicePipeline.ASRJob]) async -> [VoicePipeline.ASRJob] {
+    /// The jobs one microphone `piece` produced, tagged, plus the added pass if the detector marked the end with it.
+    mutating func step(_ jobs: [VoicePipeline.ASRJob], piece: [Float]) async -> [VoicePipeline.ASRJob] {
         guard let detector else { return jobs }
         var out = jobs
+        var pieceHeard = false
         for i in out.indices {
             let job = out[i]
             switch job.kind {
             case .full, .abandoned:
                 if segment != nil { await detector.reset() }
                 segment = nil
-                fed = 0
-                ended = false
+                base = nil
             case .partial, .pause, .early:
                 if job.segment.id != segment {
                     if segment != nil { await detector.reset() }
                     segment = job.segment.id
-                    fed = 0
                     ended = false
+                    offered = false
+                    passed = false
+                    ended = await detector.feed(job.segment.samples)   // the utterance so far, this piece included
+                    pieceHeard = true
+                } else if !pieceHeard {
+                    ended = await detector.feed(piece)                 // judged with this piece heard
+                    pieceHeard = true
                 }
-                let samples = job.segment.samples
-                if samples.count > fed {
-                    ended = await detector.feed(Array(samples[fed...]))
-                    fed = samples.count
+                if job.kind != .early {   // a partial or pause segment runs to this piece; an early one stops at a VAD chunk
+                    base = job.segment
+                    since = []
                 }
-                if job.kind != .partial { out[i].endOfTurn = ended }
+                guard job.kind != .partial else { continue }
+                out[i].endOfTurn = ended
+                passed = true
+                if ended { offered = true }
             }
+        }
+        guard segment != nil else { return out }
+        if !pieceHeard { ended = await detector.feed(piece) }
+        if !jobs.contains(where: { $0.kind == .partial || $0.kind == .pause }) { since += piece }
+        if ended, passed, !offered, let base, since.count < latest {
+            offered = true
+            var job = VoicePipeline.ASRJob(kind: .pause, segment: UtteranceSegment(id: base.id, samples: base.samples + since,
+                                                                                 voicedEnd: base.voicedEnd), at: .now)
+            job.endOfTurn = true
+            out.append(job)
         }
         return out
     }

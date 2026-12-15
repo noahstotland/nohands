@@ -606,14 +606,17 @@ import NoHandsCore
         let speakerTap = self.speakerTap
         let cadence = OSAllocatedUnfairLock(initialState: PartialCadence())
         let endOfTurn = partials && config.endOfTurnModel ? endOfTurnModel() : nil
+        let silenceMs = config.silenceMs
         let vadTask = Task.detached {
             var front = SpeechFrontEnd(vad: vad, merge: merge, partials: partials, shortPauseMs: shortPauseMs, cadence: cadence)
             var turns = EndOfTurnFeed(detector: nil)
             for await piece in chunks {
                 // The end-of-utterance model is used once it has loaded (NH-228); until then, or if it can't load, the
                 // waits are by silence only.
-                if turns.detector == nil, let model = endOfTurn?.withLock({ $0 }) { turns = EndOfTurnFeed(detector: model) }
-                for job in await turns.tag(front.feed(piece).jobs) {
+                if turns.detector == nil, let model = endOfTurn?.withLock({ $0 }) {
+                    turns = EndOfTurnFeed(detector: model, silenceMs: silenceMs)
+                }
+                for job in await turns.step(front.feed(piece).jobs, piece: piece) {
                     if job.kind != .abandoned { speakerTap.record(job) }   // no audio, no transcript
                     let dropped = utterances.push(job, Self.queuePriority(job.kind))
                     guard !dropped.isEmpty else { continue }

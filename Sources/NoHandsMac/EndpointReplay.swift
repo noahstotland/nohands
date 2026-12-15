@@ -123,7 +123,7 @@ public enum EndpointReplay {
         var front = SpeechFrontEnd(vad: vad, merge: merge, partials: config.partialTranscripts, shortPauseMs: config.shortPauseMs,
                                    cadence: cadence)
         await endOfTurn?.reset()
-        var turns = EndOfTurnFeed(detector: config.partialTranscripts ? endOfTurn : nil)
+        var turns = EndOfTurnFeed(detector: config.partialTranscripts ? endOfTurn : nil, silenceMs: config.silenceMs)
         let piece = config.partialTranscripts ? 1024 : SpeechFrontEnd.vadChunk
         // Every pass over an open segment (partial, pause, early), by its sample count: where in the audio it was asked for.
         var openPasses: [(kind: VoicePipeline.ASRJob.Kind, id: Int, samples: Int, chunkEnd: Double)] = []
@@ -139,7 +139,7 @@ public enum EndpointReplay {
             let due = start + .milliseconds(Int(chunkEnd * 1000))
             if realTime, due > .now { try await Task.sleep(until: due, clock: .continuous) }
             var step = await front.feed(chunk)
-            step.jobs = await turns.tag(step.jobs)
+            step.jobs = await turns.step(step.jobs, piece: chunk)
             if let segment = step.closed {
                 fullSegment = segment
                 fullChunkEnd = chunkEnd
