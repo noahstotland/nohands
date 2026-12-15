@@ -35,7 +35,7 @@ private func click(_ t: ClickTarget, _ b: MouseButton = .left, _ n: Int = 1) -> 
         ("click number five", click(.numbered(5))), ("click on 5", click(.numbered(5))), ("click the 5", click(.numbered(5))),
         ("double click on twelve", click(.numbered(12), .left, 2)), ("right click number 3", click(.numbered(3), .right)),
         ("click won", click(.numbered(1))), ("click ate", click(.numbered(8))), ("zoom fore", [.zoomGrid(4)]),
-        ("tab tu", [.goToTab(.number(2))]),
+        ("tab tu", [.goToTab(.number(2))]), ("um click the uh the send button", click(.element(named: "send button"))),
         // Unchanged or left alone: a name stays a name, a homophone that is a plausible name stays one, nothing to click.
         ("click the save", click(.element(named: "save"))), ("click to", click(.numbered(2))), ("click free", click(.element(named: "free"))),
         ("click number pad", click(.element(named: "number pad"))), ("click on", nil), ("won", nil), ("ate", nil),

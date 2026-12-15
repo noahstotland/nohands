@@ -709,7 +709,7 @@ public struct CommandGrammar: Sendable {
             return [.click(.numbered(n), button: button, count: count)]
         }
         var name = rest
-        if name.first == "the" { name.removeFirst() }
+        while name.first == "the" { name.removeFirst() }   // "click the uh the save button": a repeated "the" too
         guard !name.isEmpty else { return nil }
         return [.click(.element(named: name.joined(separator: " ")), button: button, count: count)]
     }
