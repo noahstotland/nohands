@@ -171,6 +171,15 @@ private let finder = "com.apple.finder", mail = "com.apple.mail", slack = "com.t
         ([.click(.label(1), button: .left, count: 1), .typeText("hi\n")], [1: field(focused: false), 2: send], nil, "reply to Anna", "send"),
         ([.typeInto(.label(1), "hi\r")], [1: field(focused: false)], slack, "reply to Anna", "send"),
         ([.typeText("hi\n")], [:], slack, "reply to Anna", "send"),                     // focus unknown in a chat app
+        ([.typeText("hi\u{3}")], [:], slack, "reply to Anna", "send"),                  // U+0003 is Enter
+        // a click by point, cursor or grid cell focuses the field it lands on
+        ([.click(.point(CGPoint(x: 10, y: 10)), button: .left, count: 1), .typeText("hi")] + ret, [1: field(focused: false), 2: send],
+         nil, "reply to Anna", "send"),
+        ([.moveCursor(.point(CGPoint(x: 10, y: 10))), .click(.cursor, button: .left, count: 1)] + ret, [1: field(focused: false), 2: send],
+         nil, "reply to Anna", "send"),
+        // in a chat app a focused button in the snapshot does not hide Send
+        (ret, [1: field(focused: false), 3: UIElementInfo(id: 3, frame: .zero, title: "Options", role: "AXButton", states: ["focused"])],
+         slack, "reply to Anna", "send"),
         // after a step brings another app forward, the old screen's focus no longer counts
         ([.openApp("Slack"), .typeText("hi")] + ret, [1: field(focused: false)], "com.apple.Safari", "reply to Anna", "send"),
         ([.openApp("Safari"), .typeText("x.com")] + ret, [1: field(), 2: send], slack, "reply to Anna", nil),

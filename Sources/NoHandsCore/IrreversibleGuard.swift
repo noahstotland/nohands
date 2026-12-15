@@ -241,6 +241,14 @@ public enum IrreversibleGuard {
 
         /// What a typed line break pressed in the current action, read and cleared by `held` after each step.
         var returnPress: String?
+        /// Whether the last click by point, cursor or grid cell landed on an element of `labels` (the front app's walk).
+        var clickHitLabel = false
+
+        /// A click by point, cursor or number: note whether it hit a listed element, and focus it when it is a field.
+        mutating func clicked(_ e: UIElementInfo?) {
+            clickHitLabel = e != nil
+            focusIfField(e)
+        }
 
         /// What a plain Return (a key press or a typed line break) presses now: the focused button; the compose target of
         /// the focused field; Send when focus is unknown in an app whose field sends on Return, or in an app the step
@@ -254,7 +262,10 @@ public enum IrreversibleGuard {
             let listed = labels.keys.sorted().compactMap { labels[$0] }.filter { $0.states.contains("focused") }
             // A focused button is checked even after a switch (asking too often is the safe side); a field is not, as
             // the app in front may have changed.
-            if let button = listed.first(where: { $0.role.lowercased().contains("button") }) { return button.title }
+            // In an app whose field sends on Return, the snapshot's focus may be stale, so Send is asked about too.
+            if let button = listed.first(where: { $0.role.lowercased().contains("button") }) {
+                return sendsOnReturn ? button.title + " / send" : button.title
+            }
             if !switched, let field = listed.first(where: Walk.isField) { return composeTarget(field) }
             return (switched || listed.isEmpty) && sendsOnReturn ? "send" : nil
         }
@@ -270,7 +281,9 @@ public enum IrreversibleGuard {
                 let mods = chord.modifiers.subtracting([.function, .shift])
                 if mods.isEmpty || mods == [.option] { return true }
                 return mods == [.command] && Walk.inAppCommandKeys.contains(chord.key)
-            case .click(.numbered, _, _): if case .grid = overlay { return false } else { return true }
+            // A click on a point, the cursor or a grid cell that lands on an element of the front app's walk stays there.
+            case .click(.numbered, _, _): if case .grid = overlay { return clickHitLabel } else { return true }
+            case .click(.point, _, _), .click(.cursor, _, _): return clickHitLabel
             case .click(.label, _, _), .click(.element, _, _): return true
             case .typeText, .moveCursor, .scroll, .wait, .showGrid, .zoomGrid, .showLabels, .hideOverlay, .setValue, .typeInto,
                  .clearField, .selectOption, .setChecked, .setExpanded, .focusElement, .scrollTo, .scrollIn, .clipboardSet,
@@ -371,6 +384,7 @@ public enum IrreversibleGuard {
             case .click(.numbered(let n), _, _):
                 let e = numbered(n)
                 pointer = point(.numbered(n)) ?? pointer
+                clicked(e)
                 return e?.title
             case .click(.element(let name), _, _):
                 focusIfField(tier(of: name, in: Array(labels.values)).first)
@@ -382,8 +396,9 @@ public enum IrreversibleGuard {
                 focusIfField(labels[n])
                 if breaksLine(text) { returnPress = returnTarget() }
                 return nil
-            case .click(.cursor, _, _), .releaseMouse: return under(pointer)?.title
-            case .click(.point(let p), _, _): pointer = p; return under(p)?.title
+            case .click(.cursor, _, _): let e = under(pointer); clicked(e); return e?.title
+            case .releaseMouse: return under(pointer)?.title
+            case .click(.point(let p), _, _): pointer = p; let e = under(p); clicked(e); return e?.title
             case .menuItem(let path, _): return MenuMatch.leaf(of: path)
             case .setValue(.label(let n), let text):
                 if breaksLine(text) { focusIfField(labels[n]); returnPress = returnTarget() }
@@ -426,7 +441,10 @@ public enum IrreversibleGuard {
         }
     }
 
-    private static func breaksLine(_ text: String) -> Bool { text.contains { $0 == "\n" || $0 == "\r" || $0 == "\r\n" } }
+    /// A line break, or U+0003 (Enter), which AppKit binds to `insertNewline:` like Return.
+    private static func breaksLine(_ text: String) -> Bool {
+        text.contains { $0 == "\n" || $0 == "\r" || $0 == "\r\n" || $0 == "\u{3}" }
+    }
 
     private static func allows(_ verb: Verb, _ goalWords: Set<String>) -> Bool {
         verb.allowedBy.allSatisfy { !$0.isDisjoint(with: goalWords) }
