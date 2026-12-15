@@ -3,7 +3,7 @@
 **Date:** 2026-12-14
 **Status:** Shipped
 **Ticket:** [NH-213](https://github.com/noahstotland/nohands/issues/213)
-**Shipped:** in PR #215, as specified
+**Shipped:** in PR #215, with differences: [as-built](../as-built/2026-12-14-nh-213-replay-routes.md)
 
 ## Goal
 

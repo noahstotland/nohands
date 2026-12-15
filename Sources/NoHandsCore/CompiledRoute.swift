@@ -90,18 +90,27 @@ public struct CompiledRoute: Codable, Equatable, Sendable {
     /// The goal's normalized words with each variable part as `{i}`.
     public var pattern: [String]
     public var slots: Int
+    /// How many words each slot had when the task was recorded; a spoken value may have at most `extraWords` more.
+    public var slotWords: [Int]
     public var start: RouteStart
     public var steps: [CompiledStep]
     /// The finish line when every step replayed.
     public var done: String
     /// Failed replays in a row; the second drops the route.
     public var failures: Int
-    public init(pattern: [String], slots: Int, start: RouteStart, steps: [CompiledStep], done: String, failures: Int = 0) {
-        self.pattern = pattern; self.slots = slots; self.start = start; self.steps = steps; self.done = done
+    public init(pattern: [String], slots: Int, slotWords: [Int]? = nil, start: RouteStart, steps: [CompiledStep], done: String,
+                failures: Int = 0) {
+        self.pattern = pattern; self.slots = slots; self.slotWords = slotWords ?? Array(repeating: 1, count: slots)
+        self.start = start; self.steps = steps; self.done = done
         self.failures = failures
     }
 
     static let maxSlots = 4
+    /// Words of the goal that are not slots: at least this many, so a slot never stands for most of a request.
+    static let minLiterals = 2
+    static let maxSlotWords = 8
+    /// How many more words a spoken value may have than the recorded one.
+    public static let extraWords = 2
     static let maxWords = 40
     static let wordLimit = 40
     static let maxActions = 8
@@ -133,7 +142,8 @@ public struct CompiledRoute: Codable, Equatable, Sendable {
                 lastWasSlot = false
             }
         }
-        guard seen.sorted() == Array(0..<slots), seen.count < pattern.count else { return nil }
+        guard seen.sorted() == Array(0..<slots), pattern.count - seen.count >= Self.minLiterals,
+              slotWords.count == slots, slotWords.allSatisfy({ (1...Self.maxSlotWords).contains($0) }) else { return nil }
         let app = ClaudeRequestBuilder.sanitize(start.app, limit: 60)
         guard !app.isEmpty else { return nil }
         var out: [CompiledStep] = []
@@ -148,7 +158,7 @@ public struct CompiledRoute: Codable, Equatable, Sendable {
             out.append(CompiledStep(intent: ClaudeRequestBuilder.sanitize(step.intent, limit: RouteMemory.intentLimit),
                                     actions: actions, check: check))
         }
-        return CompiledRoute(pattern: pattern, slots: slots, start: RouteStart(app: app, host: start.host.flatMap { RouteMemory.host(of: $0) }),
+        return CompiledRoute(pattern: pattern, slots: slots, slotWords: slotWords, start: RouteStart(app: app, host: start.host.flatMap { RouteMemory.host(of: $0) }),
                              steps: out, done: ClaudeRequestBuilder.sanitize(done, limit: RouteMemory.intentLimit), failures: failures)
     }
 
@@ -206,7 +216,9 @@ public struct CompiledRoute: Codable, Equatable, Sendable {
         case .pressKey:
             return a.key.map { RouteAction(.pressKey, key: $0) }
         case .openURL:
-            guard let t = text(a.text, limit: Self.urlLimit), RouteFill.url(t, Array(repeating: "x", count: slots)) != nil else { return nil }
+            // A spoken value may only ever fill a query value: never the host or the path, and there is no fragment.
+            guard let t = text(a.text, limit: Self.urlLimit), RouteFill.url(t, Array(repeating: "x", count: slots)) != nil,
+                  !t.contains("#"), RouteFill.markers(in: String(t.prefix { $0 != "?" })).isEmpty else { return nil }
             return RouteAction(.openURL, text: t, app: a.app.flatMap { text($0, limit: 60) })
         case .openApp, .menuItem:
             return text(a.text, limit: Self.nameLimit).map { RouteAction(a.kind, text: $0, exact: a.kind == .menuItem ? a.exact ?? false : nil) }

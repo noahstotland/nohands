@@ -1,0 +1,27 @@
+# As-built: Replay a task done before without the model, checking each step
+
+**Shipped:** in PR #215
+**Ticket:** NH-213
+**Spec:** [2026-12-14-nh-213-replay-routes-design.md](../specs/2026-12-14-nh-213-replay-routes-design.md)
+
+## Differs from the spec
+
+- **Slot length.** The spec let each slot take one or more words. As built, a compiled route stores `slotWords`: how many words each slot had when the task was recorded. When a request is matched:
+  - a spoken value may have at most 2 more words than that;
+  - it may not hold a joining word (`and`, `then`, `also`, `after`, `before`, `but`, `plus`, `to`, `saying`, `that`, `with`).
+
+  So "search clipbox for red pandas and play the first one" no longer replays a `search clipbox for {0}` route.
+- **Literal words.** A pattern needs at least two words that are not slots (the spec asked for one).
+- **Web addresses.**
+  - Only query values become slots. The spec also named path segments.
+  - The fragment is dropped.
+  - A route is not compiled when either of these holds:
+    - a query value that is not a slot shares a word of 3 or more letters with the goal;
+    - the path holds a slot's word in some other spelling (`/wiki/Red_Pandas`).
+  - On load, slot markers are allowed only after the `?`, never in the host or path.
+- **Page checks.** A page check is skipped when it already held before the step (only an id in the path changed). The next check that applies is used instead.
+- **Slot words in other spellings.** A check whose text still holds a slot's word in another spelling is skipped. A target title like that means no compiled route.
+- **Clicks by name.** Only the step's first click by name is compiled, and never onto a menu-bar item, matching `ElementNames.bind`. These mean no compiled route:
+  - a later click by name;
+  - any harness action naming its element (`.named`).
+- **Fixed names.** An app name, menu path, surface item or option that holds a slot's value means no compiled route. The spec had them templated.

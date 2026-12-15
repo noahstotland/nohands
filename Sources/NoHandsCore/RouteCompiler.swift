@@ -49,8 +49,9 @@ public enum RouteCompiler {
         for i in acting {
             guard let shown = screens[i] else { return nil }
             var compiled: [RouteAction] = []
-            for action in history[i].actions where action != .look {
-                guard let a = routeAction(action, on: shown.before, slots: slots) else { return nil }
+            for (position, action) in history[i].actions.enumerated() where action != .look {
+                guard let a = routeAction(action, on: shown.before, slots: slots, first: position == 0, goal: words.map(\.norm))
+                else { return nil }
                 compiled.append(a)
             }
             drafts.append((RouteMemory.intent(history[i].intent, secrets: secrets, anyTyped: anyTyped), compiled, shown))
@@ -61,7 +62,7 @@ public enum RouteCompiler {
             guard let check = check(d.screens, next: next, slots: slots) else { return nil }
             steps.append(CompiledStep(intent: d.intent, actions: d.actions, check: check))
         }
-        return CompiledRoute(pattern: pattern, slots: spans.count,
+        return CompiledRoute(pattern: pattern, slots: spans.count, slotWords: spans.map(\.count),
                              start: RouteStart(app: start.app, host: RouteMemory.host(of: start.url)),
                              steps: steps, done: drafts.last?.intent ?? "").validated()
     }
@@ -96,6 +97,13 @@ public enum RouteCompiler {
         }
 
         static func isWord(_ c: Character) -> Bool { c.isLetter || c.isNumber }
+
+        /// Whether `s` (already templated) still holds a word of a slot's value, spelled some other way
+        /// (`Red_Pandas`, `red-pandas`): kept, it would store the value and fail for every other one.
+        func leaks(_ s: String) -> Bool {
+            let slotWords = Set(norms.joined().filter { $0.count >= 3 })
+            return !slotWords.isDisjoint(with: RouteCompiler.words(s))
+        }
     }
 
     /// The first run of the goal's words equal to `text`'s normalized words.
@@ -123,13 +131,16 @@ public enum RouteCompiler {
     }
 
     /// One action in the closed set, its targets by meaning on `o`; nil for anything else.
-    static func routeAction(_ action: Action, on o: ScreenObservation, slots: Slots) -> RouteAction? {
+    /// `first`: the step's first action, the only click by name that is bound to the screen before the step (later
+    /// ones, and every other name, are looked up live when they run, so they cannot be compiled).
+    static func routeAction(_ action: Action, on o: ScreenObservation, slots: Slots, first: Bool, goal: [String]) -> RouteAction? {
         func element(_ t: ElementTarget) -> RouteTarget? {
-            switch t {
-            case .label(let n): Self.target(number: n, on: o, slots: slots)
-            case .named(let s): Self.target(named: s, on: o, slots: slots)
-            }
+            guard case .label(let n) = t else { return nil }
+            return Self.target(number: n, on: o, slots: slots)
         }
+        /// A fixed name (app, menu path, surface item, option): one that holds a slot's value is a coincidence, so the
+        /// route is not compiled rather than turning a fixed item into a variable.
+        func fixed(_ name: String) -> String? { slots.template(name) == name && !slots.leaks(name) ? name : nil }
         func slotted(_ kind: RouteAction.Kind, _ text: String, _ t: ElementTarget? = nil) -> RouteAction? {
             guard let slot = slots.index(of: text) else { return nil }
             if let t { return element(t).map { RouteAction(kind, target: $0, slot: slot) } }
@@ -143,7 +154,7 @@ public enum RouteCompiler {
             let found: RouteTarget?
             switch t {
             case .label(let n): found = Self.target(number: n, on: o, slots: slots)
-            case .element(let name): found = Self.target(named: name, on: o, slots: slots)
+            case .element(let name): found = first ? Self.target(named: name, on: o, slots: slots) : nil
             default: return nil
             }
             return found.map { RouteAction(.click, target: $0, button: button, count: count) }
@@ -154,10 +165,10 @@ public enum RouteCompiler {
         case .findOnPage(let t, _): return slotted(.findOnPage, t)
         case .searchSite(let t, let site): return slotted(.searchSite, t).map { var a = $0; a.site = site; return a }
         case .pressKey(let chord): return RouteAction(.pressKey, key: chord)
-        case .openURL(let url, let app): return RouteAction(.openURL, text: urlTemplate(url, slots: slots), app: app)
-        case .openApp(let name): return RouteAction(.openApp, text: slots.template(name))
-        case .menuItem(let name, let exact): return RouteAction(.menuItem, text: slots.template(name), exact: exact)
-        case .clickIn(let surface, let name): return RouteAction(.clickIn, text: slots.template(name), surface: surface)
+        case .openURL(let url, let app): return urlTemplate(url, slots: slots, goal: goal).map { RouteAction(.openURL, text: $0, app: app) }
+        case .openApp(let name): return fixed(name).map { RouteAction(.openApp, text: $0) }
+        case .menuItem(let name, let exact): return fixed(name).map { RouteAction(.menuItem, text: $0, exact: exact) }
+        case .clickIn(let surface, let name): return fixed(name).map { RouteAction(.clickIn, text: $0, surface: surface) }
         case .scroll(let d, let n): return RouteAction(.scroll, direction: d, amount: n)
         case .wait(let ms): return RouteAction(.wait, ms: ms)
         case .waitFor(.mediaPlaying, let ms): return RouteAction(.waitForMedia, ms: ms)
@@ -169,7 +180,7 @@ public enum RouteCompiler {
         case .selectOption(let t, let option):
             guard let found = element(t) else { return nil }
             if let slot = slots.index(of: option) { return RouteAction(.selectOption, target: found, slot: slot) }
-            return RouteAction(.selectOption, target: found, text: slots.template(option))
+            return fixed(option).map { RouteAction(.selectOption, target: found, text: $0) }
         default: return nil
         }
     }
@@ -179,30 +190,49 @@ public enum RouteCompiler {
         guard let e = o.elements.first(where: { $0.number == n }), !PlanText.fold(e.title).isEmpty else { return nil }
         let same = o.elements.filter { RouteRole.bare($0.role) == RouteRole.bare(e.role) && PlanText.fold($0.title) == PlanText.fold(e.title) }
         guard let index = same.firstIndex(where: { $0.number == n }) else { return nil }
-        return RouteTarget(role: e.role, title: slots.template(e.title), index: index, count: same.count)
+        let title = slots.template(e.title)
+        guard !slots.leaks(title) else { return nil }
+        return RouteTarget(role: e.role, title: title, index: index, count: same.count)
     }
 
     /// The element a click by name landed on: the lowest-numbered one with that title, as `ElementNames.bind` picks.
     static func target(named name: String, on o: ScreenObservation, slots: Slots) -> RouteTarget? {
         let wanted = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        // Menu-bar items are left to the menu bar by `ElementNames.bind`, so a click by name never landed on one here.
         guard let e = o.elements.sorted(by: { $0.number < $1.number })
-            .first(where: { $0.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == wanted }) else { return nil }
+            .first(where: { RouteRole.bare($0.role) != "menubaritem" && $0.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == wanted })
+        else { return nil }
         return target(number: e.number, on: o, slots: slots)
     }
 
-    /// The address with each query value or path segment that is a slot replaced by its marker.
-    static func urlTemplate(_ url: URL, slots: Slots) -> String {
-        guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url.absoluteString }
+    /// The address with each query value that is a slot replaced by its marker, and no fragment. Nil (not compiled)
+    /// when another query value shares a word with the goal (text the model wrote from what you said, which would be
+    /// stored and replayed word for word), or the path holds a slot's value in some spelling (`/wiki/Red_Pandas`).
+    static func urlTemplate(_ url: URL, slots: Slots, goal: [String]) -> String? {
+        guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+        parts.fragment = nil
+        guard !slots.leaks(parts.path) else { return nil }
+        let goalWords = Set(goal.filter { $0.count >= 3 })
         let marker = "SLOTMARKER"
         var filled: [String: Int] = [:]
+        var fromGoal = false
         parts.queryItems = parts.queryItems?.map { item in
-            guard let v = item.value?.replacingOccurrences(of: "+", with: " "), let i = slots.index(of: v) else { return item }
+            guard let v = item.value?.replacingOccurrences(of: "+", with: " ") else { return item }
+            guard let i = slots.index(of: v) else {
+                if !goalWords.isDisjoint(with: words(v)) { fromGoal = true }
+                return item
+            }
             filled["\(marker)\(i)"] = i
             return URLQueryItem(name: item.name, value: "\(marker)\(i)")
         }
-        var s = parts.string ?? url.absoluteString
+        guard !fromGoal, var s = parts.string else { return nil }
         for (key, i) in filled { s = s.replacingOccurrences(of: key, with: "{\(i)}") }
         return s
+    }
+
+    /// The lower-cased words of `s`, split at anything that is not a letter or digit.
+    static func words(_ s: String) -> Set<String> {
+        Set(s.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init))
     }
 
     /// `host/path` of a page address (`www.` dropped, no query, no trailing slash); nil without a host.
@@ -228,11 +258,17 @@ public enum RouteCompiler {
     /// focused field now holds a slot. Titles with a digit are skipped (counts and times change).
     static func check(_ s: RouteScreens, next: RouteTarget?, slots: Slots) -> RouteCheck? {
         let b = s.before, a = s.after
-        func usable(_ t: String) -> Bool { !PlanText.fold(t).isEmpty && !t.contains(where: \.isNumber) && t.count <= CompiledRoute.titleLimit }
+        func usable(_ t: String) -> Bool {
+            !PlanText.fold(t).isEmpty && !t.contains(where: \.isNumber) && t.count <= CompiledRoute.titleLimit && !slots.leaks(slots.template(t))
+        }
         func key(_ e: ObservedElement) -> String { RouteRole.bare(e.role) + "\u{1}" + PlanText.fold(e.title) }
         if a.media == .playing, b.media != .playing { return RouteCheck(kind: .mediaPlaying) }
         if !a.app.isEmpty, a.app != b.app { return RouteCheck(kind: .app, text: a.app) }
-        if urlKey(a.url) != urlKey(b.url), let prefix = urlPrefix(a.url) { return RouteCheck(kind: .url, text: slots.template(prefix)) }
+        // A page check must not already have held before the step (only an id changed), nor hold a slot's value.
+        if urlKey(a.url) != urlKey(b.url), let prefix = urlPrefix(a.url).map(slots.template), !slots.leaks(prefix),
+           !RouteCheck(kind: .url, text: prefix).holds(b, values: slots.values) {
+            return RouteCheck(kind: .url, text: prefix)
+        }
         if let next, let filled = RouteFill.fill(next.title, slots.values) {
             let k = RouteRole.bare(next.role) + "\u{1}" + PlanText.fold(filled)
             if a.elements.contains(where: { key($0) == k }), !b.elements.contains(where: { key($0) == k }) {

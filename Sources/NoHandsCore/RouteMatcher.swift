@@ -56,10 +56,20 @@ public enum RouteMatcher {
         for route in routes.reversed() {
             guard let compiled = route.compiled, compiled.steps.count < maxSteps,
                   let values = values(goal: goal, pattern: compiled.pattern), values.count == compiled.slots,
-                  startsHere(compiled, app: app, url: url) else { continue }
+                  zip(values, compiled.slotWords).allSatisfy({ fits($0, recorded: $1) }), startsHere(compiled, app: app, url: url) else { continue }
             return RouteMatch(route: route, compiled: compiled, values: values)
         }
         return nil
+    }
+
+    /// Words that join a second instruction on ("…and play the first one"): a slot value never holds one.
+    static let joiners: Set<String> = ["and", "then", "also", "after", "before", "but", "plus", "to", "saying", "that", "with"]
+
+    /// A spoken value for a slot that had `recorded` words: at most `CompiledRoute.extraWords` more, and no joining
+    /// word, so a slot at the end of the pattern cannot take a second instruction with it.
+    static func fits(_ value: String, recorded: Int) -> Bool {
+        let words = CommandGrammar.normalize(value)
+        return words.count <= recorded + CompiledRoute.extraWords && joiners.isDisjoint(with: words)
     }
 
     static func startsHere(_ route: CompiledRoute, app: String, url: String?) -> Bool {

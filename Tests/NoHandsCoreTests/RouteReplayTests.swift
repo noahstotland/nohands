@@ -44,6 +44,10 @@ private let searchScreens = [0: RouteScreens(before: home, after: withGo), 1: Ro
         ("no screens for a step", searchGoal, searchHistory, [0: searchScreens[0]!], nil),
         ("nothing changed after a step", searchGoal, searchHistory, unchanged, nil),
         ("one step only", searchGoal, [searchHistory[1]], [0: searchScreens[1]!], nil),
+        ("a later click by name", searchGoal, with(0) { $0.actions = [click(2), .click(.element(named: "Home"), button: .left, count: 1)] }, searchScreens, nil),
+        ("a menu path holding a slot", searchGoal, with(0) { $0.actions = [.menuItem("Find > Red Pandas")] }, searchScreens, nil),
+        ("a query value from the goal that is not a slot", searchGoal,
+         with(0) { $0.actions = [.openURL(URL(string: "https://clipbox.com/s?q=clipbox+pandas")!, app: nil)] }, searchScreens, nil),
     ]
     for (name, goal, history, screens, want) in table {
         let compiled = RouteCompiler.compile(goal: goal, history: history, screens: screens, start: home)
@@ -71,10 +75,12 @@ private func saved(_ c: CompiledRoute, goal: String = searchGoal) -> Route {
 @Test func aRouteAppliesOnlyToTheSameGoalOutsideItsSlotsAndTheSameStart() {
     let search = saved(compiled(["search", "clipbox", "for", "{0}"], slots: 1))
     let send = saved(compiled(["send", "{0}", "to", "{1}"], slots: 2))
-    let opens = saved(compiled(["open", "{0}"], slots: 1, first: RouteAction(.openURL, text: "https://clipbox.com/{0}")))
+    let opens = saved(compiled(["open", "page", "{0}"], slots: 1, first: RouteAction(.openURL, text: "https://clipbox.com/?p={0}")))
     // (goal, front app, page, the task's step cap, routes, the slot values; nil when nothing applies)
     let table: [(String, String, String?, Int, [Route], [String]?)] = [
         ("Search clipbox for Red Pandas.", "Safari", "https://www.clipbox.com/x", 12, [search], ["Red Pandas"]),
+        ("search clipbox for red pandas and play the first one", "Safari", "https://clipbox.com", 12, [search], nil),
+        ("search clipbox for very small red pandas", "Safari", "https://clipbox.com", 12, [search], nil),
         ("search clipbox for", "Safari", "https://clipbox.com", 12, [search], nil),
         ("search clipbox please for cats", "Safari", "https://clipbox.com", 12, [search], nil),
         ("search clipbox for cats", "Chrome", "https://clipbox.com", 12, [search], nil),
@@ -82,7 +88,7 @@ private func saved(_ c: CompiledRoute, goal: String = searchGoal) -> Route {
         ("search clipbox for cats", "Safari", "https://clipbox.com", 2, [search], nil),
         ("send hi there to bob", "Safari", "https://clipbox.com", 12, [send], ["hi there", "bob"]),
         ("send hi to bob to alice", "Safari", "https://clipbox.com", 12, [send], nil),
-        ("open maple", "Finder", nil, 12, [opens], ["maple"]),
+        ("open page maple", "Finder", nil, 12, [opens], ["maple"]),
     ]
     for (goal, app, url, cap, routes, want) in table {
         #expect(RouteMatcher.match(goal: goal, app: app, url: url, maxSteps: cap, in: routes)?.values == want, "\(goal) in \(app)")
@@ -115,7 +121,7 @@ private func saved(_ c: CompiledRoute, goal: String = searchGoal) -> Route {
 }
 
 @Test func theSecondFailureInARowDropsARouteAndTheFileDropsBadCompiledParts() throws {
-    let fresh = saved(compiled(["search", "{0}"], slots: 1))
+    let fresh = saved(compiled(["search", "clipbox", "{0}"], slots: 1))
     let once = try #require(RouteReplay.failed(fresh))
     #expect(once.compiled?.failures == 1)
     #expect(RouteReplay.failed(once) == nil)
@@ -128,7 +134,9 @@ private func saved(_ c: CompiledRoute, goal: String = searchGoal) -> Route {
         ("two failures", breaking { $0.failures = 2 }, false),
         ("a slot out of range", breaking { $0.steps[0].actions[0] = RouteAction(.typeText, slot: 3) }, false),
         ("a slot missing from the pattern", breaking { $0.pattern = ["search", "it"] }, false),
-        ("two slots side by side", breaking { $0.pattern = ["{0}", "{1}"]; $0.slots = 2 }, false),
+        ("two slots side by side", breaking { $0.pattern = ["search", "clipbox", "{0}", "{1}"]; $0.slots = 2; $0.slotWords = [1, 1] }, false),
+        ("one word that is not a slot", breaking { $0.pattern = ["search", "{0}"] }, false),
+        ("a slot in an address's host", breaking { $0.steps[0].actions[0] = RouteAction(.openURL, text: "https://{0}.com/") }, false),
         ("an address that is not a web page", breaking { $0.steps[0].actions[0] = RouteAction(.openURL, text: "file:///etc/{0}") }, false),
         ("a site that is not known", breaking { $0.steps[0].actions[0] = RouteAction(.searchSite, slot: 0, site: "evil.example") }, false),
         ("a target past its count", breaking { $0.steps[0].actions[0].target?.index = 3 }, false),
