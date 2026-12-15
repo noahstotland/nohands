@@ -59,7 +59,7 @@ import NoHandsCore
     #expect(await x.execute([.typeText(String(repeating: "a", count: 2001))]) == "text too long")
     #expect(i.calls.isEmpty)
     #expect(await x.execute([.typeText(String(repeating: "a", count: 2000))]) == nil)
-    #expect(i.calls.count == 1)
+    #expect(i.calls.map { $0.dropFirst("type:".count) }.joined() == String(repeating: "a", count: 2000))   // in pieces
 }
 
 @MainActor @Test func modeChangeCallbackAndIgnore() async {
@@ -81,7 +81,7 @@ import NoHandsCore
 @MainActor @Test func relativeMoveAndMouseButtonsUseCursor() async {
     let (x, i, _, _) = make()
     #expect(await x.execute([.moveCursor(.relative(dx: 5, dy: -5)), .pressMouse(.left), .releaseMouse(.left), .scroll(.up, amount: 2)]) == nil)
-    #expect(i.calls == ["move:15,15", "down", "up", "scroll"])
+    #expect(i.calls == ["move:15,15", "down", "up", "move:300,250", "scroll"])   // the scroll goes into the focused window
 }
 
 @MainActor @Test func failureReleasesHeldButton() async {
@@ -115,7 +115,7 @@ import NoHandsCore
     #expect(await x.execute([.scroll(.down, amount: 0)]) == "bad scroll amount")
     #expect(await x.execute([.scroll(.down, amount: 101)]) == "bad scroll amount")
     #expect(await x.execute([.scroll(.down, amount: 100)]) == nil)
-    #expect(i.calls == ["click:10,20", "scroll"])
+    #expect(i.calls == ["click:10,20", "move:300,250", "scroll"])
 }
 
 @MainActor @Test func offScreenPointsRejected() async {
@@ -492,4 +492,51 @@ private let reload = UIElementInfo(id: 1, frame: CGRect(x: 100, y: 100, width: 8
     let (x, i, e, _) = make()
     e.titleAtPoint = "Send"
     #expect(await x.execute(click) == nil && i.calls == ["click:5,5"])
+}
+
+@MainActor @Test func typingStopsBetweenPiecesWhenAnotherAppComesForward() async {
+    let (x, i, e, _) = make()
+    let mail = FocusSnapshot(pid: 1, app: "Mail", element: 5)
+    // Read at the step's start, before the action, at the first piece; then Safari is in front.
+    e.focusReads = [mail, mail, mail, FocusSnapshot(pid: 2, app: "Safari", element: 9)]
+    let text = String(repeating: "a", count: 100)
+    #expect(await x.execute([.typeText(text)]) == "Safari is in front now")
+    #expect(i.calls == ["type:" + String(repeating: "a", count: ActionExecutor.typingPiece)])
+}
+
+@MainActor @Test func labelClicksFollowTheRecheck() async {
+    let save = UIElementInfo(id: 1, frame: CGRect(x: 100, y: 100, width: 80, height: 30), title: "Save", role: "AXButton")
+    let moved = CGRect(x: 300, y: 400, width: 80, height: 30)
+    let table: [(ElementRecheck?, String?, [String], [String])] = [
+        (nil, nil, ["click:140,115"], []),
+        (.init(live: moved, hit: .target, pressable: true), nil, ["click:340,415"], []),
+        (.init(live: moved, hit: .other, pressable: true), nil, [], ["Save"]),
+        (.init(live: nil, hit: .unknown, pressable: false), ClickCheck.gone, [], []),
+    ]
+    for (check, failure, clicks, presses) in table {
+        let (x, i, e, _) = make()
+        e.rechecked = check
+        #expect(await x.execute([.click(.label(1), button: .left, count: 1)], labels: [1: save]) == failure)
+        #expect(i.calls == clicks && e.pressedElements == presses, "\(String(describing: check))")
+    }
+}
+
+/// A keyboard the user is typing on right now.
+private struct BusyKeyboard: HardwareInputReading {
+    func secondsSince(_ kind: InputKind) -> Double { kind == .key ? 0 : 1000 }
+    func pointer() -> CGPoint? { .zero }
+    func now() -> Double { ProcessInfo.processInfo.systemUptime }
+}
+
+@MainActor @Test func theUsersKeyPressStopsTheTaskAndTheRowSaysSo() async {
+    let o = FakeOverlay()
+    let x = ActionExecutor(input: FakeInput(), ax: FakeElements(), overlay: o, config: AppConfig(), hardware: BusyKeyboard())
+    var stopped = false
+    let steps = await x.watchingForTakeover(row: 7, text: "do it", stop: { stopped = true }) {
+        var waited = 0
+        while !stopped, waited < 200 { try? await Task.sleep(for: .milliseconds(10)); waited += 1 }
+        return waited
+    }
+    #expect(stopped && steps < 200)
+    #expect(o.reports.last?.id == 7 && o.statuses.last == UserTakeover.tookOver)
 }

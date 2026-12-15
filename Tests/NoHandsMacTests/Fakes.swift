@@ -124,6 +124,14 @@ final class FakeElements: ElementProviding, @unchecked Sendable {
     var focusedTitle: String?
     func elementTitle(at point: CGPoint) -> String? { titleAtPoint }
     func focusedElementTitle() -> String? { focusedTitle }
+    /// Focus reads in order (the last one repeats); empty reads an unknown focus.
+    var focusReads: [FocusSnapshot] = []
+    func focusSnapshot() -> FocusSnapshot { focusReads.count > 1 ? focusReads.removeFirst() : focusReads.first ?? FocusSnapshot() }
+    /// What a click's recheck finds, and the elements pressed with their own action.
+    var rechecked: ElementRecheck?
+    var pressedElements: [String] = []
+    func recheck(_ element: UIElementInfo, screens: [CGRect]) -> ElementRecheck? { rechecked }
+    func pressElement(_ element: UIElementInfo) -> Bool { pressedElements.append(element.title); return true }
     func webURL() -> String? { url }
     func frontmostAppName() -> String? { front }
     func actionableElements() -> [UIElementInfo] { walk(screens: nil) }
