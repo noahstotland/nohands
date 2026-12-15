@@ -1,7 +1,8 @@
 # NH-227: Start preparing a task while the user is still speaking, and let speech steer a running task
 
 **Date:** 2026-12-14
-**Status:** Approved
+**Status:** Shipped
+**Shipped:** in PR #229, with changes: [as-built](../as-built/2026-12-14-nh-227-early-start-steering.md)
 **Ticket:** [NH-227](https://github.com/noahstotland/nohands/issues/227)
 
 ## Goal
