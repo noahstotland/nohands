@@ -168,10 +168,18 @@ public enum SpeechBench {
         case .nothing: valid = true
         }
         guard valid else { return .invalid }
-        if acted == ref { return .correct }
+        if acted.count == ref.count, zip(acted, ref).allSatisfy(same) { return .correct }
         if acted.isEmpty { return .missed }
         if acted == [.model], expect == .command || expect == .stop { return .model }
         return .wrong
+    }
+}
+
+extension SpeechBench {
+    /// Equal, or equal once the words they carry are compared as `SpeechScore.words` does: typed text the recognizer
+    /// capitalised and punctuated ("Hello World.") matches the spoken "hello world", and "5" matches "five".
+    static func same(_ a: SpeechOutcome, _ b: SpeechOutcome) -> Bool {
+        a == b || SpeechScore.words(a.description) == SpeechScore.words(b.description)
     }
 }
 

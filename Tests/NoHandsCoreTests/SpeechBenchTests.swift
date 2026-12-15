@@ -70,6 +70,9 @@ import Testing
         (.model, [.model], [], .missed),
         (.dictation, [typed], [typed], .correct),
         (.dictation, [typed], [.actions([.typeText("High")])], .wrong),
+        (.dictation, [typed], [.actions([.typeText("hi.")])], .correct),          // case and punctuation don't count
+        (.command, [.actions([.typeText("see you at five")])], [.actions([.typeText("See you at 5.")])], .correct),
+        (.command, [.actions([.typeText("see you at five")])], [.actions([.typeText("C U at 5.")])], .wrong),
         (.nothing, [.model], [.model], .correct),            // sent to the model is not a false accept
         (.nothing, [.model], [], .correct),
         (.nothing, [.model], [tab], .falseAccept),
