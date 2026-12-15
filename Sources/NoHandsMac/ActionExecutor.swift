@@ -73,6 +73,14 @@ public protocol ElementProviding: Sendable {
     /// The title of the frontmost app's focused control when Return or Space would press it (a button, link or menu
     /// button); nil for anything else or when it cannot be read.
     func focusedElementTitle() -> String?
+    /// The app in front and its focused element, read just before typing (see `FocusCheck`).
+    func focusSnapshot() -> FocusSnapshot
+    /// An element the last walk of this provider returned, re-read at the moment of a click (see `ClickCheck`); nil when
+    /// this provider cannot tell it apart from another element. Its frame must be unchanged unless `allowMoved`
+    /// (`ClickCheck.mayFollowMove`), when a matching role and title do.
+    func recheck(_ element: UIElementInfo, screens: [CGRect], allowMoved: Bool) -> ElementRecheck?
+    /// Presses the element with its own action (same match as `recheck`); false when it has none or it is gone.
+    func pressElement(_ element: UIElementInfo, allowMoved: Bool) -> Bool
 }
 
 /// How a request to act on a browser tab or window went.
@@ -105,6 +113,9 @@ extension ElementProviding {
     public func focusedElementIsTextInput() -> Bool { false }
     public func elementTitle(at point: CGPoint) -> String? { nil }
     public func focusedElementTitle() -> String? { nil }
+    public func focusSnapshot() -> FocusSnapshot { FocusSnapshot() }
+    public func recheck(_ element: UIElementInfo, screens: [CGRect], allowMoved: Bool) -> ElementRecheck? { nil }
+    public func pressElement(_ element: UIElementInfo, allowMoved: Bool) -> Bool { false }
     public func focusedWindowTitle() -> String? { nil }
     public func webURL() -> String? { nil }
     public func didJustExpose() -> Bool { false }
@@ -135,10 +146,13 @@ extension AXQuery: ElementProviding {
     /// A running task's step trail, for the prompt's row. Ignored for an unknown id or a finished row.
     func report(_ id: Int, trail: TaskTrail)
     func screenBoundsCG(containing point: CGPoint) -> CGRect
+    /// A ring at a click point (CG coordinates) that fades out by itself.
+    func markClick(at point: CGPoint)
 }
 
 extension OverlayPresenting {
     public func showHUD(_ text: String) { showHUD(text, duration: .seconds(1.5)) }
+    public func markClick(at point: CGPoint) {}
 }
 
 extension OverlayController: OverlayPresenting {
@@ -155,6 +169,10 @@ extension OverlayController: OverlayPresenting {
     public static let elementChanged = "element changed, look again"
     static let readingLimit = 300
     static let noPageText = "no text on this page"
+    /// How long each synthesized click holds the button between down and up, so apps register it.
+    static let clickHoldMs = 30
+    /// Typed text goes out in pieces of this many UTF-16 units, with a focus check between them.
+    static let typingPiece = 60
 
     let input: any InputSynthesizing
     let ax: any ElementProviding
@@ -214,6 +232,20 @@ extension OverlayController: OverlayPresenting {
     var onRewriteStart: (() -> Void)?
     /// What the last rewrite changed, until `takeRewrite()`.
     var rewriteReport: RewriteReport?
+    /// The app (and element) keyboard actions are aimed at: read when `execute` starts and by the first keyboard action
+    /// after one that may bring another app forward on purpose (which clears it). See `focusFailure()`.
+    private var aim: FocusSnapshot?
+    /// Reads the user's own input clocks: while a task runs (`watchingForTakeover`), and before a spoken lookup serves the
+    /// kept read (NH-204). Nil (tests, the CLI) never watches.
+    let hardware: (any HardwareInputReading)?
+    /// The walker the task loop observes with: the step's labels carry its ids, so a label click is rechecked through
+    /// it. Nil: label clicks are not rechecked.
+    private let labelWalker: (any ElementProviding)?
+    /// The frontmost app's Accessibility notices (NH-200); nil: every spoken lookup walks (NH-204).
+    let watcher: (any ScreenWatching)?
+    /// `ax`'s last walk for a spoken lookup, kept while `KeptRead` says nothing can have changed it (NH-204). It is
+    /// always `ax`'s last walk, so its ids are the ones `ax.recheck` knows: every other walk of `ax` drops it first.
+    var keptRead: KeptLookup?
 
     public init(input: any InputSynthesizing, ax: any ElementProviding, overlay: any OverlayPresenting,
                 config: AppConfig, frontTimeout: Duration = .seconds(1.5), windowTimeout: Duration = .seconds(6),
@@ -222,7 +254,12 @@ extension OverlayController: OverlayPresenting {
                 mediaAX: (any ElementProviding)? = nil, exposureSettle: Duration = .milliseconds(600),
                 menus: any MenuReading = AXMenuReader(), volume: any VolumeControlling = CoreAudioVolume(),
                 fullScreenSettle: Duration = .milliseconds(800), system: any SystemControlling = MacSystemControl(),
-                files: any FileSource = SpotlightFileSource(), fileOpener: any FileOpening = WorkspaceFileOpener()) {
+                files: any FileSource = SpotlightFileSource(), fileOpener: any FileOpening = WorkspaceFileOpener(),
+                hardware: (any HardwareInputReading)? = nil, labelWalker: (any ElementProviding)? = nil,
+                watcher: (any ScreenWatching)? = nil) {
+        self.watcher = watcher
+        self.hardware = hardware
+        self.labelWalker = labelWalker
         self.system = system
         self.files = files
         self.fileOpener = fileOpener
@@ -283,6 +320,7 @@ extension OverlayController: OverlayPresenting {
         fileOffer = nil
         labelSnapshot = labels
         tabSnapshot = tabs
+        aim = ax.focusSnapshot()
         defer { labelSnapshot = nil; tabSnapshot = nil }
         for (i, action) in actions.enumerated() {
             // A cancelled task (stop phrase, pause) must not keep acting, e.g. after an interrupted `wait`.
@@ -294,13 +332,106 @@ extension OverlayController: OverlayPresenting {
             // A found element is the next observation's number 1 only when the find was the step's last act: anything
             // after it may have changed the page.
             if case .findOnPage = action {} else { found = nil }
-            if let message = await run(action, isLast: i == actions.count - 1) {
+            let message = await run(action, isLast: i == actions.count - 1)
+            if !KeptRead.stands(after: action) { keptRead = nil }
+            if let message {
                 if !pressed.isEmpty { input.releaseAll() }
                 pressed = []
                 return message
             }
+            if Self.mayChangeFront(action) { aim = nil }
         }
         return nil
+    }
+
+    /// Keyboard actions: the app in front is checked before each one (`focusFailure`).
+    private static func usesKeyboard(_ action: Action) -> Bool {
+        switch action {
+        case .typeText, .pressKey, .search, .searchSite, .goToTab, .editText, .rewriteText, .media: true
+        default: false
+        }
+    }
+
+    /// Actions that may bring another app or window forward on purpose, a moment after they return (a click on the Dock,
+    /// command-tab, Return in a launcher): the next keyboard action takes a new aim instead of checking the old one.
+    private static func mayChangeFront(_ action: Action) -> Bool {
+        switch action {
+        case .pressKey, .click, .openApp, .openFile, .openURL, .searchSite, .system, .pressMouse, .releaseMouse, .moveWindow,
+             .selectTab, .goToTab, .closeTab, .closeWindow, .closeOtherTabs,
+             .setValue, .typeInto, .clearField, .selectOption, .setChecked, .setExpanded, .focusElement, .scrollTo,
+             .scrollIn, .drag, .clickIn, .menuItem, .closeApp, .windowAction, .clipboardSet, .readClipboard,
+             .readValue, .readNotifications, .dismissNotifications, .waitFor: true
+        default: false
+        }
+    }
+
+    /// The step's failure when another app came to the front since the aim was taken; takes the aim when there is none.
+    private func focusFailure() -> String? {
+        let now = ax.focusSnapshot()
+        guard let aimed = aim else { aim = now; return nil }
+        return FocusCheck.failure(aimed: aimed, now: now, checkElement: false)
+    }
+
+    /// Types `text` in pieces. Between pieces it stops on a cancel (a spoken stop, a takeover) already requested and
+    /// checks that the same app and element still have the focus; once a check fails nothing more is typed. A piece
+    /// with a Return or Tab may move the focus on purpose (the next field, a new block), so the element is read anew.
+    func typeWatched(_ text: String) async throws -> String? {
+        var expected = ax.focusSnapshot()
+        var movesFocus = false
+        for (i, piece) in TextChunker.chunks(text, maxUTF16: Self.typingPiece).enumerated() {
+            if i > 0 {
+                await Task.yield()
+                if Task.isCancelled { return Self.cancelled }
+                let now = ax.focusSnapshot()
+                if movesFocus { expected.element = now.element }
+                if let failure = FocusCheck.failure(aimed: expected, now: now, checkElement: true) { return failure }
+            }
+            try input.type(piece)
+            movesFocus = piece.contains { $0.isNewline || $0 == "\t" }
+        }
+        return nil
+    }
+
+    /// Runs a task's `body` while watching for the user's own key presses, clicks, scrolls and pointer moves (no event
+    /// tap: see `UserTakeoverWatch`). The first one calls `stop`; once `body` returns, the prompt's row `id` says the user
+    /// took over. With `stopOnUserInput` off, or no hardware reader, `body` just runs.
+    /// While the task runs, only the task loop moves the screen watcher's subscription (NH-204): the command-mode
+    /// follower holds off, so a step's settle is judged on the app it acted in, as in NH-200.
+    public func watchingForTakeover<T>(row id: Int, text: String, stop: @escaping @MainActor () -> Void,
+                                       _ body: () async -> T) async -> T {
+        watcher?.holdFollowing(true)
+        defer { watcher?.holdFollowing(false) }
+        guard config.stopOnUserInput, let hardware else { return await body() }
+        let input = self.input
+        let watch = UserTakeoverWatch(reader: hardware, own: { input.ownInput() })
+        // As a spoken stop does: a button a step left held is let go.
+        watch.start(onTakeover: { [weak self] in self?.releaseHeldButton(); stop() })
+        let result = await body()
+        if let reason = watch.finish() {
+            PipelineLog.info("takeover: \(reason.rawValue)")
+            overlay.report(id, text: text, status: .stopped(UserTakeover.tookOver))
+        }
+        return result
+    }
+
+    /// agent-desktop's action. One that can post input does so from agent-desktop's own process, so the takeover watch
+    /// is told that input is NoHands's; the rest (waits, windows, the clipboard) leave the watch seeing everything.
+    func act(_ harness: any DesktopHarness, _ command: DesktopCommand) async -> HarnessActionResult {
+        guard Self.postsInput(command) else { return await harness.act(command) }
+        let start = ProcessInfo.processInfo.systemUptime
+        input.recordOwn(.delegating)
+        let result = await harness.act(command)
+        input.recordOwn(.delegated(start: start, at: input.currentMouseLocation()))
+        return result
+    }
+
+    /// agent-desktop commands that may post keyboard or mouse events (an element act can fall back to a real click).
+    nonisolated static func postsInput(_ command: DesktopCommand) -> Bool {
+        switch command {
+        case .click, .type, .setValue, .clear, .select, .check, .toggle, .expand, .focus, .scrollTo, .scroll, .drag,
+             .dismissAllNotifications: true
+        default: false
+        }
     }
 
     /// The step's failure when `title`, read just before a press, names a guarded verb nobody allowed or confirmed.
@@ -316,10 +447,11 @@ extension OverlayController: OverlayPresenting {
 
     private func run(_ action: Action, isLast: Bool) async -> String? {
         do {
+            if Self.usesKeyboard(action), let failure = focusFailure() { return failure }
             switch action {
             case .typeText(let text):
                 guard text.count <= Self.maxTypedCharacters else { return "text too long" }
-                try input.type(text)
+                if let failure = try await typeWatched(text) { return failure }
                 hideStaleOverlay()
             case .pressKey(let chord):
                 // Return, and Space without modifiers, press the focused button.
@@ -331,8 +463,9 @@ extension OverlayController: OverlayPresenting {
                 guard (1...3).contains(count) else { return "bad click count" }
                 var target = target
                 var named: [UIElementInfo]?
+                var fromKept = false
                 if case .element(let name) = target {
-                    named = await freshElements()
+                    (named, fromKept) = await lookupElements()
                     if Task.isCancelled { return Self.cancelled }
                     // An exact title wins; a position ("first video") that maps to a shown label clicks as that label.
                     if LabelAssigner.find(exactly: name, in: named ?? []) == nil, let shown = labelSnapshot,
@@ -341,7 +474,7 @@ extension OverlayController: OverlayPresenting {
                 // A numbered element with a ref is clicked semantically; a point click is the fallback.
                 if case .label(let n) = target, let e = labelSnapshot?[n], let ref = e.ref, let harness {
                     if let refusal = pressRefusal(title: e.title) { return refusal }
-                    switch await harness.act(.click(ref: ref, button: button, count: count)) {
+                    switch await act(harness, .click(ref: ref, button: button, count: count)) {
                     case .delivered: hideStaleOverlay(); return nil
                     case .failed(let m): return m
                     case .elementChanged: return Self.elementChanged
@@ -353,11 +486,39 @@ extension OverlayController: OverlayPresenting {
                 if case .numbered = target { usedOverlay = overlay.state != .none } else { usedOverlay = false }
                 if named == nil { named = await namedElements(for: target) }
                 if Task.isCancelled { return Self.cancelled }   // a spoken stop during the settle wait must not click
-                switch resolveClick(target, elements: named) {
+                let screens = ax.screenRectsCG()
+                var resolution = resolveClick(target, elements: named)
+                var checked = clickCheck(target, resolution, named: named, button: button, count: count, screens: screens)
+                // A name found on the kept read is clicked only when the recheck confirms it live; on any doubt, read again.
+                if fromKept, case .element = target, KeptRead.mustReadAgain(checked?.choice) {
+                    PipelineLog.info("lookup: kept read not confirmed, reading again")
+                    named = await freshElements()
+                    if Task.isCancelled { return Self.cancelled }
+                    resolution = resolveClick(target, elements: named)
+                    checked = clickCheck(target, resolution, named: named, button: button, count: count, screens: screens)
+                }
+                switch resolution {
                 case .failure(let m): return m
                 case .point(let p):
-                    if let refusal = pressRefusal(at: p) { return refusal }
-                    try input.click(at: p, button: button, count: count)
+                    var at = p
+                    if let c = checked {
+                        switch c.choice {
+                        case .fail(let m): return m
+                        case .click(let live): at = live
+                        case .press:
+                            if let refusal = pressRefusal(title: c.element.title) { return refusal }
+                            guard c.provider.pressElement(c.element, allowMoved: ClickCheck.mayFollowMove(c.element, among: c.seen)) else {
+                                return ClickCheck.covered
+                            }
+                            if let live = c.check.live { overlay.markClick(at: CGPoint(x: live.midX, y: live.midY)) }
+                            if usedOverlay { overlay.hide() }
+                            return nil
+                        }
+                    }
+                    if let refusal = pressRefusal(at: at) { return refusal }
+                    overlay.markClick(at: at)
+                    try await input.visibleClick(at: at, button: button, count: count, glideMs: config.pointerGlideMs,
+                                                 holdMs: Self.clickHoldMs)
                     if usedOverlay { overlay.hide() }
                 }
             case .pressMouse(let b):
@@ -374,10 +535,16 @@ extension OverlayController: OverlayPresenting {
                 if Task.isCancelled { return Self.cancelled }
                 switch resolveMove(target, elements: named) {
                 case .failure(let m): return m
-                case .point(let p): try input.moveMouse(to: p)
+                case .point(let p): try await input.glide(to: p, durationMs: config.pointerGlideMs)
                 }
             case .scroll(let direction, let amount):
                 guard (1...100).contains(amount) else { return "bad scroll amount" }
+                // A model step's scroll goes to the focused window even when the pointer was left outside it (never while
+                // a button is held: the move would drag). A spoken scroll stays where the user put the pointer.
+                if pressGuard != nil, !input.isHoldingButton(),
+                   let inside = ScrollAim.point(pointer: input.currentMouseLocation(), window: ax.focusedWindowFrame()) {
+                    try await input.glide(to: inside, durationMs: config.pointerGlideMs)
+                }
                 try input.scroll(direction, lines: amount)
                 hideStaleOverlay()
             case .showGrid:
@@ -389,9 +556,9 @@ extension OverlayController: OverlayPresenting {
                 guard let zoomed = g.zoomed(into: n) else { return "no cell \(n)" }
                 overlay.showGrid(zoomed)
             case .showLabels:
-                let fresh = await freshElements()
+                let shown = await lookupElements().elements
                 if Task.isCancelled { return Self.cancelled }
-                overlay.showLabels(LabelAssigner.assign(fresh))
+                overlay.showLabels(LabelAssigner.assign(shown))
             case .hideOverlay:
                 overlay.hide()
             case .setMode(let mode):
@@ -479,6 +646,8 @@ extension OverlayController: OverlayPresenting {
             return e.message
         } catch is HarnessOnly {
             return Self.needsHarness
+        } catch is CancellationError {
+            return Self.cancelled   // a stop during a glide
         } catch {
             return "couldn't post input event"
         }
@@ -787,12 +956,19 @@ extension OverlayController: OverlayPresenting {
     /// One walk; if it just exposed a Chromium page tree, wait for the tree to build and walk once more.
     /// A flag left by a walk nobody re-walked for (the harness paths) is cleared first, so it costs no wait here.
     /// The caller checks for cancellation after this returns: a cancelled wait returns the thin first walk.
-    private func freshElements() async -> [UIElementInfo] {
+    /// The walk returned is kept for spoken lookups when `KeptRead.stamp` allows (NH-204); a cancelled one is not.
+    func freshElements() async -> [UIElementInfo] {
+        keptRead = nil
+        let screens = ax.screenRectsCG()
+        let stamp = watcher.flatMap { KeptRead.stamp($0.log(), frontmost: $0.frontmostPID(), nowMs: $0.nowMs()) }
         _ = ax.didJustExpose()
         let first = ax.actionableElements()
-        guard ax.didJustExpose() else { return first }
+        guard ax.didJustExpose() else { keep(first, stamp: stamp, screens: screens); return first }
         try? await Task.sleep(for: exposureSettle)
-        return Task.isCancelled ? first : ax.actionableElements()
+        if Task.isCancelled { return first }
+        let second = ax.actionableElements()
+        keep(second, stamp: stamp, screens: screens)
+        return second
     }
 
     /// "find <words>": the focused window is walked, offscreen parts included, for the words; the match is scrolled
@@ -819,12 +995,12 @@ extension OverlayController: OverlayPresenting {
             var shown = match
             shown.frame = frame
             found = shown
-            if movePointer { try input.moveMouse(to: shown.clickPoint(screens: ax.screenRectsCG())) }
+            if movePointer { try await input.glide(to: shown.clickPoint(screens: ax.screenRectsCG()), durationMs: config.pointerGlideMs) }
             return nil
         }
         if let harness, let m = await harness.find(app: ax.frontmostAppName(), surface: nil, name: words) {
             if Task.isCancelled { return Self.cancelled }
-            switch await harness.act(.scrollTo(ref: m.ref)) {
+            switch await act(harness, .scrollTo(ref: m.ref)) {
             case .delivered: break
             case .failed(let message), .notDelivered(let message): return message
             case .elementChanged: return Self.elementChanged
@@ -852,6 +1028,30 @@ extension OverlayController: OverlayPresenting {
         PipelineLog.info("read_page: \(text.count) characters", detail: text)
         addPageReading(text)
         return nil
+    }
+
+    /// The element behind a resolved click point, the walker that handed it out, and the elements it was chosen among:
+    /// a step's label (the task loop's walker, or this executor's while badges are up), an overlay number or a named
+    /// element (this executor's walker). Grid
+    /// cells, points, the cursor and agent-desktop elements have none.
+    func clickedElement(_ t: ClickTarget, at p: CGPoint, named: [UIElementInfo]?,
+                                screens: [CGRect]) -> (UIElementInfo, any ElementProviding, [UIElementInfo])? {
+        let pool: [UIElementInfo]
+        let walker: any ElementProviding
+        switch t {
+        case .label:
+            // With badges up the task loop takes them as the step's labels: their ids are this executor's walk.
+            if case .labels = overlay.state { walker = ax } else if let labelWalker { walker = labelWalker } else { return nil }
+            pool = Array((labelSnapshot ?? [:]).values)
+        case .numbered:
+            guard case .labels(let shown) = overlay.state else { return nil }
+            pool = Array(shown.values); walker = ax
+        case .element:
+            pool = named ?? []; walker = ax
+        case .cursor, .point: return nil
+        }
+        guard let element = pool.first(where: { $0.ref == nil && $0.clickPoint(screens: screens) == p }) else { return nil }
+        return (element, walker, pool)
     }
 
     private func namedElements(for target: ClickTarget) async -> [UIElementInfo]? {
@@ -890,12 +1090,14 @@ extension OverlayController: OverlayPresenting {
     /// Does nothing during a native drag: the drag releases its own button when it ends or fails.
     public func releaseHeldButton() {
         guard !dragInFlight else { return }
+        keptRead = nil
         input.releaseAll()
         pressed = []
     }
 
     /// Safety net for pause/quit: release any held mouse button and drop any grid/labels overlay.
     public func releaseAll() {
+        keptRead = nil
         input.releaseAll()
         pressed = []
         overlay.hide()

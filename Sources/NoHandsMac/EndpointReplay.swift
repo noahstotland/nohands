@@ -36,13 +36,19 @@ public enum EndpointReplay {
         public var actedText: String?
         /// How many utterances closed in the file. More than one means a pause split it; the last one is measured.
         public var utterances: Int
+        /// Wall time from the last release's transcription finishing to the release (the merge window), in ms.
+        public var holdMs: Double? = nil
+        /// Wall time of every transcription pass in the file (not the reference pass), in ms.
+        public var asrTotalMs: Double = 0
+        /// Length of the given audio, without the silence appended here.
+        public var audioSeconds: Double = 0
     }
 
     public enum CloseKind: Sendable, Equatable { case early, full }
 
     private enum Event: Sendable {
-        case call(samples: Int, text: String, ms: Double)
-        case emit(String)
+        case call(samples: Int, text: String, ms: Double, end: ContinuousClock.Instant)
+        case emit(String, at: ContinuousClock.Instant)
     }
 
     private struct Recorder: Transcribing {
@@ -52,13 +58,16 @@ public enum EndpointReplay {
             let t0 = ContinuousClock.now
             let text = try await inner.transcribe(samples)
             let ms = Double(t0.duration(to: .now) / .microseconds(1)) / 1000
-            log.withLock { $0.append(.call(samples: samples.count, text: text, ms: ms)) }
+            log.withLock { $0.append(.call(samples: samples.count, text: text, ms: ms, end: .now)) }
             return text
         }
     }
 
-    /// `samples` are 16 kHz mono; trailing silence is appended here so the full speechEnd can fire.
-    public static func run(samples original: [Float], config: AppConfig, transcriber: any Transcribing) async throws -> Report {
+    /// `samples` are 16 kHz mono; trailing silence is appended here so the full speechEnd can fire. `mode` is the merge
+    /// buffer's. `realTime` false feeds the audio as fast as it is processed (endpoint times stay in audio time; the merge
+    /// window then never runs out inside a file). `trueEnd` (seconds) replaces the RMS estimate of the end of speech.
+    public static func run(samples original: [Float], config: AppConfig, transcriber: any Transcribing,
+                           mode: Mode = .command, realTime: Bool = true, trueEnd knownEnd: Double? = nil) async throws -> Report {
         var samples = original
         var trueEnd = 0
         var w = 0
@@ -68,7 +77,7 @@ public enum EndpointReplay {
             if (e / 320).squareRoot() > 0.005 { trueEnd = w + 320 }
             w += 320
         }
-        let trueEndSec = Double(trueEnd) / 16000
+        let trueEndSec = knownEnd ?? Double(trueEnd) / 16000
         samples += [Float](repeating: 0, count: 24_000 + config.silenceMs * 16)
 
         let grammar = CommandGrammar(config: config.grammarConfig)
@@ -80,10 +89,11 @@ public enum EndpointReplay {
             isComplete: { VoicePipeline.isComplete($0, mode: $1, grammar: grammar, attention: attention) },
             carriesSpokenText: { VoicePipeline.carriesSpokenText($0, grammar: grammar, attention: attention) },
             onHold: { _ in },
-            emit: { text, _ in log.withLock { $0.append(.emit(text)) } })
+            emit: { text, _ in log.withLock { $0.append(.emit(text, at: .now)) } })
+        await merge.set(mode: mode)
         let vad = try await VoiceActivity(silenceMs: config.silenceMs, earlySilenceMs: config.earlySilenceMs)
 
-        let (jobs, jobCont) = AsyncStream<VoicePipeline.ASRJob>.makeStream(bufferingPolicy: .bufferingNewest(4))
+        let (jobs, jobCont) = AsyncStream<VoicePipeline.ASRJob>.makeStream(bufferingPolicy: realTime ? .bufferingNewest(4) : .unbounded)
         let recorder = Recorder(inner: transcriber, log: log)
         let asr = Task { await VoicePipeline.runASR(jobs, transcriber: recorder, merge: merge, vocabulary: config.vocabulary, attention: attention) }
 
@@ -100,7 +110,7 @@ public enum EndpointReplay {
             let chunkEnd = Double(i + 4096) / 16000
             // The chunk "arrives" when its audio has been spoken, as from the microphone.
             let due = start + .milliseconds(Int(chunkEnd * 1000))
-            if due > .now { try await Task.sleep(until: due, clock: .continuous) }
+            if realTime, due > .now { try await Task.sleep(until: due, clock: .continuous) }
             let step = try await vad.analyze(chunk)
             let ev = step.event
             if ev == .speechStart { await merge.speechStarted() }
@@ -120,6 +130,15 @@ public enum EndpointReplay {
         }
         jobCont.finish()
         await asr.value
+        // A transcript still held in the merge window (the last pass heard words and nothing released them yet) is
+        // released when its window runs out: wait for that, up to the longest window.
+        let deadline = ContinuousClock.now + .milliseconds(config.mergeWindowUnfinishedMs + 250)
+        while ContinuousClock.now < deadline, log.withLock({ events -> Bool in
+            // The last pass that heard words, with no release after it.
+            guard let i = events.lastIndex(where: { if case .call(_, let text, _, _) = $0 { return !text.isEmpty }; return false })
+            else { return false }
+            return !events[(i + 1)...].contains { if case .emit = $0 { return true }; return false }
+        }) { try await Task.sleep(for: .milliseconds(10)) }
         await merge.reset()
         let events = log.withLock { $0 }
 
@@ -131,8 +150,8 @@ public enum EndpointReplay {
         var closes: [(kind: CloseKind, chunkEnd: Double, text: String, ms: Double)] = []
         var usedByEarly: [Int: Int] = [:]   // segment id -> samples an accepted early close already used
         for snap in earlySnapshots {
-            guard let idx = events.firstIndex(where: { if case .call(let n, _, _) = $0 { return n == snap.samples }; return false }),
-                  case .call(_, let text, let ms) = events[idx] else { continue }
+            guard let idx = events.firstIndex(where: { if case .call(let n, _, _, _) = $0 { return n == snap.samples }; return false }),
+                  case .call(_, let text, let ms, _) = events[idx] else { continue }
             let took: Bool
             if idx + 1 < events.count, case .emit = events[idx + 1] { took = true } else { took = false }
             if earlyText == nil || (took && !accepted) { earlyText = text }
@@ -155,8 +174,8 @@ public enum EndpointReplay {
             } else {
                 count = segment.samples.count
             }
-            guard let idx = events.lastIndex(where: { if case .call(let n, _, _) = $0 { return n == count }; return false }),
-                  case .call(_, let text, let ms) = events[idx], !text.isEmpty else { continue }   // the app abandons an empty pass
+            guard let idx = events.lastIndex(where: { if case .call(let n, _, _, _) = $0 { return n == count }; return false }),
+                  case .call(_, let text, let ms, _) = events[idx], !text.isEmpty else { continue }   // the app abandons an empty pass
             closes.append((.full, chunkEnd, text, ms))
         }
         let measured = closes.max { $0.chunkEnd < $1.chunkEnd }
@@ -182,10 +201,22 @@ public enum EndpointReplay {
                 ? attention.isStop(e) && attention.isStop(f)
                 : actions(e) == actions(f)
         }
-        let emitted = events.compactMap { event -> String? in if case .emit(let t) = event { return t }; return nil }
-        return Report(trueEnd: trueEndSec, earlyFired: earlySnapshots.count, earlyText: earlyText, earlyAccepted: accepted,
+        let emitted = events.compactMap { event -> String? in if case .emit(let t, _) = event { return t }; return nil }
+        // The last release, and the transcription that finished before it.
+        var holdMs: Double?
+        if let i = events.lastIndex(where: { if case .emit = $0 { return true }; return false }), case .emit(_, let at) = events[i],
+           let j = events[..<i].lastIndex(where: { if case .call = $0 { return true }; return false }),
+           case .call(_, _, _, let end) = events[j] {
+            holdMs = Double(end.duration(to: at) / .microseconds(1)) / 1000
+        }
+        let asrTotal = events.reduce(0.0) { sum, event in if case .call(_, _, let ms, _) = event { return sum + ms }; return sum }
+        var report = Report(trueEnd: trueEndSec, earlyFired: earlySnapshots.count, earlyText: earlyText, earlyAccepted: accepted,
                       fullText: fullText, sameAction: same, earlyReadyMs: earlyReady, fullReadyMs: fullReady, emitted: emitted,
                       closedBy: measured?.kind, speechEndLagMs: measured.map { ($0.chunkEnd - trueEndSec) * 1000 },
                       asrMs: measured?.ms, actedText: emitted.last ?? measured?.text, utterances: closedSegments.count)
+        report.holdMs = holdMs
+        report.asrTotalMs = asrTotal
+        report.audioSeconds = Double(original.count) / 16000
+        return report
     }
 }

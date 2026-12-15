@@ -49,6 +49,10 @@ public enum IrreversibleGuard {
              allowedBy: [["empty", "empties", "emptying", "emptied"], ["trash", "bin"]]),
     ]
 
+    /// Every goal word that allows a guarded verb ("send", "sending", "trash"). The task bench rejects a scenario
+    /// whose goal says one, so no scenario can stand in for the user's spoken yes.
+    static let goalForms = Set(verbs.flatMap { $0.allowedBy.flatMap { $0 } })
+
     /// Whether the words of a spoken phrase name a guarded verb ("send", "sending", "place order") or the word
     /// "trash", as whole words once punctuation splits them ("send-it" is "send it"). Used to force the spoken yes on
     /// a pack phrase.
@@ -87,7 +91,7 @@ public enum IrreversibleGuard {
         let negations: Set<String> = ["not", "never", "dont", "doesnt", "didnt", "wont", "cant", "shouldnt", "wouldnt",
                                       "isnt", "cannot", "no", "nor", "without"]
         let breaks: Set<String> = ["but", "then"]
-        let verbForms = Set(verbs.flatMap { $0.allowedBy.flatMap { $0 } })
+        let verbForms = goalForms
         let plain = goal.replacingOccurrences(of: "\u{2019}", with: "").replacingOccurrences(of: "'", with: "")
         var out = Set<String>()
         for clause in plain.split(whereSeparator: { ".;!?".contains($0) }) {

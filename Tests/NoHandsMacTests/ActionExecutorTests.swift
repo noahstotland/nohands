@@ -59,7 +59,7 @@ import NoHandsCore
     #expect(await x.execute([.typeText(String(repeating: "a", count: 2001))]) == "text too long")
     #expect(i.calls.isEmpty)
     #expect(await x.execute([.typeText(String(repeating: "a", count: 2000))]) == nil)
-    #expect(i.calls.count == 1)
+    #expect(i.calls.map { $0.dropFirst("type:".count) }.joined() == String(repeating: "a", count: 2000))   // in pieces
 }
 
 @MainActor @Test func modeChangeCallbackAndIgnore() async {
@@ -492,4 +492,137 @@ private let reload = UIElementInfo(id: 1, frame: CGRect(x: 100, y: 100, width: 8
     let (x, i, e, _) = make()
     e.titleAtPoint = "Send"
     #expect(await x.execute(click) == nil && i.calls == ["click:5,5"])
+}
+
+@MainActor @Test func typingStopsBetweenPiecesWhenTheFocusChanges() async {
+    let mail = FocusSnapshot(pid: 1, app: "Mail", element: 5), safari = FocusSnapshot(pid: 2, app: "Safari", element: 9)
+    let piece = String(repeating: "a", count: ActionExecutor.typingPiece)
+    let newField = FocusSnapshot(pid: 1, app: "Mail", element: 6)
+    // Focus reads: the step's start, before the action, at the first piece, then between pieces.
+    let table: [(text: String, then: FocusSnapshot, failure: String?, pieces: Int)] = [
+        (piece + "bbb", safari, "Safari is in front now", 1),
+        (piece + "bbb", newField, FocusCheck.focusMoved, 1),
+        (String(piece.dropLast()) + "\t" + "bbb", newField, nil, 2),   // a Tab moves to the next field on purpose
+    ]
+    for row in table {
+        let (x, i, e, _) = make()
+        e.focusReads = [mail, mail, mail, row.then]
+        #expect(await x.execute([.typeText(row.text)]) == row.failure, "\(row.failure ?? "typed")")
+        #expect(i.calls.count == row.pieces, "\(row.failure ?? "typed")")
+    }
+}
+
+@MainActor @Test func labelClicksFollowTheRecheck() async {
+    let save = UIElementInfo(id: 1, frame: CGRect(x: 100, y: 100, width: 80, height: 30), title: "Save", role: "AXButton")
+    let moved = CGRect(x: 300, y: 400, width: 80, height: 30)
+    let table: [(ElementRecheck?, String?, [String], [String])] = [
+        (nil, nil, ["click:140,115"], []),
+        (.init(live: moved, hit: .target, pressable: true), nil, ["click:340,415"], []),
+        (.init(live: moved, hit: .other, pressable: true, title: "Save"), nil, [], ["Save"]),
+        (.init(live: nil, hit: .unknown, pressable: false), ClickCheck.gone, [], []),
+    ]
+    for (check, failure, clicks, presses) in table {
+        let i = FakeInput(), e = FakeElements()
+        let x = ActionExecutor(input: i, ax: FakeElements(), overlay: FakeOverlay(), config: AppConfig(), labelWalker: e)
+        e.rechecked = check
+        #expect(await x.execute([.click(.label(1), button: .left, count: 1)], labels: [1: save]) == failure)
+        #expect(i.calls == clicks && e.pressedElements == presses, "\(String(describing: check))")
+    }
+}
+
+/// A keyboard the user is typing on right now.
+private struct BusyKeyboard: HardwareInputReading {
+    func secondsSince(_ kind: InputKind) -> Double { kind == .key ? 0 : 1000 }
+    func pointer() -> CGPoint? { .zero }
+    func now() -> Double { ProcessInfo.processInfo.systemUptime }
+}
+
+@MainActor @Test func theUsersKeyPressStopsTheTaskAndTheRowSaysSo() async {
+    let o = FakeOverlay()
+    let x = ActionExecutor(input: FakeInput(), ax: FakeElements(), overlay: o, config: AppConfig(), hardware: BusyKeyboard())
+    var stopped = false
+    let steps = await x.watchingForTakeover(row: 7, text: "do it", stop: { stopped = true }) {
+        var waited = 0
+        while !stopped, waited < 200 { try? await Task.sleep(for: .milliseconds(10)); waited += 1 }
+        return waited
+    }
+    #expect(stopped && steps < 200)
+    #expect(o.reports.last?.id == 7 && o.statuses.last == UserTakeover.tookOver)
+}
+
+@MainActor @Test func aLabelClickWithBadgesUpIsRecheckedThroughTheBadgesWalker() async {
+    let save = UIElementInfo(id: 1, frame: CGRect(x: 100, y: 100, width: 80, height: 30), title: "Save", role: "AXButton")
+    let badges = FakeElements(), task = FakeElements(), o = FakeOverlay(), i = FakeInput()
+    badges.rechecked = .init(live: CGRect(x: 300, y: 400, width: 80, height: 30), hit: .target, pressable: false)
+    task.rechecked = .init(live: nil, hit: .unknown, pressable: false)
+    let x = ActionExecutor(input: i, ax: badges, overlay: o, config: AppConfig(), labelWalker: task)
+    o.showLabels([1: save])
+    #expect(await x.execute([.click(.label(1), button: .left, count: 1)], labels: [1: save]) == nil)
+    #expect(i.calls == ["click:340,415"])
+}
+
+@MainActor @Test func aCoveredGuardedButtonIsNotPressedUnconfirmed() async {
+    let delete = UIElementInfo(id: 1, frame: CGRect(x: 100, y: 100, width: 80, height: 30), title: "Delete", role: "AXButton")
+    let i = FakeInput(), e = FakeElements()
+    e.rechecked = .init(live: delete.frame, hit: .other, pressable: true, title: "Delete")
+    let x = ActionExecutor(input: i, ax: FakeElements(), overlay: FakeOverlay(), config: AppConfig(), labelWalker: e)
+    x.pressGuard = PressGuard(goal: "archive the email", confirmed: [])
+    #expect(await x.execute([.click(.label(1), button: .left, count: 1)], labels: [1: delete]) == "delete not confirmed, look again")
+    #expect(e.pressedElements.isEmpty && i.calls.isEmpty)
+}
+
+@MainActor @Test func spokenLookupsUseTheKeptReadUntilSomethingMayHaveChangedIt() async {
+    let save = UIElementInfo(id: 1, frame: CGRect(x: 100, y: 100, width: 80, height: 30), title: "Save", role: "AXButton")
+    let e = FakeElements(), w = FakeWatcher()
+    e.elements = [save]
+    e.rechecked = .init(live: save.frame, hit: .target, pressable: true)
+    let x = ActionExecutor(input: FakeInput(), ax: e, overlay: FakeOverlay(), config: AppConfig(), audio: FakeAudio(), watcher: w)
+    let showNumbers: [Action] = [.showLabels]
+    let clickSave: [Action] = [.click(.element(named: "save"), button: .left, count: 1)]
+    // (case, what happens first, the command, whether it walks)
+    let table: [(String, () -> Void, [Action], Bool)] = [
+        ("nothing kept yet", {}, showNumbers, true),
+        ("show numbers again", {}, showNumbers, false),
+        ("hide, then show numbers", {}, [.hideOverlay, .showLabels], false),
+        ("a notice", { w.notice() }, showNumbers, true),
+        ("click by name on the kept read", {}, clickSave, false),
+        ("the click dropped it", {}, showNumbers, true),
+        ("a scroll drops it", {}, [.scroll(.down, amount: 3), .showLabels], true),
+        ("another app in front", { w.front = 9 }, clickSave, true),
+        ("back in front: the other app's walk was not kept", { w.front = 7 }, showNumbers, true),
+        ("too old", { w.advance(NoticeLog.keptMaxAgeMs + 1) }, showNumbers, true),
+    ]
+    for (name, before, command, walks) in table {
+        before()
+        let n = e.walks
+        #expect(await x.execute(command) == nil, "\(name)")
+        #expect((e.walks > n) == walks, "\(name)")
+    }
+    let (plain, _, f, _) = make()   // no watcher: every lookup walks
+    _ = await plain.execute(showNumbers + showNumbers)
+    #expect(f.walks == 2)
+}
+
+@MainActor @Test func aClickTheKeptReadCannotConfirmReadsAgainFirst() async {
+    let save = UIElementInfo(id: 1, frame: CGRect(x: 100, y: 100, width: 80, height: 30), title: "Save", role: "AXButton")
+    var moved = save
+    moved.frame = CGRect(x: 300, y: 400, width: 80, height: 30)
+    let cancel = UIElementInfo(id: 1, frame: save.frame, title: "Cancel", role: "AXButton")
+    // (kept read, fresh read, what the recheck finds, failure, clicks): every row walks again before acting.
+    let table: [([UIElementInfo], [UIElementInfo], ElementRecheck?, String?, [String])] = [
+        ([save], [moved], nil, nil, ["click:340,415"]),                                  // no recheck: the fresh point
+        ([cancel], [save], nil, nil, ["click:140,115"]),                                 // not in the kept read
+        ([save], [save], .init(live: nil, hit: .unknown, pressable: false), ClickCheck.gone, []),
+        ([save], [save], .init(live: save.frame, hit: .other, pressable: false), ClickCheck.covered, []),
+    ]
+    for (kept, fresh, check, failure, clicks) in table {
+        let i = FakeInput(), e = FakeElements()
+        let x = ActionExecutor(input: i, ax: e, overlay: FakeOverlay(), config: AppConfig(), audio: FakeAudio(),
+                               watcher: FakeWatcher())
+        e.walkLists = [kept, fresh]
+        e.rechecked = check
+        _ = await x.execute([.showLabels, .hideOverlay])
+        #expect(await x.execute([.click(.element(named: "save"), button: .left, count: 1)]) == failure)
+        #expect(e.walks == 2 && i.calls == clicks, "\(kept.map(\.title)) then \(fresh.map(\.title))")
+    }
 }

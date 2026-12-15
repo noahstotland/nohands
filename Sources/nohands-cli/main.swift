@@ -22,6 +22,16 @@ func usage() -> Never {
                                       early text is ready after the true end of speech)
       nohands-cli bench <dir>        (replays each .wav in the folder through the VAD, early close and ASR, parses the text,
                                       and prints per-file latency plus p50 and p95 per stage; executes nothing)
+      nohands-cli speech-bench <dir> [--real-time] [--json <file>] [--user-config] [--verbose]
+                                     (scores each file of a corpus folder's manifest.json through the app's speech path:
+                                      accuracy, false accepts, share sent to the model, word error rate, latency;
+                                      executes nothing; writes <dir>/speech-bench.json unless --json)
+      nohands-cli make-speech-corpus <dir> [--phrases <file>] [--copies N]
+                                     (renders scripts/speech-corpus.json with say across voices, rates and noise, and
+                                      writes the WAV files and manifest.json; see scripts/make-speech-corpus.sh)
+      nohands-cli record-corpus <dir> [--phrases <file>] [--only <expect>]
+                                     (records your voice reading each phrase not yet in <dir>/manifest.json; needs the
+                                      microphone; Enter starts and stops, s skips, q quits)
       nohands-cli elements           (waits 3 s, lists frontmost app's actionable elements)
       nohands-cli click "<name>"     (waits 3 s, clicks the named element's center)
       nohands-cli grid               (10x8 grid 4 s, zoom into cell 35 for 4 s, HUD "done")
@@ -56,6 +66,13 @@ func usage() -> Never {
       nohands-cli scenarios [file] [--only name]  (waits 3 s, then runs each scripted task goal for real and scores it
                                       against a fresh screen check; takes over the screen; exits 0 only when all pass;
                                       default file scripts/task-scenarios.json; Ctrl-C stops the suite)
+      nohands-cli task-bench [file] [--runs N] [--only a,b] [--tag T] [--model ID] [--loop LABEL] [--prices FILE]
+                             [--json OUT] [--away] [--replay RECORDING]
+                                     (runs each scenario of scripts/task-bench.json N times for real and prints success,
+                                      false done, wrong stuck, steps, time per phase, tokens and cost; takes over the
+                                      screen, so it needs --away and stops when you touch the keyboard or mouse;
+                                      --replay runs from a recorded model and screen instead: no model, nothing posted)
+      nohands-cli task-bench --compare a.json b.json  (prints b minus a for two --json reports)
       nohands-cli eval <file> [--runs N] [--model ID] [--effort LEVEL]
                                      (scores the configured backend on a fixture set; executes nothing;
                                       --model and --effort override the Claude settings for this run only)
@@ -473,7 +490,7 @@ var exitStatus: Int32 = 0
                 // Same observer as the app's task loop: a larger AX budget so web page content is reached.
                 let observer = ScreenObserver(ax: AXQuery(budget: .milliseconds(1000), maxNodes: 6000),
                                               maxElements: config.observedElementCap, harness: harness,
-                                              snapshotTimeoutMs: config.agentDesktopSnapshotMs)
+                                              snapshotTimeoutMs: config.agentDesktopSnapshotMs, watcher: ScreenWatcher.shared)
                 let runner = TaskRunner(config: config, resolver: resolver, executor: executor,
                                         observer: observer, overlay: overlay, harness: harness,
                                         screenshots: config.visionEnabled ? WindowScreenshotter(ax: AXQuery()) : nil)
@@ -513,6 +530,14 @@ var exitStatus: Int32 = 0
             }
         case "scenarios":
             exitStatus = await runScenarios(rest)
+        case "task-bench":
+            exitStatus = await runTaskBench(rest)
+        case "speech-bench":
+            exitStatus = await speechBench(rest)
+        case "make-speech-corpus":
+            exitStatus = await makeSpeechCorpus(rest)
+        case "record-corpus":
+            exitStatus = await recordCorpus(rest)
         case "eval":
             guard let file = rest.first else { usage() }
             var runs = 1

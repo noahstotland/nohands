@@ -33,21 +33,24 @@ import Foundation
     }
 }
 
-@Test func repeatDetectorFiresAfterLimit() {
-    var r = RepeatDetector(limit: 3)
-    let a: [Action] = [.pressKey(KeyChord(.return))]
-    let r1 = r.record(a), r2 = r.record(a), r3 = r.record(a)
-    #expect(!r1); #expect(!r2); #expect(r3)
-}
-
-@Test func repeatDetectorResetsOnDifferentOrEmpty() {
-    var r = RepeatDetector(limit: 3)
+@Test func repeatDetectorFindsLoops() {
     let a: [Action] = [.pressKey(KeyChord(.return))], b: [Action] = [.pressKey(KeyChord(.tab))]
-    _ = r.record(a); _ = r.record(a)
-    let x1 = r.record(b), x2 = r.record(a), x3 = r.record(a)
-    #expect(!x1); #expect(!x2); #expect(!x3)
-    let y0 = r.record([]), y1 = r.record(a), y2 = r.record(a), y3 = r.record(a)
-    #expect(!y0); #expect(!y1); #expect(!y2); #expect(y3)
+    let c: [Action] = [.scroll(.down, amount: 1)]
+    typealias L = RepeatDetector.Loop
+    // (batches in order, what each record returns)
+    let table: [([[Action]], [L?])] = [
+        ([a, a, a], [nil, nil, .same]),
+        ([a, a, b, a, a], [nil, nil, nil, nil, nil]),
+        ([a, a, [], a, a, a], [nil, nil, nil, nil, nil, .same]),
+        ([a, b, a, b], [nil, nil, nil, .alternating]),
+        ([c, a, b, a, b], [nil, nil, nil, nil, .alternating]),
+        ([a, b, a, c], [nil, nil, nil, nil]),
+        ([a, b, [], a, b], [nil, nil, nil, nil, nil]),   // an empty batch resets the pattern too
+    ]
+    for (batches, want) in table {
+        var r = RepeatDetector(limit: 3)
+        #expect(batches.map { r.record($0) } == want, "\(batches)")
+    }
 }
 
 @Test func settleIgnoresNumberingAndOrder() {
