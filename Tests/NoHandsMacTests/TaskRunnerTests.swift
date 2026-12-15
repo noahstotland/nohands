@@ -59,7 +59,7 @@ private func el(_ id: Int, _ title: String, x: CGFloat = 100) -> UIElementInfo {
 /// resolver repeats its last step, so a confirm call would run those actions again.
 @MainActor private func rig(_ resolver: FakeResolver, maxSteps: Int = 12, settleMs: Int = 3000,
                             vision: FakeScreenshots? = nil, visionFlag: Bool = true, routes: FakeRouteStore? = nil, routeMemory: Bool = true,
-                            confirmDone: Bool = false,
+                            routeReplay: Bool = true, confirmDone: Bool = false,
                             clock: FakeClock = FakeClock(),
                             sleep: @escaping @Sendable (Duration) async -> Void = { _ in }) -> Rig {
     let input = FakeInput(), ax = FakeElements(), overlay = FakeOverlay(), audio = FakeAudio()
@@ -70,6 +70,7 @@ private func el(_ id: Int, _ title: String, x: CGFloat = 100) -> UIElementInfo {
     config.settleMs = settleMs
     config.visionFallback = visionFlag
     config.routeMemory = routeMemory
+    config.routeReplay = routeReplay
     config.confirmDone = confirmDone
     config.intentBackend = .claude
     config.anthropicAPIKey = "test-key"
@@ -1444,4 +1445,86 @@ private final class Sleeps: @unchecked Sendable {
     #expect(r.runner.stepTimings.map(\.modelMs) == [900, 900])
     #expect(r.runner.stepTimings.map(\.actMs) == [0, 0] && r.runner.stepTimings.map(\.observeMs) == [0, 0])   // the fake clock only moves in the model
     #expect(r.runner.stepTimings.map(\.settleMs) == r.runner.settleTimes)
+}
+
+// MARK: - NH-213: replaying a saved route
+
+private let tidyGoal = "tidy the reports"
+private func routeStep(_ title: String, _ check: RouteCheck) -> CompiledStep {
+    CompiledStep(intent: "press \(title)", actions: [RouteAction(.click, target: RouteTarget(role: "AXButton", title: title), button: .left, count: 1)],
+                 check: check)
+}
+private func tidyRoute(failures: Int = 0, second: String = "Archive") -> Route {
+    let compiled = CompiledRoute(pattern: ["tidy", "the", "reports"], slots: 0, start: RouteStart(app: "Safari"),
+                                 steps: [routeStep("Reports", RouteCheck(kind: .appeared, text: second, role: "AXButton")),
+                                         routeStep(second, RouteCheck(kind: .appeared, text: "Archived", role: "AXButton"))],
+                                 done: "archived the reports", failures: failures)
+    return Route(goal: tidyGoal, host: nil, steps: [], savedAt: Date(), compiled: compiled)
+}
+/// The screen as each click leaves it: the walk after k clicks reads `screens[k]` (the last repeats).
+@MainActor private func scriptScreens(_ r: Rig, _ screens: [[UIElementInfo]]) {
+    let ax = r.ax, input = r.input
+    ax.elements = screens[0]
+    ax.onWalk = { ax.elements = screens[min(input.calls.filter { $0.hasPrefix("click") }.count, screens.count - 1)] }
+}
+
+@MainActor @Test func aMatchingRouteReplaysWithoutTheModelAndHandsOverOnAMiss() async {
+    let reports = el(1, "Reports"), archive = el(2, "Archive"), archived = el(2, "Archived")
+    let full = [[reports], [reports, archive], [reports, archived]]
+    let checkMissed = [[reports], [reports, el(2, "Nope")]]
+    let handedOver = "route step 1 did not reach its check"
+    // (case, stored route, screens, replay on, outcome, model calls, History the model got, steps replayed, route left)
+    let table: [(String, Route, [[UIElementInfo]], Bool, TaskOutcome, Int, [String?], Int?, Int?)] = [
+        ("every step replays", tidyRoute(failures: 1), full, true, .done("archived the reports"), 0, [], 2, 0),
+        ("a check misses", tidyRoute(), checkMissed, true, .done("took over"), 1, [nil, handedOver], 1, 1),
+        ("the second miss in a row", tidyRoute(failures: 1), checkMissed, true, .done("took over"), 1, [nil, handedOver], 1, nil),
+        ("no target", tidyRoute(), [[el(1, "Other")]], true, .done("took over"), 1, ["route step 1 found no unique target"], 0, 1),
+        ("replay off", tidyRoute(), full, false, .done("took over"), 1, [], nil, 0),
+    ]
+    for (name, route, screens, on, outcome, calls, history, replayed, left) in table {
+        let store = FakeRouteStore()
+        store.routes = [route]
+        let r = rig(FakeResolver([step("took over", .done)]), settleMs: 0, routes: store, routeReplay: on)
+        scriptScreens(r, screens)
+        #expect(await r.runner.run(goal: tidyGoal, mode: .command) == outcome, "\(name)")
+        #expect(r.resolver.requests.count == calls, "\(name)")
+        #expect(r.resolver.requests.first?.history.map(\.failure) ?? [] == history, "\(name)")
+        #expect(r.runner.routeSteps == replayed, "\(name)")
+        #expect(store.routes.first?.compiled?.failures == left, "\(name)")
+        #expect(r.resolver.planGoals.isEmpty, "\(name): no plan after a replay")
+    }
+}
+
+@MainActor @Test func aTaskTheModelFinishedReplaysNextTimeWithoutIt() async {
+    let store = FakeRouteStore()
+    let screens = [[el(1, "Reports")], [el(1, "Reports"), el(2, "Archive")], [el(1, "Reports"), el(2, "Archived")]]
+    let steps = [step("open reports", .continue, [.click(.label(1), button: .left, count: 1)]),
+                 step("archive them", .done, [.click(.label(2), button: .left, count: 1)]), step("archived", .done)]
+    let first = rig(FakeResolver(steps), settleMs: 0, routes: store, confirmDone: true)
+    scriptScreens(first, screens)
+    #expect(await first.runner.run(goal: tidyGoal, mode: .command) == .done("archive them"))
+    #expect(store.routes.first?.compiled?.pattern == ["tidy", "the", "reports"])
+    let again = rig(FakeResolver([step("never asked", .done)]), settleMs: 0, routes: store)
+    scriptScreens(again, screens)
+    #expect(await again.runner.run(goal: "Tidy the reports.", mode: .command) == .done("archive them"))
+    #expect(again.resolver.requests.isEmpty && again.input.calls.filter { $0.hasPrefix("click") }.count == 2)
+}
+
+@MainActor @Test func aReplayedDestructiveClickStillAsks() async {
+    let store = FakeRouteStore()
+    store.routes = [tidyRoute(second: "Delete")]
+    let holdTimeout: @Sendable (Duration) async -> Void = { d in
+        if d == TaskRunner.answerTimeout { try? await Task.sleep(for: .seconds(30)) }
+    }
+    let r = rig(FakeResolver([step("never asked", .done)]), settleMs: 0, routes: store, sleep: holdTimeout)
+    scriptScreens(r, [[el(1, "Reports")], [el(1, "Reports"), el(2, "Delete")]])
+    let runner = r.runner
+    let task = Task { await runner.run(goal: tidyGoal, mode: .command) }
+    for _ in 0..<2000 where !runner.isAwaitingAnswer { await Task.yield() }
+    #expect(runner.awaitedAnswer == .confirm)
+    #expect(r.statuses.last == "step 2 · say yes to delete")
+    runner.answer("no")
+    #expect(await task.value == .stopped)
+    #expect(r.input.calls.filter { $0.hasPrefix("click") }.count == 1)   // Reports only; Delete never clicked
+    #expect(r.resolver.requests.isEmpty)
 }

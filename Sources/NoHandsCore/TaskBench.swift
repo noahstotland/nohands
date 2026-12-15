@@ -42,10 +42,12 @@ public struct BenchRun: Equatable, Sendable, Codable {
     public var phases: PhaseTimes
     public var tokens: TokenCount
     public var model: String
+    /// Steps replayed from a saved route (NH-213); nil when the run did not start from one.
+    public var routeSteps: Int?
     public init(scenario: String, run: Int, verdict: ScenarioVerdict, end: TaskEnd?, steps: Int, seconds: Double,
-                phases: PhaseTimes = PhaseTimes(), tokens: TokenCount = TokenCount(), model: String) {
+                phases: PhaseTimes = PhaseTimes(), tokens: TokenCount = TokenCount(), model: String, routeSteps: Int? = nil) {
         self.scenario = scenario; self.run = run; self.verdict = verdict; self.end = end; self.steps = steps
-        self.seconds = seconds; self.phases = phases; self.tokens = tokens; self.model = model
+        self.seconds = seconds; self.phases = phases; self.tokens = tokens; self.model = model; self.routeSteps = routeSteps
     }
 
     /// Runs the bench itself cut short or could not start: left out of the rates.
