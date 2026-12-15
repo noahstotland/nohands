@@ -22,13 +22,24 @@ public enum StopWords {
     ]
     private static let maxWordsAfterStop = 3
 
+    /// The phrases a near miss is compared with while busy, worked out once.
+    private static let nearPhrases = (phrases.subtracting(["nevermind"]) + ["no stop"]).map(NearMatch.Phrase.init)
+
     /// An exact stop phrase; a phrase made only of stop words and fillers with at least one stop word ("Stop, stop!",
     /// "no stop", "um stop"); "no no no"; or, after "just", "hey" and the like, "stop" or "stopped" and at most three of
     /// `afterStopTokens` ("stop doing that", "stop everything", "stopped"). "stop dictating", "stop the music" and
-    /// "it stopped working" are not stops.
-    public static func isStop(_ transcript: String) -> Bool {
+    /// "it stopped working" are not stops. `busy` (a task runs or NoHands is speaking): also words that sound like one
+    /// stop phrase under the strict rule (`NearMatch.soundsLike`: "Aboard." is abort, "Hold." is halt) and are no phrase
+    /// of the global table; a false stop then costs a retry, a missed one a wrong action. With nothing running, never.
+    public static func isStop(_ transcript: String) -> Bool { isStop(transcript, busy: false) }
+
+    public static func isStop(_ transcript: String, busy: Bool) -> Bool {
         let phrase = CommandGrammar.normalize(transcript).joined(separator: " ")
         if phrases.contains(phrase) { return true }
+        if busy, CommandGrammar.exact[phrase] == nil {
+            let heard = NearMatch.Phrase(CommandCanonical.fold(phrase))
+            if nearPhrases.contains(where: { NearMatch.soundsLike(heard, $0) }) { return true }
+        }
         let tokens = phrase.replacingOccurrences(of: "never mind", with: "nevermind").split(separator: " ").map(String.init)
         if tokens.contains(where: stopTokens.contains), tokens.allSatisfy({ stopTokens.contains($0) || fillerTokens.contains($0) }) {
             return true

@@ -172,7 +172,7 @@ public enum LabelAssigner {
 
     /// Titles a near miss never reaches: they send, delete, pay, close, quit or can't be taken back, so they need the
     /// exact name.
-    private static func nearRefused(_ title: String) -> Bool {
+    static func nearRefused(_ title: String) -> Bool {
         let words = title.split(separator: " ").map(String.init)
         return IrreversibleGuard.namesVerb(words) || !CommandGrammar.hardWords.isDisjoint(with: words)
             || !nearRefusedWords.isDisjoint(with: words)

@@ -139,7 +139,7 @@ public enum SpeechVerdict: String, Codable, Sendable, CaseIterable {
 
 public enum SpeechBench {
     /// Routes each released transcript in order through one mode machine, as `VoicePipeline` does: a stop phrase first,
-    /// as it is heard while a task runs (with no task, the app routes "cancel" and dictation's "never mind" as words),
+    /// as it is heard while a task runs, near misses included (with no task, the app routes "cancel" and dictation's "never mind" as words),
     /// then the grammar. `after` is routed first and not reported.
     public static func outcomes(_ transcripts: [String], mode: Mode = .command, after: [String] = [],
                                 frontmost: String? = nil, focused: Bool = false, grammar: CommandGrammar,
@@ -147,13 +147,13 @@ public enum SpeechBench {
         var machine = ModeMachine(grammar: grammar, mode: mode, attention: attention, macros: macros)
         for phrase in after { _ = machine.route(phrase, frontmost: frontmost, textFocused: focused) }
         return transcripts.map { text in
-            if attention.isStop(text) { return .stop }
+            if attention.isStop(text, busy: true) { return .stop }
             switch machine.route(text, frontmost: frontmost, textFocused: focused) {
             case .execute(let actions): return .actions(actions)
             case .confirm(let held): return .asksFirst(held.actions)
             case .macro(let macro): return .macro(macro.name)
             case .forgetRoutes(let all): return .forgetRoutes(all: all)
-            case .resolveWithLLM(let phrase): return StopWords.isStop(phrase) ? .stop : .model
+            case .resolveWithLLM(let phrase): return StopWords.isStop(phrase, busy: true) ? .stop : .model
             case .reject: return .rejected
             case .ignore: return .nothing
             }

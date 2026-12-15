@@ -3,6 +3,13 @@ import CoreGraphics
 
 public enum TargetResolution: Equatable, Sendable { case point(CGPoint), failure(String) }
 
+/// What a name finds (`TargetResolver.lookup`): the element a click presses (nil when none matches or a near miss
+/// names two titles) and every element the name could mean (the pressed one first; more when the name is ambiguous).
+public struct NameLookup: Equatable, Sendable {
+    public var element: UIElementInfo?
+    public var candidates: [UIElementInfo]
+}
+
 /// Resolves click/move targets to screen points (CG coordinates) at execution time.
 public enum TargetResolver {
     // Two names, not an overload: `.numbered(1)` would be ambiguous between ClickTarget and MoveTarget.
@@ -56,16 +63,37 @@ public enum TargetResolver {
     /// "first video". A near miss of two titles clicks neither.
     private static func element(_ name: String, in elements: [UIElementInfo], screens: [CGRect],
                                 labels: [Int: UIElementInfo]?) -> TargetResolution {
-        if let e = LabelAssigner.find(exactly: name, in: elements) { return .point(e.clickPoint(screens: screens)) }
-        let ordinal = OrdinalTarget.parse(name)
-        if let ordinal {
+        let found = lookup(name, in: elements, labels: labels)
+        if let e = found.element { return .point(e.clickPoint(screens: screens)) }
+        if !found.candidates.isEmpty { return .failure("more than one element sounds like '\(name)': say its label number") }
+        return .failure("no element named '\(name)'" + (OrdinalTarget.parse(name) == nil ? "" : "; say its label number from the list"))
+    }
+
+    /// How many titles `lookup` collects for an ambiguous name.
+    static let candidateLimit = 20
+
+    /// The element a click by `name` presses, and every element the name could mean (NH-217). The click and
+    /// `IrreversibleGuard` both use it, so the guard judges the element the click presses. The order: an exact title,
+    /// a position over the shown labels, then `LabelAssigner.match`. When the matching tier names more than one title
+    /// (a prefix or contains of several, or a near miss of two, which presses nothing), `candidates` holds the first
+    /// element of each, found by matching again with the titles already found left out.
+    public static func lookup(_ name: String, in elements: [UIElementInfo], labels: [Int: UIElementInfo]? = nil) -> NameLookup {
+        if let e = LabelAssigner.find(exactly: name, in: elements) { return NameLookup(element: e, candidates: [e]) }
+        if let ordinal = OrdinalTarget.parse(name) {
             let shown = labels ?? LabelAssigner.assign(elements)
-            if let n = ordinal.label(in: shown), let e = shown[n] { return .point(e.clickPoint(screens: screens)) }
+            if let n = ordinal.label(in: shown), let e = shown[n] { return NameLookup(element: e, candidates: [e]) }
         }
-        if let m = LabelAssigner.match(named: name, in: elements) {
-            guard m.unique || m.tier != .near else { return .failure("more than one element sounds like '\(name)': say its label number") }
-            return .point(m.element.clickPoint(screens: screens))
+        guard let first = LabelAssigner.match(named: name, in: elements) else { return NameLookup(element: nil, candidates: []) }
+        let pressed = first.unique || first.tier != .near ? first.element : nil
+        guard !first.unique else { return NameLookup(element: pressed, candidates: [first.element]) }
+        var candidates = [first.element]
+        var seen: Set<[String]> = [LabelAssigner.comparable(first.element.title)]
+        var rest = elements.filter { !seen.contains(LabelAssigner.comparable($0.title)) }
+        while candidates.count < candidateLimit, let next = LabelAssigner.match(named: name, in: rest), next.tier == first.tier {
+            candidates.append(next.element)
+            seen.insert(LabelAssigner.comparable(next.element.title))
+            rest = rest.filter { !seen.contains(LabelAssigner.comparable($0.title)) }
         }
-        return .failure("no element named '\(name)'" + (ordinal == nil ? "" : "; say its label number from the list"))
+        return NameLookup(element: pressed, candidates: candidates)
     }
 }

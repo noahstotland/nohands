@@ -123,6 +123,9 @@ final class FakeElements: ElementProviding, @unchecked Sendable {
     var titleAtPoint: String?
     var focusedTitle: String?
     func elementTitle(at point: CGPoint) -> String? { titleAtPoint }
+    /// What the point-click hit test finds (nil: an element titled `titleAtPoint`).
+    var hits: [PointHit]?
+    func hitTest(at point: CGPoint) -> [PointHit] { hits ?? [.element(HitElement(role: "", title: titleAtPoint))] }
     func focusedElementTitle() -> String? { focusedTitle }
     /// Focus reads in order (the last one repeats); empty reads an unknown focus.
     var focusReads: [FocusSnapshot] = []

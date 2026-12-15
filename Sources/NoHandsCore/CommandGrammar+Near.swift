@@ -24,7 +24,9 @@ extension CommandGrammar {
     /// or does something the shortcut guard refuses, presses Return (or Control-M, Control-J) or Space without Command,
     /// deletes, locks, or changes a held state
     /// (mode, mouse button).
-    static func allowsNear(_ phrase: String, _ actions: [Action], asksFirst: Bool) -> Bool {
+    /// `inflected`: the words were heard exactly but for the first verb's ending ("dragged 5 to 12"), so a numbered drag
+    /// and opening a file are allowed too.
+    static func allowsNear(_ phrase: String, _ actions: [Action], asksFirst: Bool, inflected: Bool = false) -> Bool {
         let words = phrase.split(separator: " ").map(String.init)
         guard !asksFirst, !actions.isEmpty, hardWords.isDisjoint(with: words), !IrreversibleGuard.namesVerb(words),
               ShortcutGuard.blocked(actions, goal: "") == nil else { return false }
@@ -46,6 +48,8 @@ extension CommandGrammar {
                  .setSpokenFeedback, .openApp, .openURL, .moveWindow, .findOnPage, .checkMedia, .goToTab, .listTabs,
                  .media, .volume, .menuItem:
                 return true
+            case .drag, .openFile:
+                return inflected
             default:
                 return false
             }
@@ -94,7 +98,79 @@ extension CommandGrammar {
 
     static let numberHeadCandidates = numberHeads.map { NearMatch.Candidate(phrase: $0, payload: $0) }
 
-    func approximate(_ folded: String, frontmost bundleID: String?, textFocused: Bool) -> GrammarMatch? {
+    /// The words of the global phrases (table keys, fixed pattern phrases, numbered heads), for joining and splitting
+    /// compounds; a front app adds its pack's phrases.
+    static let globalVocabulary = PhraseVocabulary(exact.keys.sorted() + fixedPatternPhrases + numberHeads)
+
+    static let builtInPackVocabularies: [String: PhraseVocabulary] = builtInPackNearCandidates.mapValues { candidates in
+        globalVocabulary.adding(PhraseVocabulary(candidates.map(\.phrase.text)))
+    }
+
+    func phraseVocabulary(_ bundleID: String?) -> PhraseVocabulary {
+        guard let bundleID else { return Self.globalVocabulary }
+        if packs.packs.map(\.id) == PackSet.builtIns.packs.map(\.id) { return Self.builtInPackVocabularies[bundleID] ?? Self.globalVocabulary }
+        return Self.globalVocabulary.adding(PhraseVocabulary((packs.phrases(for: bundleID) ?? [:]).keys))
+    }
+
+    /// The leads of the pattern rules (press, move, open, go, …), which no table key starts with on its own.
+    static let patternLeads: Set<String> = [
+        "press", "move", "scroll", "find", "drag", "zoom", "open", "go", "search", "spell", "type", "click", "select",
+        "delete", "replace", "make", "say", "fix", "proofread", "translate", "rewrite", "skip", "volume", "turn", "set",
+        "switch", "menu", "tab",
+    ]
+
+    /// The words that start a command: the first words of the global phrases and the pattern leads.
+    static let globalStartWords: Set<String> = patternLeads.union(
+        (exact.keys + fixedPatternPhrases + numberHeads).compactMap { $0.split(separator: " ").first.map(String.init) })
+
+    /// The words that start a command, with the front app's pack phrases.
+    func startWords(_ bundleID: String?) -> Set<String> {
+        guard let bundleID else { return Self.globalStartWords }
+        return Self.globalStartWords.union(packNearCandidates(bundleID).compactMap { $0.phrase.text.split(separator: " ").first.map(String.init) })
+    }
+
+    /// What a guessed `press` or `click <name>` may not reach on top of `allowsNear`: a chord without Command that is no
+    /// table or pack phrase's chord (Control-D, Control-\ in Terminal), and a button that is hard to take back by name
+    /// (Don't Save, Restart, Log Out: `LabelAssigner.nearRefused`).
+    func inflectedRefuses(_ actions: [Action], frontmost bundleID: String?) -> Bool {
+        actions.contains { action in
+            switch action {
+            case .pressKey(let chord):
+                guard !chord.modifiers.contains(.command) else { return false }
+                let pack = bundleID.flatMap(packs.phrases(for:)).map { Array($0.values) } ?? []
+                return !Self.exact.values.contains(actions) && !pack.contains(actions)
+            case .click(.element(let name), _, _):
+                return LabelAssigner.nearRefused(LabelAssigner.comparable(name).joined(separator: " "))
+            default:
+                return false
+            }
+        }
+    }
+
+    /// The transcript with its first verb in its base form ("Dragged 5 to 12."): its own words, then their canonical
+    /// form and compounds. Kept only when a near miss could reach it (plus a numbered drag or opening a file, and
+    /// minus `inflectedRefuses`), as a near miss of the base-form words: "Closed tab." is not "close tab".
+    func inflected(_ base: String, vocabulary: PhraseVocabulary, frontmost bundleID: String?, textFocused: Bool) -> GrammarMatch? {
+        let folded = CommandCanonical.fold(base)
+        // Like any near miss: never words left hanging on "the", "to" and the like.
+        guard let last = Self.normalize(folded).last, !UtteranceMerger.functionWords.contains(last) else { return nil }
+        let phrase = Self.normalize(folded).joined(separator: " ")
+        var forms = [base, folded]
+        let joined = CommandCanonical.compounds(folded, vocabulary: vocabulary)
+        if joined != folded { forms.append(joined) }
+        for form in forms {
+            guard var hit = matchRules(form, frontmost: bundleID, textFocused: textFocused, stop: false) else { continue }
+            guard Self.allowsNear(phrase, hit.actions, asksFirst: hit.confirm != nil, inflected: true),
+                  !refusedActions(bundleID).contains(hit.actions), !inflectedRefuses(hit.actions, frontmost: bundleID) else { return nil }
+            hit.kind = .approximate(phrase: phrase)
+            return hit
+        }
+        return nil
+    }
+
+    /// `lead`: how many first words are a verbatim lead with more words after it ("select hall"); only a phrase that
+    /// starts with the same words may be reached, and never a numbered head. 0 for any other transcript.
+    func approximate(_ folded: String, frontmost bundleID: String?, textFocused: Bool, lead: Int = 0) -> GrammarMatch? {
         let tokens = Self.normalize(folded)
         guard let last = tokens.last, !UtteranceMerger.functionWords.contains(last) else { return nil }
         let heard = tokens.joined(separator: " ")
@@ -113,11 +189,15 @@ extension CommandGrammar {
             if let bundleID { scored += NearMatch.close(heard, packNearCandidates(bundleID), .command) }
             // "zoom" is the start of "zoom in", not a near miss of it: the rest may still be coming.
             scored = scored.filter { !$0.0.phrase.text.hasPrefix(heard + " ") }
+            if lead > 0 {
+                let leadWords = tokens.prefix(lead).joined(separator: " ") + " "
+                scored = scored.filter { $0.0.phrase.text.hasPrefix(leadWords) }
+            }
             if let near = NearMatch.pick(scored) {
                 return resolve(near.candidate.phrase.text, as: near.candidate.phrase.text)
             }
         }
-        for n in [2, 1] where tokens.count > n && NumberWords.parse(Array(tokens[n...])) != nil {
+        for n in [2, 1] where lead == 0 && tokens.count > n && NumberWords.parse(Array(tokens[n...])) != nil {
             let head = tokens[..<n].joined(separator: " ")
             guard let near = NearMatch.best(heard: head, among: Self.numberHeadCandidates) else { continue }
             let phrase = ([near.candidate.phrase.text] + tokens[n...]).joined(separator: " ")
