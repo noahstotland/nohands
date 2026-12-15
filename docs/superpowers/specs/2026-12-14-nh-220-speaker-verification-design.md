@@ -53,8 +53,8 @@ voice scores 0.79 (0.6 s) to 0.92 (2.8 s) against its own print and 0.30 to 0.48
   consequences: asks first, names a hard word (`CommandGrammar.hardWords`: close, quit, delete, send, lock, …) or an
   irreversible verb outside typed text, has a destructive action (`EndpointPolicy.isDestructive`), presses Return or
   Control-M/J (send), empties the trash, or is refused by the shortcut guard. In dictation, "scratch that",
-  "delete word", "delete that" and edits that delete or replace words are `guarded`. Everything else, dictated words
-  and requests for the model included, is `ordinary`.
+  "delete word", "delete that" and edits that delete or replace words are `guarded`. A macro is `guarded` when any of
+  its steps is. Everything else, dictated words and requests for the model included, is `ordinary`.
 
 ### Core: `AppConfig` keys
 
@@ -65,7 +65,9 @@ type keeps the default. They do nothing without a voice print. (Defaults set by 
 ### Mac: `SpeakerEmbedder.swift` (new)
 
 `protocol SpeakerEmbedding: Sendable { func embed(_ samples: [Float]) async throws -> [Float] }` and the actor
-`SpeakerEmbedder` wrapping `CampPlusEmbedder`: loads (downloads) on first use, retries a failed load on the next clip.
+`SpeakerEmbedder` wrapping `CampPlusEmbedder`: loads (downloads) on first use. `embedIfReady` returns nil at once while
+the model is not loaded and loads it in the background (after a failed load, not again for 10 minutes), so the speech
+path never waits on a load or a download; enrollment uses the waiting `embed`.
 
 ### Mac: `VoicePrintStore.swift` (new)
 
@@ -89,35 +91,38 @@ records the microphone without echo cancellation. The audio is never written to 
 - `@MainActor VoiceGate { print, embedder, thresholds, tap }`, `verdict(for:kind:speaker:)`: a stop returns at
   once without audio work; otherwise it takes the clip, embeds it once, scores it against the print and, when
   `SpeakerRule.isSpeaking` holds for the speaker's current line, against NoHands' own voice print, then asks
-  `SpeakerRule.verdict`. It logs the score, length and verdict (numbers only). A missing clip or failed embedding is
-  logged and accepted.
-- NoHands' own voice print: the speaker synthesizes a fixed sentence in its voice (below); the gate embeds it once and
-  keeps it for the run.
+  `SpeakerRule.verdict`. It logs the score, length and verdict (numbers only). A missing clip, a model not loaded yet
+  or a failed embedding is logged and accepted.
+- NoHands' own voice print: the speaker synthesizes a fixed sentence in its voice (below); `warmOwnVoice` starts that
+  when NoHands starts a line (only while a print is enrolled), and the gate embeds it once and keeps it for the run.
 
 ### Mac: `FeedbackSpeaker.swift`
 
 - `FeedbackSpeaking` gains `voiceSample() async -> [Float]?` (default nil, so test fakes need no change).
-- `FeedbackSpeaker` starts synthesizing the fixed sentence `"Done. I opened the page and scrolled down to the
-  results."` with a separate `AVSpeechSynthesizer.write` (same Spoken Content voice settings, never played) on its
-  first line, converts it to 16 kHz mono (`AVAudioConverter`) and returns it from `voiceSample()`. `current` already
+- `FeedbackSpeaker` synthesizes the fixed sentence `"Done. I opened the page and scrolled down to the results."` with
+  a separate `AVSpeechSynthesizer.write` (same Spoken Content voice settings, never played) on the first ask,
+  converts it to 16 kHz mono (`AVAudioConverter`) and returns it from `voiceSample()`. `current` already
   says what it is saying and when.
 
 ### Mac: `VoicePipeline.swift` (narrow edits)
 
 - `setVoicePrint(_:)` builds or clears the gate (and turns the tap on or off) with the pipeline's `speakerEmbedder`, which the app sets to its own shared one. Without a print there is no
   gate and nothing below runs.
-- `start()`: the recognizer-job loop records each job into the tap (one line).
+- `start()`: the recognizer-job loop records each job into the tap (one line). `speak()` warms NoHands' own voice
+  print while a gate exists (one line).
 - `handle`: after the text echo check and before the job is routed, `voiceGateDrops(text, trace:)`; a dropped
   utterance gets its row (or the listening row) marked ignored with `another voice ignored` (or `own voice ignored`),
   a log line without its words, and, for another voice, a command log entry with no phrase and outcome
   `ignored(another voice ignored)`. The speech cut that `ownVoiceHeard` did for anything that was not an echo now
-  happens after the gate, so another voice does not cut NoHands off.
+  happens after the gate, so another voice does not cut NoHands off. The listening row is taken before the check
+  awaits, so speech heard meanwhile gets its own row.
 - The instant stop on partials (NH-205) and the stop path stay ungated.
 
 ### App: `AppDelegate.swift`
 
-Menu items **Enroll My Voice…** (or **Enroll My Voice Again…**) and **Delete Voice Print** (enabled when a print
-exists). Enrollment pauses listening, shows each phrase in the HUD for 4 s while recording, saves the print, hands it
+Menu items **Enroll My Voice…** (or **Enroll My Voice Again…**) and **Delete Voice Print** (shown when a print
+exists). Enrollment waits until the speech model has loaded (listening must not start mid-enrollment); while it runs,
+listening cannot start, resume or retry, and the two items are off. It pauses listening, shows each phrase in the HUD for 4 s while recording, saves the print, hands it
 to the pipeline and resumes. Delete removes the file and the gate at once. At launch the store is read and the print
 handed to the pipeline.
 

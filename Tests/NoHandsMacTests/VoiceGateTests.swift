@@ -7,12 +7,13 @@ import NoHandsCore
 
 private struct NoASR: Transcribing { func transcribe(_ samples: [Float]) async throws -> String { "" } }
 
-/// Audio of level 0.5 is the user; anything else another voice. Counts calls.
+/// Audio of level 0.5 is the user; anything else another voice; level 0.9 makes the model fail. Counts calls.
 private final class FakeEmbedder: SpeakerEmbedding, @unchecked Sendable {
     var calls = 0
     static func voice(_ i: Int) -> [Float] { (0..<VoicePrint.dimension).map { $0 == i ? 1 : 0 } }
     func embed(_ samples: [Float]) async throws -> [Float] {
         calls += 1
+        if samples.first == 0.9 { throw CancellationError() }
         return Self.voice(samples.first == 0.5 ? 0 : 1)
     }
 }
@@ -20,12 +21,13 @@ private final class FakeEmbedder: SpeakerEmbedding, @unchecked Sendable {
 @MainActor @Test func speakerCheckInThePipeline() async throws {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent("nohands-gate-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: dir) }
-    // (enrolled, level of the audio, transcript, acted, row note)
-    let table: [(Bool, Float, String, Bool, String?)] = [
-        (true, 0.5, "click", true, nil), (true, 0.2, "click", false, "another voice ignored"),
-        (true, 0.2, "stop", true, nil), (false, 0.2, "click", true, nil),
+    // (enrolled, level of the audio (nil: none recorded), transcript, acted, row note, embeddings)
+    let table: [(Bool, Float?, String, Bool, String?, Int)] = [
+        (true, 0.5, "click", true, nil, 1), (true, 0.2, "click", false, "another voice ignored", 1),
+        (true, 0.2, "stop", true, nil, 0), (false, 0.2, "click", true, nil, 0),
+        (true, 0.9, "click", true, nil, 1), (true, nil, "click", true, nil, 0),   // a check that can't run accepts
     ]
-    for (n, (enrolled, level, text, acted, note)) in table.enumerated() {
+    for (n, (enrolled, level, text, acted, note, embeddings)) in table.enumerated() {
         let input = FakeInput(), overlay = FakeOverlay(), embedder = FakeEmbedder()
         let log = CommandLogStore(url: dir.appendingPathComponent("log-\(n).json"))
         let executor = ActionExecutor(input: input, ax: FakeElements(), overlay: overlay, config: AppConfig(), frontTimeout: .milliseconds(100))
@@ -35,15 +37,15 @@ private final class FakeEmbedder: SpeakerEmbedding, @unchecked Sendable {
         p.setVoicePrint(enrolled ? VoicePrint(embeddings: [FakeEmbedder.voice(0)]) : nil)
         var trace = LatencyTrace()
         trace.speechEnd = .now
-        p.speakerTap.record(at: trace.speechEnd!, segment: 1, samples: [Float](repeating: level, count: 24_000))
+        if let level { p.speakerTap.record(at: trace.speechEnd!, segment: 1, samples: [Float](repeating: level, count: 24_000)) }
         await p.handle(transcript: text, trace: trace)
-        let row = "\(enrolled) \(level) \(text)"
+        let row = "\(enrolled) \(String(describing: level)) \(text)"
         #expect(input.calls.contains("click:10,20") == (acted && text == "click"), "\(row)")
         #expect(overlay.reports.contains { $0.status == .ignored(VoiceGate.otherVoiceText) } == (note != nil), "\(row)")
         if note != nil {   // no words anywhere: the row and the command log keep only the note
             #expect(overlay.reports.allSatisfy { $0.text.isEmpty } && log.log.entries.map(\.phrase) == [""], "\(row)")
         }
-        #expect(embedder.calls == (enrolled && text != "stop" ? 1 : 0), "\(row)")   // a stop is never scored
+        #expect(embedder.calls == embeddings, "\(row)")   // a stop is never scored
     }
 }
 

@@ -165,14 +165,15 @@ import NoHandsCore
 
     /// Another voice, or NoHands' own voice by sound, is dropped here (true): its row says so, the log line and the
     /// command log entry carry no words, and NoHands keeps talking.
-    private func voiceGateDrops(_ text: String, trace: LatencyTrace) async -> Bool {
+    /// `row` is the listening row the merge window showed for these words, already taken off `listeningID` (so speech
+    /// heard while the check runs gets its own row).
+    private func voiceGateDrops(_ text: String, trace: LatencyTrace, row: Int?) async -> Bool {
         guard let voiceGate else { return false }
         let kind = SpeakerRule.commandClass(text, mode: modeMachine.mode, grammar: mergeGrammar.withLock { $0 },
-                                            attention: attention, frontmost: frontmostBundleID())
+                                            attention: attention, macros: config.macros, frontmost: frontmostBundleID())
         guard case .drop(let reason) = await voiceGate.verdict(for: trace, kind: kind, speaker: speaker) else { return false }
         let note = reason == .ownVoice ? VoiceGate.ownVoiceText : VoiceGate.otherVoiceText
-        overlay.report(listeningID ?? newPromptID(), text: "", status: .ignored(note))
-        listeningID = nil
+        overlay.report(row ?? newPromptID(), text: "", status: .ignored(note))
         PipelineLog.utterance(trace: trace, transcript: "", outcome: "ignore(\(note))", detail: "ignore(\(note))")
         if reason == .otherVoice {
             recordCommand(CommandLogEntry(date: Date(), phrase: "", resolver: .none, steps: [], outcome: .ignored(note), durationMs: 0))
@@ -207,6 +208,7 @@ import NoHandsCore
         let voice = speaker ?? speakerFactory?() ?? FeedbackSpeaker(capture: { [weak self] in self?.mic })
         speaker = voice
         voice.speak(line)
+        voiceGate?.warmOwnVoice(voice)   // NH-220: NoHands' own voice print, made once, ready before its echo
         PipelineLog.info("spoke \(kind), \(line.count) chars", detail: line)
     }
 
@@ -683,11 +685,12 @@ import NoHandsCore
             }
         }
         if ownVoiceHeard(text, trace: trace) { return }
-        if await voiceGateDrops(text, trace: trace) { return }
-        speaker?.cut()   // anything else, a stop included, is the user: NoHands stops talking
         // The words the merge window was showing become this prompt's row; otherwise it gets a new one.
-        let job = Job(id: listeningID ?? newPromptID(), transcript: text, trace: trace, shown: listeningID != nil)
+        let row = listeningID
         listeningID = nil
+        if await voiceGateDrops(text, trace: trace, row: row) { return }
+        speaker?.cut()   // anything else, a stop included, is the user: NoHands stops talking
+        let job = Job(id: row ?? newPromptID(), transcript: text, trace: trace, shown: row != nil)
         if activeTask != nil { busy(job); return }
         if let pending = await process(job) { startTask(pending) }
     }

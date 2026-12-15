@@ -84,9 +84,10 @@ public enum SpeakerRule {
     /// when it is one of the kinds the near-miss pass refuses for their consequences: it asks first, names a hard word
     /// (close, quit, delete, send, lock, …) or an irreversible verb outside typed text, closes or deletes, presses Return
     /// or a shortcut the shortcut guard refuses, locks the screen or empties the trash. In dictation, "scratch that",
-    /// "delete word", "delete that" and edits that delete or replace words are.
+    /// "delete word", "delete that" and edits that delete or replace words are. A macro is guarded when any of its steps is.
     public static func commandClass(_ transcript: String, mode: Mode, grammar: CommandGrammar,
-                                    attention: AttentionGate = .off, frontmost: String? = nil) -> SpeakerCommandClass {
+                                    attention: AttentionGate = .off, macros: Macros = Macros(),
+                                    frontmost: String? = nil) -> SpeakerCommandClass {
         if attention.isStop(transcript) { return .stop }
         var phrase = transcript
         if case .addressed(let rest) = attention.check(transcript) { phrase = rest }
@@ -101,6 +102,10 @@ public enum SpeakerRule {
             default: return .ordinary
             }
         case .command:
+            if let macro = macros.match(phrase) {
+                let steps = macro.steps.map { commandClass($0, mode: .command, grammar: grammar, frontmost: frontmost) }
+                return steps.contains(.guarded) ? .guarded : .ordinary
+            }
             let words = CommandGrammar.normalize(phrase)
             for focused in [false, true] {
                 guard let hit = grammar.match(phrase, frontmost: frontmost, textFocused: focused) else { continue }

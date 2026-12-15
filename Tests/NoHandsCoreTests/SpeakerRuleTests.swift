@@ -33,8 +33,9 @@ import Foundation
     }
 }
 
-@Test func speakerCommandClassTable() {
+@Test func speakerCommandClassTable() throws {
     let grammar = CommandGrammar()
+    let macros = try JSONDecoder().decode(Macros.self, from: Data(#"{"wrap up": ["save", "quit app"], "tidy": ["scroll down"]}"#.utf8))
     let table: [(String, Mode, SpeakerCommandClass)] = [
         ("stop", .command, .stop), ("stop", .dictation, .stop),
         ("close tab", .command, .guarded), ("quit app", .command, .guarded), ("lock screen", .command, .guarded),
@@ -43,10 +44,10 @@ import Foundation
         ("new tab", .command, .ordinary), ("what's the weather in paris", .command, .ordinary),
         ("scratch that", .dictation, .guarded), ("delete the old files", .dictation, .guarded),
         ("go to the end of the line", .dictation, .ordinary), ("dear sam, close the door", .dictation, .ordinary),
-        ("close tab", .sleep, .ordinary),
+        ("close tab", .sleep, .ordinary), ("wrap up", .command, .guarded), ("tidy", .command, .ordinary),   // a macro by its steps
     ]
     for (text, mode, expected) in table {
-        #expect(SpeakerRule.commandClass(text, mode: mode, grammar: grammar) == expected, "\(text) in \(mode)")
+        #expect(SpeakerRule.commandClass(text, mode: mode, grammar: grammar, macros: macros) == expected, "\(text) in \(mode)")
     }
 }
 

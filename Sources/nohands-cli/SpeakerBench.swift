@@ -99,7 +99,7 @@ final class SpeakerBench {
         // The clip the app would score: the speech with the corpus's lead-in as pre-pad, up to 0.2 s after its end.
         let end = speechEnd.map { min(samples.count, Int(($0 + 0.2) * 16_000)) } ?? samples.count
         let clip = Array(samples[0..<max(end, 0)])
-        let seconds = speechEnd.map { max(0, $0 - Double(Self.leadIn) / 16_000) } ?? SpeechSpan.voicedSeconds(clip)
+        let seconds = SpeechSpan.voicedSeconds(clip)   // as the app's gate measures it
         let embedding = try? await embedder.embed(clip)
         let score = embedding.flatMap(print.score)
         let ownScore = spoken == nil ? nil : embedding.flatMap { VoicePrint.cosine($0, ownPrint) }
@@ -107,7 +107,7 @@ final class SpeakerBench {
                       actedOff: false, actedText: false, actedOn: false)
         let line = spoken.map { SpokenLine(text: $0, start: .now - .seconds(5)) }
         for (text, outcome) in zip(heard, outcomes) where outcome.acts || outcome == .stop || outcome == .model {
-            let kind = SpeakerRule.commandClass(text, mode: mode, grammar: grammar, frontmost: app)
+            let kind = SpeakerRule.commandClass(text, mode: mode, grammar: grammar, macros: macros, frontmost: app)
             if row.kind == "-" { row.kind = "\(kind)" }
             row.actedOff = true
             let echo = SelfEcho.isEcho(transcript: text, utteranceEnd: .now, spoken: line) && kind != .stop

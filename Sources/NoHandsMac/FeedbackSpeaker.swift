@@ -47,7 +47,7 @@ extension Action {
     private var utterance: AVSpeechUtterance?
     private var tracker: PlaybackTracker?
     private var timeout: Task<Void, Never>?
-    /// The voice sample, started with the first line said.
+    /// The voice sample, made on the first ask (only with a voice print enrolled) and kept.
     private var sample: Task<[Float]?, Never>?
     /// What the voice sample says: a typical finish line, long enough for a reliable speaker embedding.
     nonisolated static let sampleSentence = "Done. I opened the page and scrolled down to the results."
@@ -60,7 +60,6 @@ extension Action {
 
     public func speak(_ text: String) {
         cut()
-        if sample == nil { sample = Task { await Self.synthesizeSample() } }
         let next = AVSpeechUtterance(string: text)
         next.prefersAssistiveTechnologySettings = true
         utterance = next
@@ -93,7 +92,11 @@ extension Action {
     public func voiceSample() async -> [Float]? {
         let task = sample ?? Task { await Self.synthesizeSample() }
         sample = task
-        return await task.value
+        guard let made = await task.value else {
+            sample = nil   // tried again on the next ask
+            return nil
+        }
+        return made
     }
 
     /// `sampleSentence` in the same voice settings as the spoken lines, rendered to buffers by a synthesizer of its own

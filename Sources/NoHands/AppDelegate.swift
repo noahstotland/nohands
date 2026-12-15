@@ -222,9 +222,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refreshLoginItem()
         pauseItem.title = userPaused ? "Resume Listening" : "Pause Listening"
         enrollItem.title = voicePrint == nil ? "Enroll My Voice…" : "Enroll My Voice Again…"
-        enrollItem.isEnabled = !enrolling && !micDenied
+        // The menu enables items by their action, so an item is turned off by removing it.
+        enrollItem.action = enrolling || micDenied ? nil : #selector(enrollVoice)
         deleteVoiceItem.isHidden = voicePrint == nil
-        deleteVoiceItem.isEnabled = !enrolling
+        deleteVoiceItem.action = enrolling ? nil : #selector(deleteVoicePrint)
         if let harnessStatus { harnessItem.title = harnessStatus.menuText(inUse: pipelineHarnessKind) }
         statusItem.button?.title = " " + MenuState.title(mode: mode, paused: state == .paused)
         overlay.setAppState(state, mode: mode)
@@ -706,7 +707,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func togglePause() {
-        guard let pipeline else { return }
+        guard let pipeline, !enrolling else { return }
         if userPaused {
             Task {
                 do {
@@ -732,6 +733,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// (numbers only) and hands it to the pipeline, then resumes. The recordings stay in memory.
     @objc private func enrollVoice() {
         guard !enrolling else { return }
+        // A pipeline still starting would come up mid-enrollment and act on the phrases.
+        guard !pipelineStarting else { overlay.showHUD("wait for the speech model, then enroll", duration: .seconds(3)); return }
         enrolling = true
         let resume = pipeline != nil && !userPaused
         if resume { pipeline?.pause(); userPaused = true }
@@ -764,7 +767,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 PipelineLog.warning("enrollment failed", detail: "\(error)")
                 overlay.showHUD("couldn't record: allow the microphone in Settings", duration: .seconds(4))
             }
-            guard resume, let pipeline else { return }
+            guard resume, let pipeline else {
+                if pipeline == nil { DispatchQueue.main.async { [weak self] in self?.startPipelineIfReady() } }   // after `enrolling` clears
+                return
+            }
             do {
                 try await pipeline.resume()
                 userPaused = false
@@ -792,6 +798,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func retry() {
+        guard !enrolling else { return }
         errorText = nil
         if let pipeline {
             pipeline.stop()
@@ -989,7 +996,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func startPipelineIfReady() {
-        guard pipeline == nil, !pipelineStarting, errorText == nil, micGranted,
+        guard pipeline == nil, !pipelineStarting, !enrolling, errorText == nil, micGranted,
               Permissions.accessibilityGranted(prompt: false) else { return }
         pipelineStarting = true
         overlay.showHUD("loading speech model…", duration: .seconds(3))

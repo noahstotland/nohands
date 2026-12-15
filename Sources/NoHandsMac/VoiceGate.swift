@@ -66,8 +66,8 @@ final class SpeakerTap: Sendable {
     let tap: SpeakerTap
     private let embedder: any SpeakerEmbedding
     private let thresholds: SpeakerThresholds
-    /// NoHands' own voice, embedded once from the speaker's sample.
-    private var ownPrint: [Float]?
+    /// NoHands' own voice, embedded once from the speaker's sample; started by `warmOwnVoice` when NoHands first speaks.
+    private var ownPrint: Task<[Float]?, Never>?
 
     init(print: VoicePrint, embedder: any SpeakerEmbedding, thresholds: SpeakerThresholds, tap: SpeakerTap) {
         self.print = print
@@ -87,14 +87,20 @@ final class SpeakerTap: Sendable {
         }
         let seconds = SpeechSpan.voicedSeconds(clip)
         let embedding: [Float]
-        do { embedding = try await embedder.embed(clip) } catch {
+        do {
+            guard let ready = try await embedder.embedIfReady(clip) else {
+                PipelineLog.warning("speaker check: model not loaded yet; accepted")
+                return .accept
+            }
+            embedding = ready
+        } catch {
             PipelineLog.warning("speaker check failed; accepted", detail: "\(error)")
             return .accept
         }
         let score = print.score(embedding)
         var ownScore: Float?
         if let speaker, SpeakerRule.isSpeaking(at: trace.utteranceEnd ?? .now, spoken: speaker.current),
-           let own = await ownVoicePrint(speaker) {
+           let own = await ownVoice(speaker) {
             ownScore = VoicePrint.cosine(embedding, own)
         }
         let verdict = SpeakerRule.verdict(score: score, ownVoiceScore: ownScore, seconds: seconds, kind: kind,
@@ -105,10 +111,23 @@ final class SpeakerTap: Sendable {
         return verdict
     }
 
-    private func ownVoicePrint(_ speaker: any FeedbackSpeaking) async -> [Float]? {
-        if let ownPrint { return ownPrint }
-        guard let sample = await speaker.voiceSample(), let embedded = try? await embedder.embed(sample) else { return nil }
-        ownPrint = embedded
-        return embedded
+    /// Starts making NoHands' own voice print, if not started: the pipeline calls it as NoHands starts a line, so the
+    /// print is ready by the time its echo could be heard.
+    func warmOwnVoice(_ speaker: any FeedbackSpeaking) {
+        guard ownPrint == nil else { return }
+        let embedder = self.embedder
+        ownPrint = Task { @MainActor in
+            guard let sample = await speaker.voiceSample() else { return nil }
+            return try? await embedder.embedIfReady(sample)
+        }
+    }
+
+    private func ownVoice(_ speaker: any FeedbackSpeaking) async -> [Float]? {
+        warmOwnVoice(speaker)
+        guard let own = await ownPrint?.value else {
+            ownPrint = nil   // no sample or no model yet: tried again on the next line
+            return nil
+        }
+        return own
     }
 }
