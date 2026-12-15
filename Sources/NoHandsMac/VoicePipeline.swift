@@ -25,6 +25,9 @@ import NoHandsCore
         var trace: LatencyTrace
         /// The row is already on the board (the merge window showed the words as they were spoken).
         var shown = false
+        /// NoHands was busy (a task ran, or it spoke) when the words closed: a near miss of a stop phrase is a stop,
+        /// however long the utterance then waits behind another or on its speaker check (NH-231).
+        var busy = false
     }
 
     /// An utterance that routed to the LLM and runs as a task.
@@ -174,10 +177,10 @@ import NoHandsCore
     /// command log entry carry no words, and NoHands keeps talking.
     /// `row` is the listening row the merge window showed for these words, already taken off `listeningID` (so speech
     /// heard while the check runs gets its own row).
-    private func voiceGateDrops(_ text: String, trace: LatencyTrace, row: Int?) async -> Bool {
+    private func voiceGateDrops(_ text: String, trace: LatencyTrace, row: Int?, busy: Bool) async -> Bool {
         guard let voiceGate else { return false }
         // A near-miss stop while busy is a stop here too: it never waits on audio work.
-        let kind = attention.isStop(text, busy: isBusy) ? .stop
+        let kind = attention.isStop(text, busy: busy) ? .stop
             : SpeakerRule.commandClass(text, mode: modeMachine.mode, grammar: mergeGrammar.withLock { $0 },
                                        attention: attention, macros: config.macros, frontmost: frontmostBundleID())
         guard case .drop(let reason) = await voiceGate.verdict(for: trace, kind: kind, speaker: speaker) else { return false }
@@ -225,8 +228,8 @@ import NoHandsCore
     /// What the user said while NoHands may be talking. A stop phrase is never an echo. Anything else that repeats the
     /// spoken line is NoHands' own voice heard back: dropped (true). `handle` cuts the speech for anything else, after
     /// the speaker check.
-    private func ownVoiceHeard(_ text: String, trace: LatencyTrace) -> Bool {
-        guard let speaker, !attention.isStop(text, busy: isBusy) else { return false }
+    private func ownVoiceHeard(_ text: String, trace: LatencyTrace, busy: Bool) -> Bool {
+        guard let speaker, !attention.isStop(text, busy: busy) else { return false }
         guard SelfEcho.isEcho(transcript: text, utteranceEnd: trace.utteranceEnd ?? .now, spoken: speaker.current) else {
             return false
         }
@@ -667,8 +670,9 @@ import NoHandsCore
             },
             emit: { text, trace in
                 // The row id is given on the main actor when the job is handled (see `handle`).
-                let stop = attention.isStop(text, busy: busyFlag.withLock { $0 })
-                let dropped = jobs.push(Job(id: 0, transcript: text, trace: trace), stop ? .keep : .normal)
+                let busy = busyFlag.withLock { $0 }
+                let stop = attention.isStop(text, busy: busy)
+                let dropped = jobs.push(Job(id: 0, transcript: text, trace: trace, busy: busy), stop ? .keep : .normal)
                 // A stop is also acted on now, so it never waits behind the utterance the consumer is on (NH-227).
                 if stop { Task { @MainActor [weak self] in self?.stopReleased(text, trace: trace) } }
                 if !dropped.isEmpty { Task { @MainActor [weak self] in self?.reportBusyDrops(dropped) } }
@@ -739,7 +743,7 @@ import NoHandsCore
         let execTask = Task { @MainActor [weak self] in
             for await job in jobs {
                 guard !Task.isCancelled, let self else { break }
-                await self.handle(transcript: job.transcript, trace: job.trace)
+                await self.handle(transcript: job.transcript, trace: job.trace, busy: job.busy)
             }
         }
         consumer = execTask
@@ -866,11 +870,15 @@ import NoHandsCore
 
     /// Routes one transcript and executes it. Internal so tests can drive the pipeline without audio.
     /// Returns once the utterance is handled; an LLM utterance only starts a task (see `waitForTask()`).
-    func handle(transcript text: String, trace: LatencyTrace) async {
+    /// `busy`: NoHands was busy when the words closed (the merge window's reading); busy now counts too.
+    func handle(transcript text: String, trace: LatencyTrace, busy wasBusy: Bool = false) async {
         syncBusy()
+        let busy = wasBusy || isBusy   // read once: a task that ends while this waits does not change the answer
         if let at = stoppedFromPartial {
             stoppedFromPartial = nil   // the first utterance after an instant stop ends its window, whatever it is
-            if at.duration(to: .now) < Self.fastStopWindow, attention.isStop(text) {
+            // A task was running when the partial stopped it, so a near miss ("Aboard." for the partial's "abort")
+            // is that same stop too: never a second `stopping` row, or a request once the task has ended (NH-231).
+            if at.duration(to: .now) < Self.fastStopWindow, attention.isStop(text, busy: true) {
                 // The stop a partial already acted on (task cancelled, held job dropped, row shown): it only lets go
                 // of a held mouse button.
                 executor.releaseHeldButton()
@@ -879,16 +887,16 @@ import NoHandsCore
             }
         }
         if handledByStopLane(text, trace: trace, row: nil) { return }
-        if ownVoiceHeard(text, trace: trace) { return }
+        if ownVoiceHeard(text, trace: trace, busy: busy) { return }
         // The words the merge window was showing become this prompt's row; otherwise it gets a new one.
         let row = listeningID
         listeningID = nil
-        if await voiceGateDrops(text, trace: trace, row: row) { return }
+        if await voiceGateDrops(text, trace: trace, row: row, busy: busy) { return }
         // A stop released while this utterance waited on its speaker check (NH-227).
         if handledByStopLane(text, trace: trace, row: row) { return }
         speaker?.cut()   // anything else, a stop included, is the user: NoHands stops talking
-        let job = Job(id: row ?? newPromptID(), transcript: text, trace: trace, shown: row != nil)
-        if activeTask != nil { busy(job); return }
+        let job = Job(id: row ?? newPromptID(), transcript: text, trace: trace, shown: row != nil, busy: busy)
+        if activeTask != nil { self.busy(job); return }
         if let pending = await process(job) { startTask(pending) }
     }
 
@@ -1019,9 +1027,9 @@ import NoHandsCore
         // A stop phrase lets go of a held mouse button, with or without a task, even when the job is stale (it keeps
         // the grid up; `cancel` still hides it).
         if attention.isStop(text) { executor.releaseHeldButton() }
-        // A near miss of a stop while NoHands speaks was a stop (it cut the speech and skipped the voice checks): it
-        // never runs as a request.
-        if !attention.isStop(text), attention.isStop(text, busy: isBusy) {
+        // A near miss of a stop while NoHands speaks, or one spoken during a task that ended before it got here, was a
+        // stop (it cut the speech and skipped the voice checks): it never runs as a request.
+        if !attention.isStop(text), attention.isStop(text, busy: job.busy || isBusy) {
             executor.releaseHeldButton()
             if job.shown { overlay.report(job.id, text: text, status: .ignored("")) }
             PipelineLog.utterance(trace: trace, transcript: text, outcome: "stop (near miss)", detail: "stop (near miss)")
