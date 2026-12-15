@@ -136,6 +136,9 @@ private let finder = "com.apple.finder", mail = "com.apple.mail", slack = "com.t
         ([.click(.numbered(1), button: .left, count: 1), emptyTrash], grid, "empty trash"),
         ([.pressKey(KeyChord(.h, [.command])), emptyTrash], .none, "empty trash"),
         ([.pressKey(KeyChord(.space, [.command])), .typeText("Finder\n"), emptyTrash], .none, "send and empty trash"),
+        ([.pressKey(KeyChord(.space, [.option])), .typeText("Finder\n"), emptyTrash], .none, "send and empty trash"),   // a launcher
+        // a menu item or point click might switch apps (every chord row applies) but does not make a Return Send
+        ([.menuItem("File > Export"), .typeText("report\n"), emptyTrash], .none, "empty trash"),
     ]
     for (actions, overlay, expected) in switches {
         #expect(IrreversibleGuard.held(actions, labels: [:], goal: "tidy up", overlay: overlay, app: "com.apple.Safari") == expected, "\(actions)")

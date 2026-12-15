@@ -154,7 +154,9 @@ public enum IrreversibleGuard {
             walk.returnPress = nil
             // An action that may bring another app forward leaves the rest of the step in an app the check cannot see:
             // unknown (every chord row applies), or the app it opened when the guard knows it.
-            if shortcuts != nil, !walk.keepsFrontApp(action) { walk.switchApp(to: ShortcutGuard.bundleID(opening: action)) }
+            if shortcuts != nil, !walk.keepsFrontApp(action) {
+                walk.switchApp(to: ShortcutGuard.bundleID(opening: action), forward: Walk.bringsAppForward(action))
+            }
             var candidates = alsoPressed.map { [words($0)] } ?? []
             if let name = pressed {
                 // The executor finds a named target by exact title, else a partial match ("order" finds "Place order"), in
@@ -199,11 +201,40 @@ public enum IrreversibleGuard {
         var focusedByStep = false
         var focus: UIElementInfo?
 
-        mutating func switchApp(to bundleID: String?) {
+        /// The app a Return is judged in: unchanged by a switch that rarely changes apps (a menu item, a point click),
+        /// so those do not make every later Return ask. `returnAppUnknown` marks a real switch to an app the guard cannot
+        /// name, where a Return may be Send.
+        var returnApp: String?
+        var returnAppUnknown = false
+
+        /// `forward`: the action is one that does bring an app forward (`bringsAppForward`), not just one that might.
+        mutating func switchApp(to bundleID: String?, forward: Bool) {
             app = bundleID
             switched = true
             focusedByStep = false
             focus = nil
+            if forward {
+                returnApp = bundleID
+                returnAppUnknown = bundleID == nil
+            }
+        }
+
+        /// Actions that do bring an app forward: opening an app, file, URL or search, a Dock click, command-Tab,
+        /// command-H, and Space with a modifier (Spotlight and launchers such as Raycast and Alfred), or control-arrow.
+        static func bringsAppForward(_ action: Action) -> Bool {
+            switch action {
+            case .openApp, .openURL, .openFile, .search, .searchSite, .clickIn(.dock, _): return true
+            case .pressKey(let chord):
+                let mods = chord.modifiers.subtracting([.function, .shift])
+                switch chord.key {
+                case .space: return !mods.isEmpty
+                case .tab: return mods.contains(.command)
+                case .h: return mods.contains(.command)
+                case .left, .right, .up, .down: return mods.contains(.control)
+                default: return false
+                }
+            default: return false
+            }
         }
 
         /// What a typed line break pressed in the current action, read and cleared by `held` after each step.
@@ -213,7 +244,7 @@ public enum IrreversibleGuard {
         /// the focused field; Send when focus is unknown in an app whose field sends on Return, or in an app the step
         /// brought forward that the guard cannot name (fail closed); else nil.
         func returnTarget() -> String? {
-            let sendsOnReturn = app.map(ShortcutGuard.returnSendsApps.contains) ?? switched
+            let sendsOnReturn = returnApp.map(ShortcutGuard.returnSendsApps.contains) ?? returnAppUnknown
             if focusedByStep {
                 guard let focus else { return sendsOnReturn ? "send" : nil }
                 return Walk.isField(focus) ? composeTarget(focus) ?? focus.title : focus.title
@@ -233,6 +264,7 @@ public enum IrreversibleGuard {
         func keepsFrontApp(_ action: Action) -> Bool {
             switch action {
             case .pressKey(let chord):
+                if Walk.bringsAppForward(action) { return false }
                 let mods = chord.modifiers.subtracting([.function, .shift])
                 if mods.isEmpty || mods == [.option] { return true }
                 return mods == [.command] && Walk.inAppCommandKeys.contains(chord.key)
@@ -257,6 +289,7 @@ public enum IrreversibleGuard {
             self.overlay = overlay
             self.pointer = pointer
             self.app = app
+            returnApp = app
         }
 
         /// A click or typing into a text field moves focus there, as `focus` does.
