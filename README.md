@@ -23,7 +23,7 @@ A deterministic grammar matches common commands in under a millisecond. Anything
 
 - Apple Silicon Mac, macOS 14 or later
 - Xcode 16 / Swift 6 toolchain
-- Microphone and Accessibility permissions (plus Screen Recording for task screenshots with Claude, `taskScreenshots`)
+- Microphone and Accessibility permissions (plus Screen Recording for task screenshots with Claude, `taskScreenshots`, or `visionFallback`)
 - Optional, for natural-language commands: an Anthropic API key, or a local model through [Ollama](https://ollama.com) (no key, about 2-5 GB of free RAM)
 
 ## Install and first run

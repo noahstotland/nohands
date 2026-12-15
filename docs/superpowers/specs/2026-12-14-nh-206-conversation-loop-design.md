@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-14  **Ticket:** [NH-206](https://github.com/noahstotland/nohands/issues/206)
 **Status:** Shipped
-**Shipped:** in PR #209, as specified
+**Shipped:** in PR #209, with differences: [as-built](../as-built/2026-12-14-nh-206-conversation-loop.md)
 
 ## Goal
 
