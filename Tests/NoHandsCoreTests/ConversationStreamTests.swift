@@ -97,9 +97,36 @@ private func run(_ lines: [String]) -> (released: [String], end: TurnEnd?, faile
 }
 
 @Test func anErrorEventEndsTheStreamWithItsStatus() {
-    let table: [(String, Int)] = [("overloaded_error", 529), ("rate_limit_error", 429), ("api_error", 500), ("invalid_request_error", 400)]
+    let table: [(String, Int)] = [("overloaded_error", 529), ("rate_limit_error", 429), ("api_error", 500), ("invalid_request_error", 400),
+                                  ("request_too_large", 413), ("authentication_error", 401), ("brand_new_error", 500)]
     for (kind, status) in table {
         let lines = Array(sseTurn(calls: []).prefix(2)) + [#"data: {"type":"error","error":{"type":"\#(kind)","message":"x"}}"#]
         #expect(run(lines).failed == .failed(status: status, kind: kind), "\(kind)")
     }
+}
+
+@Test func aServerSideFallbackVoidsTheDeclinedAttemptsBlocks() {
+    func start(_ i: Int, _ block: String) -> String { #"data: {"type":"content_block_start","index":\#(i),"content_block":\#(block)}"# }
+    func stop(_ i: Int) -> String { #"data: {"type":"content_block_stop","index":\#(i)}"# }
+    func tool(_ i: Int, _ id: String, _ json: String) -> [String] {
+        [start(i, #"{"type":"tool_use","id":"\#(id)","name":"act","input":{}}"#),
+         #"data: {"type":"content_block_delta","index":\#(i),"delta":{"type":"input_json_delta","partial_json":\#(json)}}"#, stop(i)]
+    }
+    let lines = [start(0, #"{"type":"thinking","thinking":"x","signature":"s"}"#), stop(0)]
+        + tool(1, "a", #""{\"kind\":\"show_grid\"}""#) + tool(2, "b", #""{\"kind\":\"type_te""#)
+        + [start(3, #"{"from":{"model":"m1"},"to":{"model":"m2"},"type":"fallback"}"#), stop(3)]
+        + tool(4, "c", #""{\"kind\":\"hide_overlay\"}""#)
+        + [#"data: {"type":"message_delta","delta":{"stop_reason":"tool_use"}}"#, #"data: {"type":"message_stop"}"#]
+    let r = run(lines)
+    #expect(r.released == ["a", "c"])                                 // b may be cut short: it never runs
+    #expect(r.end?.calls.map(\.id) == ["c"] && r.end?.voided.map(\.id) == ["a"])
+    #expect(r.end?.content.count == 2 && r.end?.content.first?.contains(#""type":"fallback""#) == true)
+}
+
+@Test func eventLinesSplitOnlyAtLineFeeds() {
+    var lines = EventLines()
+    let bytes = Array("data: {\"t\":\"a\u{2028}b\u{85}c\"}\r\n\ndata: x".utf8)
+    var out = bytes.compactMap { lines.push($0) }
+    if let last = lines.flush() { out.append(last) }
+    #expect(out == ["data: {\"t\":\"a\u{2028}b\u{85}c\"}", "", "data: x"])
 }

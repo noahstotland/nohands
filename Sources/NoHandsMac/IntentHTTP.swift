@@ -1,4 +1,5 @@
 import Foundation
+import NoHandsCore
 
 /// Refuses every redirect so request headers can never be forwarded to another host.
 final class NoRedirectDelegate: NSObject, URLSessionTaskDelegate, Sendable {
@@ -64,7 +65,13 @@ enum IntentHTTP {
                         }
                         throw IntentError.http(http.statusCode, String(String(decoding: body, as: UTF8.self).prefix(errorBodyLimit / 4)))
                     }
-                    for try await line in bytes.lines { continuation.yield(.line(line)) }
+                    // Server-sent events end a line only at LF (or CRLF); `bytes.lines` would also split at U+2028,
+                    // U+2029 and U+0085, cutting an event, and so a tool input, in two.
+                    var splitter = EventLines()
+                    for try await byte in bytes {
+                        if let line = splitter.push(byte) { continuation.yield(.line(line)) }
+                    }
+                    if let last = splitter.flush() { continuation.yield(.line(last)) }
                     continuation.finish()
                 } catch {
                     continuation.finish(throwing: mapped(error))

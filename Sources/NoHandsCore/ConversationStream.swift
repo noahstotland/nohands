@@ -15,10 +15,15 @@ public struct ToolCall: Equatable, Sendable {
 public struct TurnEnd: Equatable, Sendable {
     public var stopReason: String?
     /// The assistant content to send back, in order and unchanged (text, thinking with its signature, redacted
-    /// thinking, tool use), each block serialized.
+    /// thinking, tool use), each block serialized. Empty text blocks are left out; after a server-side fallback,
+    /// so are the thinking and tool-use blocks before the last `fallback` block, which stays where it was.
     public var content: [String]
-    /// Every tool call, in order, released or not.
+    /// Every tool call after the last `fallback` block (all of them without one), in order, released or not. Each
+    /// gets a `tool_result` in the next turn.
     public var calls: [ToolCall]
+    /// Calls from an attempt the API declined mid-stream, released (so they ran) before the `fallback` block. They
+    /// are not echoed back, so they get no `tool_result`; the next turn reports them as text.
+    public var voided: [ToolCall] = []
     /// The reply's text blocks, joined.
     public var text: String
     public var usage: ClaudeUsage
@@ -56,7 +61,10 @@ public struct ConversationStream: Sendable {
     private var held: ToolCall?
     private var stopReason: String?
     private var usage = ClaudeUsage(inputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0)
-    private var calls: [ToolCall] = []
+    private var calls: [(index: Int, call: ToolCall)] = []
+    private var released: Set<String> = []
+    /// The index of the last `fallback` block: the API declined the attempt before it and another model went on.
+    private var boundary = -1
     private var ended = false
 
     public init() {}
@@ -71,8 +79,14 @@ public struct ConversationStream: Sendable {
         case "message_start":
             if let u = (event["message"] as? [String: Any])?["usage"] as? [String: Any] { take(u) }
         case "content_block_start":
-            out += release()
             guard let index = event["index"] as? Int, let start = event["content_block"] as? [String: Any] else { break }
+            if start["type"] as? String == "fallback" {
+                // The declined attempt's last call may be cut short: it never runs.
+                held = nil
+                boundary = index
+            } else {
+                out += release()
+            }
             blocks[index] = Self.block(start)
         case "content_block_delta":
             guard let index = event["index"] as? Int, let delta = event["delta"] as? [String: Any] else { break }
@@ -82,7 +96,7 @@ public struct ConversationStream: Sendable {
             done.append((index, block))
             if block.type == "tool_use" {
                 let call = ToolCall(id: block.id, name: block.name, input: block.json.isEmpty ? "{}" : block.json)
-                calls.append(call)
+                calls.append((index, call))
                 held = call
             }
         case "message_delta":
@@ -106,6 +120,7 @@ public struct ConversationStream: Sendable {
     private mutating func release() -> [StreamEvent] {
         guard let call = held else { return [] }
         held = nil
+        released.insert(call.id)
         return [.call(call)]
     }
 
@@ -118,9 +133,16 @@ public struct ConversationStream: Sendable {
     }
 
     private func end() -> TurnEnd {
-        let ordered = done.sorted { $0.index < $1.index }.map(\.block)
-        let text = ordered.filter { $0.type == "text" }.map(\.text).joined(separator: " ")
-        return TurnEnd(stopReason: stopReason, content: ordered.map(Self.serialized), calls: calls, text: text,
+        let ordered = done.sorted { $0.index < $1.index }
+        let kept = ordered.filter { item in
+            let b = item.block
+            if b.type == "text" { return !b.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            return item.index >= boundary || b.type == "fallback"
+        }.map(\.block)
+        let text = kept.filter { $0.type == "text" }.map(\.text).joined(separator: " ")
+        let after = calls.filter { $0.index > boundary }.map(\.call)
+        let voided = calls.filter { $0.index < boundary && released.contains($0.call.id) }.map(\.call)
+        return TurnEnd(stopReason: stopReason, content: kept.map(Self.serialized), calls: after, voided: voided, text: text,
                        usage: usage, held: held.map { [$0] } ?? [])
     }
 
@@ -176,7 +198,32 @@ public struct ConversationStream: Sendable {
         case "overloaded_error": 529
         case "rate_limit_error": 429
         case "api_error": 500
-        default: 400
+        case "invalid_request_error": 400
+        case "request_too_large": 413
+        case "authentication_error": 401
+        case "permission_error": 403
+        case "not_found_error": 404
+        default: 500
         }
+    }
+}
+
+/// Splits a server-sent event byte stream into lines at LF only, dropping a CR before it (NH-206). Unicode line
+/// separators inside an event's JSON stay in the line.
+public struct EventLines: Sendable {
+    private var buffer: [UInt8] = []
+    public init() {}
+
+    public mutating func push(_ byte: UInt8) -> String? {
+        guard byte == 0x0A else { buffer.append(byte); return nil }
+        return flush() ?? ""
+    }
+
+    /// The bytes since the last line end, as a line; nil when there are none.
+    public mutating func flush() -> String? {
+        guard !buffer.isEmpty else { return nil }
+        if buffer.last == 0x0D { buffer.removeLast() }
+        defer { buffer.removeAll(keepingCapacity: true) }
+        return String(decoding: buffer, as: UTF8.self)
     }
 }

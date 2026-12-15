@@ -82,7 +82,9 @@ public enum ConversationTurns {
     /// before the screen (the nudge after a reply that called no tool).
     public static func results(_ results: [ToolResult], request: StepRequest, note: String? = nil) -> [OrderedJSON] {
         let screen = ClaudeRequestBuilder.userBlocks(request: request, playbooks: false).last ?? ""
-        return results.map(block) + [text((note.map { $0 + "\n" } ?? "") + "Step \(request.step) of \(request.maxSteps)\n" + screen)]
+        // A note can quote result text (a call voided by a model switch), so it is cleared like a result.
+        let note = note.map { ClaudeRequestBuilder.unmarked(ClaudeRequestBuilder.sanitize($0, limit: 800)) + "\n" } ?? ""
+        return results.map(block) + [text(note + "Step \(request.step) of \(request.maxSteps)\n" + screen)]
             + image(request.vision)
     }
 
