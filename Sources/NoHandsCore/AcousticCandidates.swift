@@ -20,12 +20,15 @@ public struct AcousticCandidate: Equatable, Sendable {
     /// It needs the exact words (NH-191's refused classes: it closes, quits, deletes, sends, locks, presses Return or
     /// Space, changes a held state, or asks first): acoustic scoring never yields it.
     public var refused: Bool
+    /// The actions it runs, when known: one that runs a refused phrase's actions is refused too.
+    public var actions: [Action]
 
-    public init(text: String, source: AcousticSource, outcome: String, refused: Bool) {
+    public init(text: String, source: AcousticSource, outcome: String, refused: Bool, actions: [Action] = []) {
         self.text = text
         self.source = source
         self.outcome = outcome
         self.refused = refused
+        self.actions = actions
     }
 }
 
@@ -102,11 +105,16 @@ public enum AcousticCandidates {
                              cap: Int = AcousticCandidates.cap) -> [AcousticCandidate] {
         var out: [AcousticCandidate] = []
         var seen: Set<String> = []
+        let pack = packCandidates(context.frontmost, grammar: grammar)
+        // What a refused phrase does is refused by any other name too ("undo" is Mail's "undo send"), as NH-191 does.
+        let refusedActions = CommandGrammar.globalRefusedActions + pack.filter(\.refused).map(\.actions)
         func add(_ candidate: AcousticCandidate) {
             let key = CommandGrammar.normalize(candidate.text).joined(separator: " ")
             // A stop phrase ("cancel") competes only as a stop, so only while a task runs.
             guard out.count < cap, !key.isEmpty, candidate.source == .stop || !StopWords.isStop(candidate.text),
                   seen.insert(key).inserted else { return }
+            var candidate = candidate
+            if !candidate.actions.isEmpty, refusedActions.contains(candidate.actions) { candidate.refused = true }
             out.append(candidate)
         }
         if context.taskRunning {
@@ -118,15 +126,18 @@ public enum AcousticCandidates {
                 if let candidate = command(text, source: .name, grammar: grammar, frontmost: context.frontmost) { add(candidate) }
             }
         }
-        if let app = context.frontmost {
-            let asks = grammar.packs.confirms(for: app)
-            for (phrase, actions) in (grammar.packs.phrases(for: app) ?? [:]).sorted(by: { $0.key < $1.key }) {
-                let refused = !CommandGrammar.allowsNear(phrase, actions, asksFirst: asks.contains(phrase))
-                add(AcousticCandidate(text: phrase, source: .command, outcome: "\(actions)", refused: refused))
-            }
-        }
-        for candidate in globalCandidates { add(candidate) }
+        for candidate in pack + globalCandidates { add(candidate) }
         return out
+    }
+
+    /// The front app's pack phrases, in order.
+    static func packCandidates(_ app: String?, grammar: CommandGrammar) -> [AcousticCandidate] {
+        guard let app else { return [] }
+        let asks = grammar.packs.confirms(for: app)
+        return (grammar.packs.phrases(for: app) ?? [:]).sorted(by: { $0.key < $1.key }).map { phrase, actions in
+            let refused = !CommandGrammar.allowsNear(phrase, actions, asksFirst: asks.contains(phrase))
+            return AcousticCandidate(text: phrase, source: .command, outcome: "\(actions)", refused: refused, actions: actions)
+        }
     }
 
     /// The global table, the fixed pattern phrases and the numbered commands, worked out once.
@@ -135,7 +146,7 @@ public enum AcousticCandidates {
         let table = CommandGrammar.globalNearCandidates.sorted { $0.phrase.text < $1.phrase.text }.map { near in
             let phrase = near.phrase.text
             let refused = !CommandGrammar.allowsNear(phrase, near.payload, asksFirst: CommandGrammar.confirmed.contains(phrase))
-            return AcousticCandidate(text: phrase, source: .command, outcome: "\(near.payload)", refused: refused)
+            return AcousticCandidate(text: phrase, source: .command, outcome: "\(near.payload)", refused: refused, actions: near.payload)
         }
         let numbers = numbered.flatMap { head, range in
             range.compactMap { n in command("\(head) \(n)", source: .command, grammar: plain, frontmost: nil) }
@@ -151,7 +162,7 @@ public enum AcousticCandidates {
         let words = CommandGrammar.normalize(text).joined(separator: " ")
         let refused = !CommandGrammar.allowsNear(words, hit.actions, asksFirst: hit.confirm != nil)
             || grammar.inflectedRefuses(hit.actions, frontmost: frontmost)
-        return AcousticCandidate(text: text, source: source, outcome: "\(hit.actions)", refused: refused)
+        return AcousticCandidate(text: text, source: source, outcome: "\(hit.actions)", refused: refused, actions: hit.actions)
     }
 
     /// The name-taking lead `transcript` starts with and the words after it, in the grammar's words.

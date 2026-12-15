@@ -54,9 +54,10 @@ private let names = ["Pricing", "Sign in", "pricing", "Contact our sales team ab
 
 @Test func acousticCandidatesThatNeedTheExactWordsAreMarkedRefused() {
     let mail = AcousticCandidates.build(for: "Time.", context: AcousticContext(frontmost: "com.apple.mail"), grammar: grammar)
-    // NH-191's refused classes: close, quit, delete, lock, Return, Space, a held state, asks first, send.
+    // NH-191's refused classes: close, quit, delete, lock, Return, Space, a held state, asks first, send, and a refused
+    // phrase's actions by another name ("undo" is Mail's "undo send").
     let refused = ["close tab", "quit app", "delete word", "lock screen", "enter", "space", "hold click", "start dictating",
-                   "empty trash", "send"]
+                   "empty trash", "send", "undo"]
     let allowed = ["go back", "next tab", "tab 3", "click 42", "scroll down", "escape"]
     for phrase in refused + allowed {
         #expect(mail.first { $0.text == phrase }?.refused == refused.contains(phrase), "\(phrase)")
