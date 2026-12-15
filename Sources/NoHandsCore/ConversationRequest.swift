@@ -1,0 +1,113 @@
+import Foundation
+
+/// One task's conversation (NH-206): the committed messages, serialized once and never changed, and the user turn
+/// being sent. Only that pending turn can be rebuilt (the API has not accepted it yet); a turn that streamed is
+/// committed together with the reply.
+public struct Conversation: Sendable {
+    public private(set) var committed: [String] = []
+    public private(set) var pending: String?
+
+    public init() {}
+
+    /// The user turn to send next, replacing a pending one that was not accepted.
+    public mutating func setPending(_ content: [OrderedJSON]) {
+        pending = OrderedJSON.object([("role", .string("user")), ("content", .array(content))]).serialized
+    }
+
+    /// The pending turn streamed: it and the reply (blocks serialized as the stream gave them) become history.
+    public mutating func commit(reply blocks: [String]) {
+        if let pending { committed.append(pending) }
+        pending = nil
+        committed.append("{\"role\":\"assistant\",\"content\":[" + blocks.joined(separator: ",") + "]}")
+    }
+
+    public var messages: [String] { committed + (pending.map { [$0] } ?? []) }
+}
+
+/// The conversation loop's request body (NH-206). Order: tools, then the system prompt (one explicit breakpoint caches
+/// both), then the messages, cached as they grow by top-level automatic caching, so no earlier turn's bytes change.
+public struct ConversationRequestBuilder: Sendable {
+    public static let maxTokens = 8192
+    public let model: String
+    public let effort: String
+    public let harness: HarnessKind
+
+    public init(model: String, effort: String, harness: HarnessKind) {
+        self.model = model; self.effort = effort; self.harness = harness
+    }
+
+    public func body(_ conversation: Conversation) -> Data {
+        let ephemeral = OrderedJSON.object([("type", .string("ephemeral"))])
+        let head = OrderedJSON.object([
+            ("model", .string(model)),
+            ("max_tokens", .int(Self.maxTokens)),
+            ("stream", .bool(true)),
+            ("fallbacks", .string("default")),
+            ("cache_control", ephemeral),
+            ("system", .array([.object([
+                ("type", .string("text")),
+                ("text", .string(ConversationPrompt.system(for: harness))),
+                ("cache_control", ephemeral),
+            ])])),
+            ("tools", ConversationTools.definitions),
+            ("output_config", .object([("effort", .string(effort))])),
+        ]).serialized
+        return Data((String(head.dropLast()) + ",\"messages\":[" + conversation.messages.joined(separator: ",") + "]}").utf8)
+    }
+}
+
+/// The answer to one tool call.
+public struct ToolResult: Equatable, Sendable {
+    public var id: String
+    public var text: String
+    public var isError: Bool
+    /// What the user said back to `ask_user`; written after the `User answered:` marker, which only code writes.
+    public var answer: String?
+
+    public init(id: String, text: String, isError: Bool = false, answer: String? = nil) {
+        self.id = id; self.text = text; self.isError = isError; self.answer = answer
+    }
+
+    public static let notRun = "not run: an earlier call in this turn failed or ended the turn"
+}
+
+/// The user turns of a conversation (NH-206).
+public enum ConversationTurns {
+    /// The classic user message (earlier task, goal, site routes, saved route, the screen, `Request:`) and the picture.
+    public static func first(_ request: StepRequest) -> [OrderedJSON] {
+        [text(ClaudeRequestBuilder.userBlocks(request: request).joined())] + image(request.vision)
+    }
+
+    /// One `tool_result` per call, in order, then the fresh screen (`Step n of m` first) and its picture. `note` goes
+    /// before the screen (the nudge after a reply that called no tool).
+    public static func results(_ results: [ToolResult], request: StepRequest, note: String? = nil) -> [OrderedJSON] {
+        let screen = ClaudeRequestBuilder.userBlocks(request: request, playbooks: false).last ?? ""
+        // A note can quote result text (a call voided by a model switch), so it is cleared like a result.
+        let note = note.map { ClaudeRequestBuilder.unmarked(ClaudeRequestBuilder.sanitize($0, limit: 800)) + "\n" } ?? ""
+        return results.map(block) + [text(note + "Step \(request.step) of \(request.maxSteps)\n" + screen)]
+            + image(request.vision)
+    }
+
+    public static let nudge = "Your last turn called no tool. Call act, done, stuck or ask_user."
+
+    /// Result text is code's own words, but it can quote model text (an expectation, a kind name): it is cut and
+    /// cleared of the answer marker. The user's answer alone follows the marker.
+    static func block(_ r: ToolResult) -> OrderedJSON {
+        var content = ClaudeRequestBuilder.unmarked(ClaudeRequestBuilder.sanitize(r.text, limit: 400))
+        if let answer = r.answer { content += " User answered: " + ClaudeRequestBuilder.sanitize(answer, limit: 200) }
+        var pairs: [(String, OrderedJSON)] = [("type", .string("tool_result")), ("tool_use_id", .string(r.id)),
+                                              ("content", .string(content))]
+        if r.isError { pairs.append(("is_error", .bool(true))) }
+        return .object(pairs)
+    }
+
+    static func text(_ s: String) -> OrderedJSON { .object([("type", .string("text")), ("text", .string(s))]) }
+
+    static func image(_ vision: VisionInput?) -> [OrderedJSON] {
+        guard case .image(let shot)? = vision else { return [] }
+        return [.object([("type", .string("image")), ("source", .object([
+            ("type", .string("base64")), ("media_type", .string("image/jpeg")),
+            ("data", .string(shot.jpeg.base64EncodedString())),
+        ]))])]
+    }
+}

@@ -116,7 +116,7 @@ public enum IntentDecoder {
     }
     private static func number(_ v: Any?) -> Int? { int(v).flatMap { $0 >= 1 ? $0 : nil } }
 
-    private static func action(from o: [String: Any]) -> Action? {
+    static func action(from o: [String: Any]) -> Action? {
         guard let kind = o["kind"] as? String else { return nil }
         switch kind {
         case "type_text":

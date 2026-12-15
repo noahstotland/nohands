@@ -256,3 +256,20 @@ import Foundation
         #expect(c.pointerGlideMs == row.glide && c.stopOnUserInput == row.stops, "\(row.json ?? "nil")")
     }
 }
+
+@Test func taskLoopAndScreenshotKeys() throws {
+    // (json, taskLoop, taskScreenshots, conversation screenshots in effect)
+    let table: [(String, TaskLoop, Bool, Bool)] = [
+        (#"{"anthropicAPIKey":"k"}"#, .auto, true, true),
+        (#"{"anthropicAPIKey":"k","taskScreenshots":false}"#, .auto, false, false),
+        (#"{"anthropicAPIKey":"k","taskScreenshots":"no"}"#, .auto, true, true),
+        (#"{"anthropicAPIKey":"k","taskLoop":"classic"}"#, .classic, true, false),
+        (#"{"anthropicAPIKey":"k","taskLoop":"conversation"}"#, .conversation, true, true),
+        (#"{"anthropicAPIKey":"k","taskLoop":"fast"}"#, .auto, true, true),
+        (#"{"taskLoop":"conversation"}"#, .conversation, true, false),   // local backend: no pictures
+    ]
+    for (json, loop, shots, effective) in table {
+        let c = try AppConfig.load(from: Data(json.utf8), environment: [:])
+        #expect(c.taskLoop == loop && c.taskScreenshots == shots && c.conversationScreenshotsEnabled == effective, "\(json)")
+    }
+}
