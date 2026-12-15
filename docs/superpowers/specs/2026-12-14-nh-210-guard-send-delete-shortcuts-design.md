@@ -1,8 +1,9 @@
 # NH-210: Guard keyboard shortcuts that send or delete in task steps
 
 **Date:** 2026-12-14
-**Status:** Approved
+**Status:** Shipped
 **Ticket:** [NH-210](https://github.com/noahstotland/nohands/issues/210)
+**Shipped:** in PR #212, as specified
 
 ## Goal
 
