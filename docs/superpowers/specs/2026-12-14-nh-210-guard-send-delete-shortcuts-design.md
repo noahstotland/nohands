@@ -53,7 +53,7 @@ This ticket gives the shortcut guard a table of chords that send, submit, delete
 
 ### Wiring (outside this ticket's files, additive)
 
-- `Sources/NoHandsMac/TaskRunner.swift`: the two `IrreversibleGuard.held` calls pass `app: FrontmostApp.shared.bundleID`, so app-scoped rows and the chat-app rule see the app in front. No other change there.
+- `Sources/NoHandsMac/TaskRunner.swift`: a `frontmostBundleID` closure (default `FrontmostApp.shared.bundleID`, so tests can pin it), and the two `IrreversibleGuard.held` calls pass `app: frontmostBundleID()`. App-scoped rows and the chat-app rule then see the app in front. No other change there.
 - `Sources/NoHandsCore/PackDraft.swift`: its `held` call passes `app: bundleID`, so a drafted pack for a browser keeps "Add Bookmarks for These Tabs" (command-shift-D) instead of skipping it as irreversible.
 
 ### Docs
