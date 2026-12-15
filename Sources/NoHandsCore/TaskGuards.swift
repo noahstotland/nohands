@@ -7,20 +7,38 @@ public enum StopWords {
         "never mind", "nevermind", "abort", "halt", "stop the task",
     ]
     /// Words that make a phrase a stop on their own.
-    private static let stopTokens: Set<String> = ["stop", "cancel", "nevermind", "abort", "halt"]
+    private static let stopTokens: Set<String> = ["stop", "stopped", "cancel", "nevermind", "abort", "halt"]
     /// Words that may surround stop words without changing the meaning ("um stop", "no stop", "stop stop it").
     private static let fillerTokens: Set<String> = [
-        "um", "uh", "er", "oh", "no", "wait", "please", "ok", "okay", "now", "it", "that", "the", "task",
+        "um", "uh", "er", "oh", "no", "wait", "please", "ok", "okay", "now", "it", "that", "the", "task", "just", "hey", "so",
     ]
+    /// Words after "stop" (past an optional "the", "my" or "this") that give it an object other than the task:
+    /// "stop dictating", "stop listening", "stop the music" keep their own meanings.
+    private static let ownMeanings: Set<String> = [
+        "dictating", "dictation", "listening", "music", "video", "song", "playing", "playback", "recording", "sharing",
+        "screen", "spoken", "feedback",
+    ]
+    /// How many words may follow "stop" in a stop ("stop doing that right" is three).
+    private static let maxWordsAfterStop = 3
 
-    /// An exact stop phrase, or a phrase made only of stop words and fillers with at least one stop word
-    /// ("Stop, stop!", "no stop", "um stop"). "stop dictating" or "stop the music" are not stops.
+    /// An exact stop phrase; a phrase made only of stop words and fillers with at least one stop word ("Stop, stop!",
+    /// "no stop", "um stop"); "no no no"; or, after optional fillers, "stop" or "stopped" and at most three more words
+    /// ("stop doing that", "just stop", "stop everything") unless they give it another object ("stop dictating", "stop
+    /// the music", "stop listening").
     public static func isStop(_ transcript: String) -> Bool {
         let phrase = CommandGrammar.normalize(transcript).joined(separator: " ")
         if phrases.contains(phrase) { return true }
         let tokens = phrase.replacingOccurrences(of: "never mind", with: "nevermind").split(separator: " ").map(String.init)
-        return tokens.contains(where: stopTokens.contains)
-            && tokens.allSatisfy { stopTokens.contains($0) || fillerTokens.contains($0) }
+        if tokens.contains(where: stopTokens.contains), tokens.allSatisfy({ stopTokens.contains($0) || fillerTokens.contains($0) }) {
+            return true
+        }
+        if tokens.count >= 3, tokens.allSatisfy({ $0 == "no" }) { return true }
+        let rest = tokens.drop(while: fillerTokens.contains)
+        guard let first = rest.first, first == "stop" || first == "stopped" else { return false }
+        let after = rest.dropFirst()
+        guard after.count <= maxWordsAfterStop else { return false }
+        let object = after.drop(while: { ["the", "my", "this"].contains($0) }).first
+        return object.map { !ownMeanings.contains($0) } ?? true
     }
 }
 
