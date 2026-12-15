@@ -73,7 +73,8 @@ func speechBench(_ args: [String]) async -> Int32 {
             guard !entry.file.contains("/"), !entry.file.hasPrefix(".") else { throw NotInFolder() }
             let samples = try loadSamples16k(path: path)
             report = try await EndpointReplay.run(samples: samples, config: config, transcriber: asr, mode: mode,
-                                                  realTime: realTime, trueEnd: entry.speechEnd)
+                                                  realTime: realTime, trueEnd: entry.speechEnd,
+                                                  known: entry.known.map(KnownTargets.init) ?? .none)
             heard = report?.emitted ?? []
             if entry.expect == .stop, let ms = report?.fastStopMs { fastStops.append(ms) }
         } catch {

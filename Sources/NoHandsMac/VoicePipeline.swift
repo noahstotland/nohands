@@ -120,6 +120,11 @@ import NoHandsCore
     private var fastStopActive: Bool { stoppedFromPartial.map { $0.duration(to: .now) < Self.fastStopWindow } ?? false }
     /// The row the merge window opened for words still being spoken; the job they become takes it over.
     private var listeningID: Int?
+    /// The names a spoken command may close on early (NH-218).
+    let knownTargets: KnownTargetSources
+    private var appWatchers: [any NSObjectProtocol] = []
+    /// The packs `setPacks` installed; handed to every runner, so their guarded chords reach the task's shortcut check.
+    private var packs: PackSet = .builtIns
 
     /// A list of files a spoken "open file" found, waiting for a number (NH-58). It opens only from a grammar command
     /// with no task running, and any task, pause or other command closes it.
@@ -215,6 +220,9 @@ import NoHandsCore
     }
 
 
+    /// The last `runTask` ended because the user took over (their own key press, click or scroll).
+    private var tookOver = false
+
     /// The outcome of the most recent task (for tests and diagnostics).
     private(set) var lastTaskOutcome: TaskOutcome?
     var isTaskActive: Bool { activeTask != nil }
@@ -248,6 +256,9 @@ import NoHandsCore
         self.harness = harness
         let grammar = CommandGrammar(config: config.grammarConfig)
         self.mergeGrammar = OSAllocatedUnfairLock(initialState: grammar)
+        let known = KnownTargetSources(watcher: executor.watcher, hardware: executor.hardware, screens: { [ax] in ax.screenRectsCG() })
+        self.knownTargets = known
+        executor.onKeptRead = { known.kept($0) }
         self.modeMachine = ModeMachine(grammar: grammar, attention: config.attentionGate, macros: config.macros)
         executor.onModeChange = { [weak self] mode in
             guard let self else { return }
@@ -266,6 +277,28 @@ import NoHandsCore
             return state
         }
         modeMachine.use(grammar: grammar)
+        self.packs = packs
+        runner?.packs = packs
+        pendingRunner?.packs = packs
+    }
+
+    /// Keeps the app names current for the known-target close: the running apps now and at each launch or quit, and a
+    /// scan of the installed apps in the background at each start.
+    private func watchApps() {
+        knownTargets.setRunning(KnownTargetSources.runningAppNames())
+        let known = knownTargets
+        Task.detached { known.setInstalled(KnownTargetSources.installedAppNames()) }
+        guard appWatchers.isEmpty else { return }
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
+            appWatchers.append(center.addObserver(forName: name, object: nil, queue: .main) { note in
+                let pid = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.processIdentifier
+                MainActor.assumeIsolated {
+                    known.setRunning(KnownTargetSources.runningAppNames())
+                    if name == NSWorkspace.didTerminateApplicationNotification, let pid { known.appQuit(pid: pid) }
+                }
+            })
+        }
     }
 
     /// Moves new tasks to another backend from the next command on, without stopping the microphone. Builds a runner
@@ -280,6 +313,7 @@ import NoHandsCore
 
     /// Takes `new` at once when no task is running; otherwise holds it (the newest wins) until the task loop is between runs.
     func replaceRunner(_ new: TaskRunner) {
+        new.packs = packs
         lastTask = nil
         runnerGeneration += 1
         if activeTask == nil { runner = new; pendingRunner = nil } else { pendingRunner = new }
@@ -327,9 +361,10 @@ import NoHandsCore
 
     /// One unit of work for the serial ASR loop. `partial` decodes the audio so far while the user speaks; `pause` does
     /// the same at the short pause, `early` at the VAD's early silence, both while the utterance is still open; `full`
-    /// is the closed utterance.
+    /// is the closed utterance; `abandoned` says the VAD ended speech too short to transcribe (no decode), queued after
+    /// that speech's passes so none of them runs after the merge buffer hears it.
     struct ASRJob: Sendable {
-        enum Kind: Sendable { case partial, pause, early, full }
+        enum Kind: Sendable { case partial, pause, early, full, abandoned }
         var kind: Kind
         var segment: UtteranceSegment
         /// When the job was created: the full job's utterance end, or the moment of the short silence.
@@ -360,6 +395,9 @@ import NoHandsCore
             trace.voiceEnd = job.voiceEnd
             if job.segment.id != segmentID { stabilizer.reset(); segmentID = job.segment.id }
             switch job.kind {
+            case .abandoned:
+                stabilizer.reset()
+                await merge.speechAbandoned()
             case .partial, .pause, .early:
                 // The utterance is still open: a pass that is skipped, fails or hears nothing changes nothing.
                 guard let audio = ledger.audio(forEarly: job.segment) else { continue }
@@ -417,6 +455,12 @@ import NoHandsCore
         }
     }
 
+    /// The recognizer queue dropped `dropped`: each closed utterance among them is told to the merge buffer as abandoned
+    /// speech, so a merge waiting for its words resumes its window and a `listening…` row its partial opened is cleared.
+    nonisolated static func recognizerDropped(_ dropped: [ASRJob], merge: MergeBuffer) async {
+        for job in dropped where job.kind == .full || job.kind == .abandoned { await merge.speechAbandoned() }
+    }
+
     /// Loads VAD, warms up ASR (first call only) and starts the microphone.
     public func start() async throws {
         guard mic == nil, !starting else { return }
@@ -452,13 +496,17 @@ import NoHandsCore
         let macros = config.macros
         let front = FrontmostApp.shared   // a pack phrase closes the merge window early, like a global one
         let ax = self.ax   // asked only for a text edit that names words in the field
+        let known = knownTargets
+        watchApps()
         let merge = MergeBuffer(
-            merger: UtteranceMerger(windowMs: config.mergeWindowMs, unfinishedWindowMs: config.mergeWindowUnfinishedMs),
+            merger: UtteranceMerger(windowMs: config.mergeWindowMs, unfinishedWindowMs: config.mergeWindowUnfinishedMs,
+                                    completeWindowMs: config.mergeWindowCompleteMs),
             gate: attention,
             isComplete: { Self.isComplete($0, mode: $1, grammar: mergeGrammar.withLock { $0 }, macros: macros, attention: attention, frontmost: front.bundleID,
                                           textFocused: { ax.isTextFocused() }) },
             wait: { EndpointPolicy(grammar: mergeGrammar.withLock { $0 }, attention: attention, macros: macros)
-                        .wait(for: $0, mode: $1, frontmost: front.bundleID, textFocused: { ax.isTextFocused() }) },
+                        .wait(for: $0, mode: $1, frontmost: front.bundleID, textFocused: { ax.isTextFocused() },
+                              known: known.current()) },
             heldForSafety: { EndpointPolicy(grammar: mergeGrammar.withLock { $0 }, attention: attention, macros: macros)
                                  .isHeldForSafety($0, mode: $1, frontmost: front.bundleID, textFocused: { ax.isTextFocused() }) },
             onHold: { [weak self] text in
@@ -502,13 +550,15 @@ import NoHandsCore
                 for job in await front.feed(piece).jobs {
                     let priority: BoundedQueue<ASRJob>.Priority
                     switch job.kind {
-                    case .full: priority = .keep
+                    case .full, .abandoned: priority = .keep
                     case .early, .pause: priority = .normal
                     case .partial: priority = .latest
                     }
                     let dropped = utterances.push(job, priority)
-                    if dropped.contains(where: { $0.kind == .full }) {
+                    if dropped.contains(where: { $0.kind == .full || $0.kind == .abandoned }) {
                         PipelineLog.warning("asr backlog: dropped a closed utterance (the recognizer is too far behind)")
+                        // As if the speech came to nothing: a pending merge resumes its window, a partial's row clears.
+                        await Self.recognizerDropped(dropped, merge: merge)
                         Task { @MainActor [weak self] in self?.overlay.showHUD(PipelineText.skippedBusy) }
                     } else if !dropped.isEmpty {
                         PipelineLog.warning("asr backlog: skipped an early pass (the full pass still runs)")
@@ -611,6 +661,9 @@ import NoHandsCore
         let speaking = speaker?.current.map { $0.end == nil } ?? false
         let state = StopFastPath.State(mode: modeMachine.mode, taskRunning: activeTask != nil, speaking: speaking)
         guard StopFastPath.shouldStop(partial, state: state, attention: attention) else { return }
+        // NoHands' own line heard back ("Stopped the video.") is not the user: the full utterance decides, and a real stop
+        // still stops there.
+        if SelfEcho.isEcho(transcript: partial.text, utteranceEnd: trace.speechEnd ?? .now, spoken: speaker?.current) { return }
         speaker?.cut()
         // With no task, cutting the speech is all: the stop utterance still runs as usual when it ends ("cancel" hides
         // the numbers and closes a file list).
@@ -735,6 +788,15 @@ import NoHandsCore
         if log { PipelineLog.utterance(trace: job.trace, transcript: job.transcript, outcome: "dropped", detail: "dropped") }
     }
 
+    /// The phrase an executed command-mode transcript was taken for when the grammar matched it only approximately.
+    private func nearMiss(_ text: String, textFocused: Bool) -> String? {
+        var phrase = text
+        if case .addressed(let rest) = attention.check(text) { phrase = rest }
+        let hit = mergeGrammar.withLock { $0 }.match(phrase, frontmost: frontmostBundleID(), textFocused: textFocused)
+        if case .approximate(let near) = hit?.kind { return near }
+        return nil
+    }
+
     /// Routes and executes one job. Returns the task to run when it routed to the LLM (logged when the task ends).
     /// `held` marks a job that waited for a task: it gets the longer age limit and a "dropped" HUD when too old.
     private func process(_ job: Job, held: Bool = false) async -> PendingTask? {
@@ -807,8 +869,12 @@ import NoHandsCore
             if actions.count == 1, case .rewriteText(let how) = actions[0] {
                 return PendingTask(id: job.id, goal: "", transcript: text, trace: trace, rewrite: how)
             }
+            // A near miss ("hide grit" as "hide grid"): the log and the command log say which phrase it was taken for
+            // (a grammar phrase, not the speaker's words; NH-191).
+            let nearMiss = modeBefore == .command ? self.nearMiss(text, textFocused: textFocused) : nil
             let began = Date(), clock = ContinuousClock.now
             let failure = await executor.execute(actions, files: .spoken)
+            if failure == nil { knownTargets.refresh(after: actions, ax: ax) }
             let offer = failure == nil ? executor.takeFileOffer() : nil
             // An edit moved the caret or the text: "scratch that" no longer matches the screen. Dictation that an edit
             // fell back to typing is the exception, the record is right.
@@ -816,9 +882,11 @@ import NoHandsCore
             if actions.contains(where: { if case .editText = $0 { true } else { false } }), !typedAsWords {
                 modeMachine.forgetDictationRecord()
             }
+            if let nearMiss { outcome += " (near miss)"; detail += " (near miss of \(nearMiss))" }
             // Dictation typed as the fallback is the speaker's words, not a command: it never goes in the command log.
             if isCommand, !typedAsWords {
-                recordCommand(.grammar(date: began, phrase: text, action: PipelineText.describe(actions),
+                let described = PipelineText.describe(actions) + (nearMiss.map { " (near miss of \"\($0)\")" } ?? "")
+                recordCommand(.grammar(date: began, phrase: text, action: described,
                                        failure: failure.map(FileRefusal.redacted),
                                        durationMs: CommandLogEntry.milliseconds(clock.duration(to: .now))))
             }
@@ -948,7 +1016,11 @@ import NoHandsCore
         let began = Date(), clock = ContinuousClock.now
         let earlier = FollowUp.memory(lastTask, endedAt: lastTaskEnded, now: .now, windowMs: config.followUpWindowMs, goal: pending.goal)
         let generation = runnerGeneration, stops = stopGeneration
-        let outcome = await executor.watchingForTakeover(row: id, text: text, stop: { runner.cancel() }) {
+        tookOver = false
+        let outcome = await executor.watchingForTakeover(row: id, text: text, stop: { [weak self] in
+            self?.tookOver = true   // the watch calls this only when the user took over
+            runner.cancel()
+        }) {
             await runner.run(goal: pending.goal, mode: modeMachine.mode, earlier: earlier)
         }
         if generation != runnerGeneration || stops != stopGeneration {
@@ -1113,6 +1185,7 @@ import NoHandsCore
                     if runner.readText { sawText = true }
                     switch outcome {
                     case .done: break
+                    case .stopped where tookOver: failure = UserTakeover.tookOver
                     case .stopped: failure = ActionExecutor.cancelled
                     case .stuck(let why), .failed(let why): failure = why
                     case .ignored: failure = PipelineText.didntCatch
@@ -1144,7 +1217,9 @@ import NoHandsCore
             }
             if let failure {
                 let ended = failure == ActionExecutor.cancelled || !canExecute
-                result = ended ? .stopped("stopped at step \(n) of \(total)") : .failed(at(n, failure))
+                // The user took over a model step: the row says so, as for a task (NH-195).
+                result = failure == UserTakeover.tookOver ? .stopped(failure)
+                    : ended ? .stopped("stopped at step \(n) of \(total)") : .failed(at(n, failure))
                 break
             }
             if modeMachine.mode != .command { lastTask = nil; result = .failed(at(n, "changed mode")); break }

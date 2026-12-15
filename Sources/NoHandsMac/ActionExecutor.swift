@@ -245,7 +245,9 @@ extension OverlayController: OverlayPresenting {
     let watcher: (any ScreenWatching)?
     /// `ax`'s last walk for a spoken lookup, kept while `KeptRead` says nothing can have changed it (NH-204). It is
     /// always `ax`'s last walk, so its ids are the ones `ax.recheck` knows: every other walk of `ax` drops it first.
-    var keptRead: KeptLookup?
+    var keptRead: KeptLookup? { didSet { onKeptRead?(keptRead) } }
+    /// Told each time `keptRead` changes, so the endpoint's known targets follow it (NH-218).
+    var onKeptRead: ((KeptLookup?) -> Void)?
 
     public init(input: any InputSynthesizing, ax: any ElementProviding, overlay: any OverlayPresenting,
                 config: AppConfig, frontTimeout: Duration = .seconds(1.5), windowTimeout: Duration = .seconds(6),

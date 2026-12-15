@@ -77,7 +77,10 @@ struct SpeechFrontEnd {
                 step.jobs.append(.init(kind: .full, segment: segment, at: .now, voiceEnd: voiceEnd))
                 closed()
             } else if ev == .speechEnd {
-                await merge.speechAbandoned()   // too short to transcribe
+                // Too short to transcribe: told to the merge buffer by the recognizer loop, after the passes still
+                // queued for this speech, so a late partial cannot reopen its row.
+                step.jobs.append(.init(kind: .abandoned, segment: UtteranceSegment(id: -1, samples: [], voicedEnd: 0), at: .now,
+                                       voiceEnd: voiceEnd))
                 closed()
             } else if ev == .earlySilence, await merge.wantsEarlyPass, let segment = assembler.snapshot() {
                 step.jobs.append(.init(kind: .early, segment: segment, at: .now, voiceEnd: voiceEnd))
