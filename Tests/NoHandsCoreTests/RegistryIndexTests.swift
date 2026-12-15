@@ -93,7 +93,7 @@ private func envelope(_ packs: [Doc] = [entry()], index edit: (inout Doc) -> Voi
 
 @Test func registrySettingAndKeys() {
     let table: [(String?, PackRegistry.Setting)] = [
-        (nil, .none), ("", .off), (PackRegistry.defaultURLPlaceholder, .none), ("https://x.invalid/i.json", .none),
+        (nil, .url(URL(string: PackRegistry.defaultURL)!)), ("", .off), ("https://x.invalid/i.json", .none),
         ("http://x.org/", .invalid("Registry URL must be https")),
         ("https://localhost/", .invalid("Registry URL needs a public host and no user or password")),
         ("https://user@x.org/", .invalid("Registry URL needs a public host and no user or password")),
@@ -101,7 +101,7 @@ private func envelope(_ packs: [Doc] = [entry()], index edit: (inout Doc) -> Voi
     ]
     for (input, want) in table { #expect(PackRegistry.setting(urlString: input) == want, "\(input ?? "nil")") }
     let raw = signer.publicKey.rawRepresentation
-    let custom = URL(string: "https://packs.example.org/i.json")!, builtIn = URL(string: PackRegistry.defaultURLPlaceholder)!
+    let custom = URL(string: "https://packs.example.org/i.json")!, builtIn = URL(string: PackRegistry.defaultURL)!
     let other = [PackRegistry.TrustedKey(publicKey: Data(repeating: 1, count: 32))]
     #expect(PackRegistry.trustedKeys(url: builtIn, customKey: raw.base64EncodedString(), defaults: other) == other)
     #expect(PackRegistry.trustedKeys(url: custom, customKey: raw.base64EncodedString(), defaults: other) == trusted)

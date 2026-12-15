@@ -48,7 +48,12 @@ Nothing is written to `~/.config/nohands/packs/` until all of that has passed an
 
 ### Pick a registry
 
-The registry address and its key come from `config.json` ([Configuration](configuration.md)):
+NoHands uses its own registry unless `config.json` names another ([Configuration](configuration.md)):
+
+- Address: `https://noahstotland.github.io/nohands-packs/registry.json`, served from the public repo [`noahstotland/nohands-packs`](https://github.com/noahstotland/nohands-packs). Its packs are added there by pull request and checked against the rules on this page before the list is signed.
+- Key: built into NoHands, key id `bd1a56f9f7d33223` (public key `EdywcLy2ZqxzYuX/5gy7EysaQJT3sWZ9PGp/gIXR4Fo=`).
+
+To use a different registry, set its address and key:
 
 ```json
 {
@@ -57,7 +62,7 @@ The registry address and its key come from `config.json` ([Configuration](config
 }
 ```
 
-NoHands does not ship with a registry chosen yet. Until one is, **Registry: none set** shows in the Packs menu and nothing is fetched. A registry you set yourself needs its own public key in `packRegistryKey`; without it NoHands shows `Registry has no key, set packRegistryKey in config.json` and fetches nothing. The address must be `https` with a public host name (not `localhost`, an IP address or a local network name). Set `"packRegistryURL": ""` to turn the registry off.
+The Packs menu shows **Registry: noahstotland.github.io** for the default. A registry you set yourself needs its own public key in `packRegistryKey`; without it NoHands shows `Registry has no key, set packRegistryKey in config.json` and fetches nothing. The address must be `https` with a public host name (not `localhost`, an IP address or a local network name). Set `"packRegistryURL": ""` to turn the registry off.
 
 ### When it fails
 
@@ -65,7 +70,7 @@ Each message says what happened, and in every case nothing was installed.
 
 | Message | What it means |
 |---|---|
-| `No pack registry yet, set packRegistryURL in config.json` | No registry is set |
+| `No pack registry yet, set packRegistryURL in config.json` | The address has a `.invalid` host, which stands for no registry |
 | `The pack registry is off (packRegistryURL is empty)` | You turned it off |
 | `Registry has no key, set packRegistryKey in config.json` | The registry has no public key to check it against |
 | `Registry URL must be https` | The address is `http` or another scheme |
@@ -182,7 +187,7 @@ Near misses: while its app is in front, a pack's phrases also match words one so
 
 ## Publish a registry
 
-Anyone can run a registry: two kinds of file on any web host that serves `https`, plus a key to sign with. NoHands does not host one for you.
+Anyone can run a registry: two kinds of file on any web host that serves `https`, plus a key to sign with. The default registry is one such: [`noahstotland/nohands-packs`](https://github.com/noahstotland/nohands-packs), published with its `scripts/publish.sh`.
 
 **1. Make a signing key, once.**
 
