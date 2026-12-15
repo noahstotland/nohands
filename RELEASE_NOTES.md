@@ -1,5 +1,11 @@
 # Release notes
 
+## 2026-12-15 guard keyboard shortcuts that send or delete in task steps (NH-210) (#212)
+
+Merged 2026-12-15 04:54 UTC.
+
+When a task step tries a shortcut that sends or deletes (command-Return, command-shift-D in Mail, command-Delete in Finder, a Return in a chat box and the like), NoHands now asks you to say yes first, unless your request said "send" or "delete". Nothing to set up.
+
 ## 2026-12-15 match spoken commands despite recognition errors (NH-191) (#202)
 
 Merged 2026-12-15 04:23 UTC.
