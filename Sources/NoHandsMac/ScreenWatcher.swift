@@ -73,11 +73,16 @@ private func screenNoticeCallback(_ observer: AXObserver, _ element: AXUIElement
 @MainActor private final class Subscription {
     private var observer: AXObserver?
     private var app: AXUIElement?
+    /// The notices that registered, so `stop` removes only those; whether the source is on the run loop.
+    private var registered: [ScreenNotice] = []
+    private var sourceAdded = false
 
     nonisolated init() {}
 
     /// The notices an app must accept for its silence to mean "nothing changed".
     static let required: [ScreenNotice] = [.valueChanged, .focusedElementChanged, .elementDestroyed]
+    /// Seconds a registration may wait for the app (`AXQuery` uses 0.05 for reads).
+    static let messagingTimeout: Float = 0.25
 
     /// Subscribes to every `ScreenNotice` of `pid`, after dropping the previous app's; true when the `required`
     /// ones registered. Without Accessibility permission, or for an app still launching, the observer cannot be
@@ -88,21 +93,26 @@ private func screenNoticeCallback(_ observer: AXObserver, _ element: AXUIElement
         var created: AXObserver?
         guard AXObserverCreate(pid, screenNoticeCallback, &created) == .success, let created else { return false }
         let app = AXUIElementCreateApplication(pid)
-        var accepted: Set<ScreenNotice> = []
-        for notice in ScreenNotice.allCases
-        where AXObserverAddNotification(created, app, notice.rawValue as CFString, context) == .success {
-            accepted.insert(notice)
+        // Each registration is a round trip to the app on the main thread: a hung app must cost a few short waits.
+        AXUIElementSetMessagingTimeout(app, Self.messagingTimeout)
+        func add(_ notice: ScreenNotice) -> Bool {
+            guard AXObserverAddNotification(created, app, notice.rawValue as CFString, context) == .success else { return false }
+            registered.append(notice)
+            return true
         }
-        CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(created), .commonModes)
         (observer, self.app) = (created, app)
-        guard accepted.isSuperset(of: Self.required) else { stop(); return false }
+        // The required ones first: when one fails, stop before trying the rest.
+        guard Self.required.allSatisfy(add) else { stop(); return false }
+        for notice in ScreenNotice.allCases where !Self.required.contains(notice) { _ = add(notice) }
+        CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(created), .commonModes)
+        sourceAdded = true
         return true
     }
 
     private func stop() {
         guard let observer, let app else { return }
-        for notice in ScreenNotice.allCases { _ = AXObserverRemoveNotification(observer, app, notice.rawValue as CFString) }
-        CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
-        (self.observer, self.app) = (nil, nil)
+        for notice in registered { _ = AXObserverRemoveNotification(observer, app, notice.rawValue as CFString) }
+        if sourceAdded { CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes) }
+        (self.observer, self.app, registered, sourceAdded) = (nil, nil, [], false)
     }
 }
