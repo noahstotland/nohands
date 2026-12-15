@@ -18,7 +18,8 @@ import NoHandsCore
     let n: Int
     let labels: [Int: UIElementInfo]
     let observation: ScreenObservation
-    let picture: VisionInput?
+    /// Cleared when the API refused it, so a point click is not mapped against a picture the model never saw.
+    var picture: VisionInput?
     /// The turn after a claimed `done`: act calls wait for the end of the reply (`runConversation`).
     let holding: Bool
     let started: ContinuousClock.Instant
@@ -143,9 +144,14 @@ extension TaskRunner {
                    Self.sameLabels(acts, old: confirming.labels, fresh: labels, overlay: overlay.state) {
                     for h in turn.held { turn.answer(h.id, "not run again: it already ran on the step that said done") }
                     confirms = true
+                } else if n > maxSteps, !turn.held.isEmpty {
+                    // The confirm turn past the cap: only a confirmation stands, nothing new runs.
+                    return .ended(await finish(.stuck(Self.stepLimit)))
                 } else {
+                    // Not a confirmation: the held acts run now as an ordinary step. The call that ended the reply
+                    // (`done`, a question) came after them and does not stop them; a failure among them does.
                     for h in turn.held {
-                        if turn.stopped { turn.answer(h.id, ToolResult.notRun, error: true); continue }
+                        if turn.failure != nil || turn.ended != nil { turn.answer(h.id, ToolResult.notRun, error: true); continue }
                         await runAct(h.id, h.action, h.expect, turn: turn, goal: goal, mode: mode)
                     }
                 }
@@ -175,9 +181,13 @@ extension TaskRunner {
                 trail.end(number: n, failure: why)
                 onTrail?(trail)
                 record(StepRecord(intent: intent, actions: [], failure: why))
+                // An empty reply cannot go into the history (the API refuses an empty assistant turn): the same turn
+                // goes again with the nudge.
+                if reply.content.isEmpty { pending.note = ConversationTurns.nudge; continue }
                 convo.commit(reply: reply.content)
                 pending = PendingTurn(request: screenRequest(goal, n + 1, maxSteps, observation, picture),
-                                      results: turn.toolResults(calls: reply.calls), note: reply.calls.isEmpty ? ConversationTurns.nudge : nil)
+                                      results: turn.toolResults(calls: reply.calls),
+                                      note: reply.calls.isEmpty ? ConversationTurns.nudge : Self.voidedNote(reply, turn))
                 continue
             }
             badReplies = 0
@@ -268,8 +278,16 @@ extension TaskRunner {
             picture = await conversationPicture(observation)
             if isCancelled { return .ended(await finish(.stopped)) }
             pending = PendingTurn(request: screenRequest(goal, n + 1, maxSteps, observation, picture),
-                                  results: turn.toolResults(calls: reply.calls))
+                                  results: turn.toolResults(calls: reply.calls), note: Self.voidedNote(reply, turn))
         }
+    }
+
+    /// Calls from an attempt the API declined mid-reply ran but are not in the history: the next turn says what
+    /// became of them, as text.
+    static func voidedNote(_ reply: TurnEnd, _ turn: ConversationTurn) -> String? {
+        guard !reply.voided.isEmpty else { return nil }
+        let lines = turn.toolResults(calls: reply.voided).map(\.text)
+        return "Before the reply switched models, these calls were handled: " + lines.joined(separator: "; ")
     }
 
     /// Sends the pending turn and reads its reply, running each call as it is released. A transient failure before
@@ -324,6 +342,7 @@ extension TaskRunner {
                 case .withoutPicture:
                     droppedPicture = true
                     pending.request.vision = .unavailable("the picture was refused")
+                    turn.picture = nil
                     PipelineLog.info("task: step \(turn.n) http \(status), sending again without the picture")
                     continue
                 case .classic(let counts):
@@ -389,7 +408,7 @@ extension TaskRunner {
         }
         turn.targets.merge(Self.targets(actions, labels: turn.labels, overlay: overlay.state)) { $1 }
         switch await act(actions, n: turn.n, intent: summary, goal: goal, mode: mode, labels: turn.labels,
-                         observation: turn.observation, picture: turn.picture, pointsNeedPicture: conversationShots != nil) {
+                         observation: turn.observation, picture: turn.picture, pointsNeedPicture: true) {
         case .end(let outcome, let hud):
             turn.ended = (outcome, hud)
             turn.stopped = true

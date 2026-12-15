@@ -6,7 +6,7 @@ import NoHandsCore
 
 /// A Claude backend whose conversation turns are scripted streams; `resolve` is the classic loop's one step.
 private actor ScriptedClaude: IntentResolving, ConversationTransport {
-    enum Reply { case calls([(name: String, input: String)], stop: String = "tool_use"), http(Int, String), hang }
+    enum Reply { case calls([(name: String, input: String)], stop: String = "tool_use"), raw([String]), http(Int, String), hang }
     private var replies: [Reply]
     private(set) var bodies: [String] = []
     private(set) var resolved = 0
@@ -26,6 +26,7 @@ private actor ScriptedClaude: IntentResolving, ConversationTransport {
         return AsyncThrowingStream { c in
             switch reply {
             case .calls(let calls, let stop): for l in Self.sse(calls, turn: turn, stop: stop) { c.yield(l) }; c.finish()
+            case .raw(let lines): for l in lines { c.yield(l) }; c.finish()
             case .http(let status, let body): c.finish(throwing: IntentError.http(status, body))
             case .hang: c.yield(#"data: {"type":"message_start","message":{"usage":{"input_tokens":1}}}"#)   // never ends
             }
@@ -49,14 +50,15 @@ private actor ScriptedClaude: IntentResolving, ConversationTransport {
 }
 
 @MainActor private func runner(_ claude: ScriptedClaude, input: FakeInput, ledger: ConversationLedger = ConversationLedger(),
-                               shots: FakeScreenshots? = FakeScreenshots()) -> TaskRunner {
+                               shots: FakeScreenshots? = FakeScreenshots(), confirmDone: Bool = false, maxSteps: Int = 12) -> TaskRunner {
     let ax = FakeElements(), overlay = FakeOverlay(), audio = FakeAudio(), clock = FakeClock()
     ax.front = "Safari"
     ax.elements = [UIElementInfo(id: 1, frame: CGRect(x: 100, y: 40, width: 80, height: 30), title: "Reload", role: "AXButton")]
     var config = AppConfig()
     config.intentBackend = .claude
     config.anthropicAPIKey = "test-key"
-    config.confirmDone = false
+    config.confirmDone = confirmDone
+    config.maxTaskSteps = maxSteps
     config.taskScreenshots = shots != nil
     let executor = ActionExecutor(input: input, ax: ax, overlay: overlay, config: config, frontTimeout: .milliseconds(100), audio: audio)
     let r = TaskRunner(config: config, resolver: claude, executor: executor,
@@ -121,5 +123,39 @@ private let done = (name: "done", input: #"{"summary":"Typed both"}"#)
     let task = Task { await r.run(goal: "type alpha", mode: .command) }
     try? await Task.sleep(for: .milliseconds(100))
     r.cancel()
+    let deadline = Task { try? await Task.sleep(for: .seconds(5)); task.cancel() }   // fails instead of hanging
     #expect(await task.value == .stopped)
+    deadline.cancel()
+}
+
+@MainActor @Test func aConfirmTurnThatDoesNotConfirmRunsItsActionsAndPastTheCapRunsNothing() async {
+    let typeC = (name: "act", input: #"{"kind":"type_text","text":"gamma"}"#)
+    // (step cap, what was typed, outcome): the second turn answers the claim with a different action and done again.
+    let table: [(Int, [String], TaskOutcome)] = [
+        (5, ["type:alpha", "type:gamma"], .done("Typed both")),
+        (1, ["type:alpha"], .stuck(TaskRunner.stepLimit)),
+    ]
+    for (cap, typed, outcome) in table {
+        let claude = ScriptedClaude([.calls([typeA, done]), .calls([typeC, done]), .calls([done])])
+        let input = FakeInput()
+        #expect(await runner(claude, input: input, confirmDone: true, maxSteps: cap).run(goal: "type alpha", mode: .command) == outcome)
+        #expect(input.calls.filter { $0.hasPrefix("type:") } == typed, "cap \(cap)")
+    }
+}
+
+@MainActor @Test func pointClicksNeedAPictureAndAnEmptyReplyIsNotKept() async {
+    let point = (name: "act", input: #"{"kind":"click","target_kind":"point","x":10,"y":10}"#)
+    let empty = [#"data: {"type":"message_start","message":{"usage":{"input_tokens":5}}}"#,
+                 #"data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}"#,
+                 #"data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" "}}"#,
+                 #"data: {"type":"content_block_stop","index":0}"#,
+                 #"data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1}}"#]
+    let claude = ScriptedClaude([.raw(empty), .calls([point, typeA]), .calls([done])])
+    let input = FakeInput()
+    #expect(await runner(claude, input: input, shots: nil).run(goal: "type alpha", mode: .command) == .done("Typed both"))
+    let bodies = await claude.bodies
+    #expect(bodies.count == 3 && bodies[1] == bodies[0])          // the empty reply went nowhere; the turn went again
+    #expect(!bodies.joined().contains(#""content":[]"#))
+    #expect(input.calls.isEmpty || !input.calls.contains { $0.hasPrefix("type:") || $0.hasPrefix("click") })
+    #expect(bodies[2].contains(ScreenshotGeometry.needsPictureReason))
 }
