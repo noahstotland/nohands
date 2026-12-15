@@ -210,10 +210,10 @@ private func make(_ sink: Sink, window: Int = 80, unfinished: Int = 200, attenti
         Row(text: "click twelve", accepted: true, emitted: ["click twelve"]),           // numbered click
         Row(text: "stop", accepted: true, emitted: ["stop"]),
         Row(text: "type hello", accepted: false, emitted: []),                          // free text keeps the full window
-        Row(text: "open youtube", accepted: false, emitted: []),
+        Row(text: "open youtube", accepted: true, emitted: ["open youtube"]),           // a known site name (NH-228)
         Row(text: "go to example.com", accepted: false, emitted: []),
         Row(text: "click reload", accepted: false, emitted: []),
-        Row(text: "click", accepted: false, emitted: []),                               // parses, but the last word dangles
+        Row(text: "click", accepted: true, emitted: []),                                // taken, then held for "click … save"
         Row(text: "spell kilo nine", accepted: false, emitted: []),
         Row(text: "make it bigger", window: 0, accepted: false, emitted: []),           // not a command, even with no merge window
         Row(text: "go back", pending: "click the", accepted: false, emitted: []),       // a mid-way pause still merges
@@ -223,7 +223,7 @@ private func make(_ sink: Sink, window: Int = 80, unfinished: Int = 200, attenti
         Row(text: "stop", mode: .sleep, accepted: false, emitted: []),
         Row(text: "computer go back", attention: "computer", accepted: true, emitted: ["computer go back"]),
         Row(text: "go back", attention: "computer", accepted: false, emitted: []),
-        Row(text: "computer click", attention: "computer", accepted: false, emitted: []),
+        Row(text: "computer click", attention: "computer", accepted: true, emitted: []),
         Row(text: "computer stop", attention: "computer", accepted: true, emitted: ["computer stop"]),
         Row(text: "close tab", accepted: false, emitted: []),                            // destructive: the full wait
         Row(text: "empty trash", accepted: false, emitted: []),                          // asks first
@@ -257,5 +257,56 @@ private func make(_ sink: Sink, window: Int = 80, unfinished: Int = 200, attenti
         await b.set(mode: mode)
         let got = (await b.wantsEarlyPass, await b.wantsPausePass, await b.wantsPartials)
         #expect(got == (early, pause, partials), "\(mode)")
+    }
+}
+
+/// A buffer with the whole policy: waits, optional continuations and the end-of-turn rule (NH-228).
+private func makeWithPolicy(_ sink: Sink, complete: Int) -> MergeBuffer {
+    let grammar = CommandGrammar()
+    let policy = EndpointPolicy(grammar: grammar)
+    return MergeBuffer(
+        merger: UtteranceMerger(windowMs: 80, unfinishedWindowMs: 200, completeWindowMs: complete),
+        isComplete: { VoicePipeline.isComplete($0, mode: $1, grammar: grammar) },
+        wait: { policy.wait(for: $0, mode: $1) },
+        optional: { policy.takesOptionalContinuation($0, mode: $1) },
+        endOfTurn: { policy.closesOnEndOfTurn($0, mode: $1) },
+        onHold: { sink.hold($0) },
+        emit: { text, _ in sink.emit(text) })
+}
+
+@Test func anOptionalContinuationClosedEarlyRunsOnceWithOrWithoutItsArgument() async throws {
+    // Said inside the hold, in the same VAD segment: the partial pass hears it before the full pass decodes it.
+    let sink = Sink()
+    let b = makeWithPolicy(sink, complete: 300)
+    #expect(await b.earlyTranscript("volume up", trace: LatencyTrace()))
+    #expect(sink.out.isEmpty)                                 // held: it has not run
+    await b.partial("five")
+    try await Task.sleep(for: .milliseconds(500))             // past the hold: still waiting for the words
+    #expect(sink.out.isEmpty)
+    await b.transcript("five", trace: LatencyTrace())
+    await waitForOutput(sink, ["volume up five"])
+    #expect(sink.out == ["volume up five"])
+    // Nothing follows: it runs once when the hold runs out.
+    let alone = Sink()
+    let c = makeWithPolicy(alone, complete: 100)
+    #expect(await c.earlyTranscript("right click", trace: LatencyTrace()))
+    await waitForOutput(alone, ["right click"])
+    try await Task.sleep(for: .milliseconds(150))
+    #expect(alone.out == ["right click"])
+}
+
+@Test func theEndOfTurnSignalReleasesATaskRequestButNeverADestructiveCommand() async {
+    // (words, the model heard the end, accepted at the short pause, accepted at the early close)
+    let table: [(String, Bool, Bool, Bool)] = [
+        ("make it bigger", false, false, false), ("make it bigger", true, true, true),
+        ("type hello world", false, false, false), ("type hello world", true, true, true),
+        ("close tab", true, false, false), ("empty trash", true, false, false),
+        ("go back", false, false, true),                       // the middle wait, as before
+    ]
+    for (text, ended, atPause, atEarly) in table {
+        let b = makeWithPolicy(Sink(), complete: 100)
+        #expect(await b.pauseTranscript(text, trace: LatencyTrace(), endOfTurn: ended) == atPause, "\(text) \(ended) pause")
+        let c = makeWithPolicy(Sink(), complete: 100)
+        #expect(await c.earlyTranscript(text, trace: LatencyTrace(), endOfTurn: ended) == atEarly, "\(text) \(ended) early")
     }
 }
