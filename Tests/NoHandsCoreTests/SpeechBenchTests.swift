@@ -15,6 +15,7 @@ import Testing
         ("", "hello", 1, 0),
         ("x-ray", "x ray", 0, 2),
         ("minus ten", "-10", 0, 2),
+        ("f sixteen", "F-16", 0, 2),
     ]
     for row in table {
         let got = SpeechScore.wordErrors(reference: row.ref, hypothesis: row.hyp)

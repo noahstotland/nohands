@@ -203,14 +203,17 @@ public enum SpeechScore {
         return (row[hyp.count], ref.count)
     }
 
-    /// Lowercase words without punctuation; hyphens split words, but a minus sign before a digit reads "minus" (so a
-    /// step of -10 never matches +10); "%" reads "percent", and a whole number under ten thousand reads as words ("42"
+    /// Lowercase words without punctuation; hyphens split words, but a minus sign before a digit, and not after a word,
+    /// reads "minus" (so a step of -10 never matches +10, while "F-16" is "f sixteen"); "%" reads "percent", and a whole number under ten thousand reads as words ("42"
     /// is "forty two"), so the recognizer's digits match the spoken text.
     public static func words(_ text: String) -> [String] {
         var cleaned = ""
         let chars = Array(text.lowercased().replacingOccurrences(of: "’", with: "'").replacingOccurrences(of: "%", with: " percent "))
         for (i, ch) in chars.enumerated() {
-            if ch == "-", i + 1 < chars.count, chars[i + 1].isNumber { cleaned += " minus "; continue }
+            if ch == "-", i + 1 < chars.count, chars[i + 1].isNumber, i == 0 || !(chars[i - 1].isLetter || chars[i - 1].isNumber) {
+                cleaned += " minus "
+                continue
+            }
             cleaned.append(ch.isLetter || ch.isNumber || ch == "'" ? ch : " ")
         }
         return cleaned.split(separator: " ").flatMap { token -> [String] in

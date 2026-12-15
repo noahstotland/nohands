@@ -79,7 +79,8 @@ func speechBench(_ args: [String]) async -> Int32 {
             file: entry.file, text: entry.text, expect: entry.expect, family: entry.family, voice: entry.voice,
             rate: entry.rate, snr: entry.snr, heard: heardText,
             outcome: got.filter { $0 != .nothing }.map(\.description).joined(separator: ", "),
-            verdict: verdict, toModel: got.contains(.model), wordErrors: wer.errors, words: wer.words,
+            verdict: verdict, toModel: got.contains(.model),
+            wordErrors: replayFailed ? 0 : wer.errors, words: replayFailed ? 0 : wer.words,   // not heard, not scored
             endpointMs: report?.speechEndLagMs, asrMs: report?.asrMs, holdMs: report?.holdMs, totalMs: total,
             asrTotalMs: report?.asrTotalMs ?? 0, audioSeconds: report?.audioSeconds ?? 0)
         results.append(result)
