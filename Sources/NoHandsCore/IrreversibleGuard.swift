@@ -334,7 +334,7 @@ public enum IrreversibleGuard {
         /// What a plain Return in a compose field presses: Send in an app whose message field sends on Return, else
         /// the first guarded button within 80 points of the field on both axes. Nil when neither.
         func composeTarget(_ field: UIElementInfo) -> String? {
-            if let app, ShortcutGuard.returnSendsApps.contains(app) { return "send" }
+            if let returnApp, ShortcutGuard.returnSendsApps.contains(returnApp) { return "send" }
             let reach: CGFloat = 80
             func near(_ b: CGRect) -> Bool {
                 let a = field.frame
