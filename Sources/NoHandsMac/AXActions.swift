@@ -16,11 +16,11 @@ extension AXQuery {
         return FocusSnapshot(pid: app.processIdentifier, app: app.localizedName, element: focused)
     }
 
-    /// The element a walk of this instance returned, re-read now: its frame (nil when gone), what is on top at its
+    /// The element this instance's last walk returned, re-read now: its frame (nil when gone), what is on top at its
     /// click point, and whether it has a press action. Nil when it cannot be told apart from a different element: an
     /// agent-desktop element, an id this instance never handed out, or one a later walk gave to something else.
-    public func recheck(_ info: UIElementInfo, screens: [CGRect]) -> ElementRecheck? {
-        guard let el = verified(info) else { return nil }
+    public func recheck(_ info: UIElementInfo, screens: [CGRect], allowMoved: Bool) -> ElementRecheck? {
+        guard let el = verified(info, allowMoved: allowMoved) else { return nil }
         guard let live = Self.frame(el), live.width > 0, live.height > 0 else {
             return ElementRecheck(live: nil, hit: .unknown, pressable: false)
         }
@@ -31,18 +31,19 @@ extension AXQuery {
     }
 
     /// Presses the element with its own action; false when it has none, it is gone, or the app refused.
-    public func pressElement(_ info: UIElementInfo) -> Bool {
-        guard let el = verified(info), Self.hasPress(el) else { return false }
+    public func pressElement(_ info: UIElementInfo, allowMoved: Bool) -> Bool {
+        guard let el = verified(info, allowMoved: allowMoved), Self.hasPress(el) else { return false }
         AXUIElementSetMessagingTimeout(el, 0.5)
         return AXUIElementPerformAction(el, kAXPressAction as CFString) == .success
     }
 
-    /// The handle behind `info.id`, only when its role still matches and its frame or title too.
-    private func verified(_ info: UIElementInfo) -> AXUIElement? {
+    /// The handle behind `info.id`, only when its role still matches and its frame too, or (with `allowMoved`) its title.
+    private func verified(_ info: UIElementInfo, allowMoved: Bool) -> AXUIElement? {
         guard info.ref == nil, let el = element(for: info.id) else { return nil }
         AXUIElementSetMessagingTimeout(el, 0.1)
         guard Self.string(el, kAXRoleAttribute) == info.role else { return nil }
         if Self.frame(el) == info.frame { return el }
+        guard allowMoved else { return nil }
         let title = Self.string(el, kAXTitleAttribute) ?? Self.string(el, kAXDescriptionAttribute)
         return title != nil && title == info.title ? el : nil
     }

@@ -81,7 +81,7 @@ import NoHandsCore
 @MainActor @Test func relativeMoveAndMouseButtonsUseCursor() async {
     let (x, i, _, _) = make()
     #expect(await x.execute([.moveCursor(.relative(dx: 5, dy: -5)), .pressMouse(.left), .releaseMouse(.left), .scroll(.up, amount: 2)]) == nil)
-    #expect(i.calls == ["move:15,15", "down", "up", "move:300,250", "scroll"])   // the scroll goes into the focused window
+    #expect(i.calls == ["move:15,15", "down", "up", "scroll"])
 }
 
 @MainActor @Test func failureReleasesHeldButton() async {
@@ -115,7 +115,7 @@ import NoHandsCore
     #expect(await x.execute([.scroll(.down, amount: 0)]) == "bad scroll amount")
     #expect(await x.execute([.scroll(.down, amount: 101)]) == "bad scroll amount")
     #expect(await x.execute([.scroll(.down, amount: 100)]) == nil)
-    #expect(i.calls == ["click:10,20", "move:300,250", "scroll"])
+    #expect(i.calls == ["click:10,20", "scroll"])
 }
 
 @MainActor @Test func offScreenPointsRejected() async {
@@ -494,14 +494,22 @@ private let reload = UIElementInfo(id: 1, frame: CGRect(x: 100, y: 100, width: 8
     #expect(await x.execute(click) == nil && i.calls == ["click:5,5"])
 }
 
-@MainActor @Test func typingStopsBetweenPiecesWhenAnotherAppComesForward() async {
-    let (x, i, e, _) = make()
-    let mail = FocusSnapshot(pid: 1, app: "Mail", element: 5)
-    // Read at the step's start, before the action, at the first piece; then Safari is in front.
-    e.focusReads = [mail, mail, mail, FocusSnapshot(pid: 2, app: "Safari", element: 9)]
-    let text = String(repeating: "a", count: 100)
-    #expect(await x.execute([.typeText(text)]) == "Safari is in front now")
-    #expect(i.calls == ["type:" + String(repeating: "a", count: ActionExecutor.typingPiece)])
+@MainActor @Test func typingStopsBetweenPiecesWhenTheFocusChanges() async {
+    let mail = FocusSnapshot(pid: 1, app: "Mail", element: 5), safari = FocusSnapshot(pid: 2, app: "Safari", element: 9)
+    let piece = String(repeating: "a", count: ActionExecutor.typingPiece)
+    let newField = FocusSnapshot(pid: 1, app: "Mail", element: 6)
+    // Focus reads: the step's start, before the action, at the first piece, then between pieces.
+    let table: [(text: String, then: FocusSnapshot, failure: String?, pieces: Int)] = [
+        (piece + "bbb", safari, "Safari is in front now", 1),
+        (piece + "bbb", newField, FocusCheck.focusMoved, 1),
+        (String(piece.dropLast()) + "\t" + "bbb", newField, nil, 2),   // a Tab moves to the next field on purpose
+    ]
+    for row in table {
+        let (x, i, e, _) = make()
+        e.focusReads = [mail, mail, mail, row.then]
+        #expect(await x.execute([.typeText(row.text)]) == row.failure, "\(row.failure ?? "typed")")
+        #expect(i.calls.count == row.pieces, "\(row.failure ?? "typed")")
+    }
 }
 
 @MainActor @Test func labelClicksFollowTheRecheck() async {
@@ -514,7 +522,8 @@ private let reload = UIElementInfo(id: 1, frame: CGRect(x: 100, y: 100, width: 8
         (.init(live: nil, hit: .unknown, pressable: false), ClickCheck.gone, [], []),
     ]
     for (check, failure, clicks, presses) in table {
-        let (x, i, e, _) = make()
+        let i = FakeInput(), e = FakeElements()
+        let x = ActionExecutor(input: i, ax: FakeElements(), overlay: FakeOverlay(), config: AppConfig(), labelWalker: e)
         e.rechecked = check
         #expect(await x.execute([.click(.label(1), button: .left, count: 1)], labels: [1: save]) == failure)
         #expect(i.calls == clicks && e.pressedElements == presses, "\(String(describing: check))")

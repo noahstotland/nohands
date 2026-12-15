@@ -532,7 +532,7 @@ private let nightGame = #"{"night game":["click","play the newest video","scroll
     r.resolver?.scripted = [step("type a", .done, [.typeText("a")])]
     await r.pipeline.handle(transcript: "Night game.", trace: trace())
     await r.pipeline.waitForTask()
-    #expect(r.input.calls.filter { $0 != "releaseAll" } == ["click:10,20", "type:a", "move:300,250", "scroll"])
+    #expect(r.input.calls.filter { $0 != "releaseAll" } == ["click:10,20", "type:a", "scroll"])
     #expect(Set(r.overlay.reports.map(\.id)).count == 1)
     #expect(r.overlay.statuses.contains("step 2 of 3 · play the newest video"))
     #expect(r.overlay.statuses.contains("step 2 of 3 · step 1 · type a"))   // the runner's line, relabelled

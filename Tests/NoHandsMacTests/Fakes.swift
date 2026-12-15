@@ -130,8 +130,8 @@ final class FakeElements: ElementProviding, @unchecked Sendable {
     /// What a click's recheck finds, and the elements pressed with their own action.
     var rechecked: ElementRecheck?
     var pressedElements: [String] = []
-    func recheck(_ element: UIElementInfo, screens: [CGRect]) -> ElementRecheck? { rechecked }
-    func pressElement(_ element: UIElementInfo) -> Bool { pressedElements.append(element.title); return true }
+    func recheck(_ element: UIElementInfo, screens: [CGRect], allowMoved: Bool) -> ElementRecheck? { rechecked }
+    func pressElement(_ element: UIElementInfo, allowMoved: Bool) -> Bool { pressedElements.append(element.title); return true }
     func webURL() -> String? { url }
     func frontmostAppName() -> String? { front }
     func actionableElements() -> [UIElementInfo] { walk(screens: nil) }

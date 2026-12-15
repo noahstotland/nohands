@@ -34,6 +34,8 @@ public protocol InputSynthesizing: Sendable {
     func releaseAll()
     /// What this synthesizer posted and when, so the takeover watch does not take it for the user's input.
     func ownInput() -> OwnInput
+    /// Adds a post made for NoHands by someone else (agent-desktop) to `ownInput()`.
+    func recordOwn(_ post: OwnPost)
     /// Moves the pointer to `point` over `durationMs` so the user can follow it. The default is a plain `moveMouse`.
     func glide(to point: CGPoint, durationMs: Int) async throws
     /// A click the user can follow: the pointer glides to `point`, then each press holds `holdMs` between down and up
@@ -46,6 +48,7 @@ public protocol InputSynthesizing: Sendable {
 extension InputSynthesizing {
     public func pressHardwareArrow(_ chord: KeyChord) throws { try press(chord) }
     public func ownInput() -> OwnInput { OwnInput() }
+    public func recordOwn(_ post: OwnPost) {}
     public func isHoldingButton() -> Bool { false }
     public func glide(to point: CGPoint, durationMs: Int) async throws { try moveMouse(to: point) }
     public func visibleClick(at point: CGPoint, button: MouseButton, count: Int, glideMs: Int, holdMs: Int) async throws {
@@ -62,8 +65,7 @@ public struct CGEventInputSynthesizer: InputSynthesizing {
     private let own = OSAllocatedUnfairLock(initialState: OwnInput())
 
     private static var now: Double { ProcessInfo.processInfo.systemUptime }
-    private func posted(_ kind: InputKind) { own.withLock { $0.lastPost[kind] = Self.now } }
-    private func pointerSet(_ point: CGPoint) { own.withLock { $0.pointer = point; $0.pointerAt = Self.now } }
+    public func recordOwn(_ post: OwnPost) { own.withLock { $0.record(post, now: Self.now) } }
     public func ownInput() -> OwnInput { own.withLock { $0 } }
     public func isHoldingButton() -> Bool { buttons.withLock { $0.heldButton != nil } }
 
@@ -84,7 +86,7 @@ public struct CGEventInputSynthesizer: InputSynthesizing {
         }
         down.post(tap: .cghidEventTap)
         up.post(tap: .cghidEventTap)
-        posted(.key)
+        recordOwn(.key)
     }
 
     public func type(_ text: String) throws {
@@ -149,7 +151,7 @@ public struct CGEventInputSynthesizer: InputSynthesizing {
                   let cgEvent = event.cgEvent else {
                 throw InputSynthesisError.eventCreationFailed("media key \(key)")
             }
-            posted(.key)
+            recordOwn(.key)
             cgEvent.post(tap: .cghidEventTap)
         }
     }
@@ -166,7 +168,7 @@ public struct CGEventInputSynthesizer: InputSynthesizing {
         guard let e = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: button) else {
             throw InputSynthesisError.eventCreationFailed("mouse move")
         }
-        pointerSet(point)
+        recordOwn(.pointer(point))
         e.post(tap: .cghidEventTap)
     }
 
@@ -222,7 +224,7 @@ public struct CGEventInputSynthesizer: InputSynthesizing {
         guard let e = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 2, wheel1: v, wheel2: h, wheel3: 0) else {
             throw InputSynthesisError.eventCreationFailed("scroll wheel")
         }
-        posted(.scroll)
+        recordOwn(.scroll)
         e.post(tap: .cghidEventTap)
     }
 
@@ -251,7 +253,7 @@ public struct CGEventInputSynthesizer: InputSynthesizing {
             throw InputSynthesisError.eventCreationFailed("mouse \(button) \(down ? "down" : "up")")
         }
         e.setIntegerValueField(.mouseEventClickState, value: Int64(clickState))
-        posted(.button)
+        recordOwn(down ? .buttonDown : .buttonUp)
         e.post(tap: .cghidEventTap)
     }
 }
