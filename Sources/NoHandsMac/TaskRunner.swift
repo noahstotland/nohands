@@ -120,12 +120,21 @@ public enum TaskOutcome: Equatable, Sendable {
     var runGoal = ""
     /// The route this task was hinted with, and the one it saved (NH-46); both nil at the start of every task. "Forget
     /// that route" drops both.
-    public private(set) var lastMatched: Route?
+    public internal(set) var lastMatched: Route?
     public private(set) var lastSaved: Route?
     /// Whether the current run follows an earlier task: a follow-up neither gets a route nor saves one.
     var runIsFollowUp = false
     /// Per step of `history`, the title each label number had on that step's screen, so a route is saved by name.
     var stepNames: [[Int: String]] = []
+    /// While routes are kept: per step of `history` (by index), the screen it acted on and the one its settle left, so
+    /// a finished task can be compiled into a route that replays (NH-213).
+    var stepScreens: [Int: RouteScreens] = [:]
+    /// The task's first screen: where a compiled route starts.
+    var taskStart: ScreenObservation?
+    /// Steps the current (or last) `run` replayed from a saved route; nil when it did not run from one (NH-213).
+    public internal(set) var routeSteps: Int?
+    /// The failure count a route saved after a replay that handed over keeps.
+    var carriedFailures = 0
     /// Steps whose actions were executed in the current (or last) `run`.
     public internal(set) var stepsRun = 0
     /// Each step's settle wait in ms, in the order `onStep` reported them, for the current (or last) `run`.
@@ -208,6 +217,10 @@ public enum TaskOutcome: Equatable, Sendable {
         lastSaved = nil
         runIsFollowUp = earlier != nil
         stepNames = []
+        stepScreens = [:]
+        taskStart = nil
+        routeSteps = nil
+        carriedFailures = 0
         planLimit = nil
         stepsRun = 0
         readText = false
@@ -256,15 +269,30 @@ public enum TaskOutcome: Equatable, Sendable {
         if let routes, earlier == nil {
             lastMatched = RouteMemory.match(goal: goal, currentHost: RouteMemory.host(of: observation.url), in: routes.routes)
         }
+        taskStart = observation
+
+        // A saved route that matches the goal exactly runs first, without the model (NH-213); on a miss the loop below
+        // (or the conversation) goes on from the current screen with the replayed steps in History.
+        var startStep = 0
+        if let match = routeToReplay(goal: goal, observation: observation, earlier: earlier, maxSteps: maxSteps) {
+            switch await runReplay(match, goal: goal, mode: mode, playbackGoal: playbackGoal, observation: observation,
+                                   labels: labels, settled: settled) {
+            case .ended(let outcome): return outcome
+            case .handOver(let used, let screen):
+                startStep = used
+                (observation, labels) = screen
+                settled = .zero
+            }
+        }
 
         // On the Claude backend the task runs as one conversation (NH-206); a request the API calls malformed hands
         // the rest of the task to the loop below, from the current screen and step.
-        var startStep = 0
         if let transport = resolver.conversation,
            LoopChooser.useConversation(loop: config.taskLoop, backend: config.effectiveBackend, hasTransport: true,
                                        rejections: conversationLedger.rejections) {
             switch await runConversation(transport, goal: goal, mode: mode, earlier: earlier, maxSteps: maxSteps,
-                                         playbackGoal: playbackGoal, observation: observation, labels: labels, settled: settled) {
+                                         playbackGoal: playbackGoal, observation: observation, labels: labels, settled: settled,
+                                         startStep: startStep) {
             case .ended(let outcome): return outcome
             case .fallBack(let used, let screen):
                 startStep = used
@@ -276,7 +304,7 @@ public enum TaskOutcome: Equatable, Sendable {
         // A goal that looks multi-step may get a plan the model writes once; code then runs and checks it, and the
         // loop below takes over on any miss. Every step still goes through the guards below.
         var engine: PlanEngine?
-        if startStep == 0, earlier == nil, PlanGate.mayPlan(goal: goal) {
+        if startStep == 0, history.isEmpty, earlier == nil, PlanGate.mayPlan(goal: goal) {
             setPhase(.planning)
             if let plan = await askForPlan(goal) {
                 engine = PlanEngine(plan: plan)
@@ -617,6 +645,7 @@ public enum TaskOutcome: Equatable, Sendable {
     func markScreenChange(from acted: ScreenObservation, to now: ScreenObservation) {
         guard !isCancelled, let last = history.indices.last else { return }
         history[last].screenChanged = !Settle.same(acted, now)
+        if routes != nil { stepScreens[last] = RouteScreens(before: acted, after: now) }
     }
 
     /// Starts timing a settle: clears the observation time and takes the overlays the last step left open.
@@ -643,8 +672,14 @@ public enum TaskOutcome: Equatable, Sendable {
     /// saves nothing. The store writes in the background, so this never waits for or fails the task.
     func saveRoute() {
         guard let routes, !runIsFollowUp else { return }
-        guard let route = RouteMemory.route(goal: runGoal, url: lastSeen?.url, history: history, names: stepNames,
+        guard var route = RouteMemory.route(goal: runGoal, url: lastSeen?.url, history: history, names: stepNames,
                                             savedAt: Date()) else { return }
+        // The same task compiled to replay without the model (NH-213), when it can be.
+        if let start = taskStart,
+           var compiled = RouteCompiler.compile(goal: runGoal, history: history, screens: stepScreens, start: start) {
+            compiled.failures = carriedFailures
+            route.compiled = compiled
+        }
         routes.save(route)
         lastSaved = route
     }
