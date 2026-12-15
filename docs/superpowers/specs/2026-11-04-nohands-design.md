@@ -81,7 +81,7 @@ The voice command table in `docs/voice-commands.md` is the user-facing list; the
 - **Request:** cacheable `system` prompt; one user turn with frontmost app, mode, up to 60 visible element titles with label numbers, then the transcript. `max_tokens` 2048. Output is forced to a JSON schema.
 - **Schema:** `{intent, status, actions}`, all required; `actions.items` is an `anyOf` of 13 closed branches, every field required (`""` or `0` means omitted). Anthropic rejects one flat 32-field object and one branch per kind (NH-104 spec). Ollama still gets flat `ActionJSON`. No recursion or numeric constraints.
 - **Prompt rules:** fewest actions; ambiguous requests return `ignore`.
-- **Failures:** timeout 4 s. Any refusal, error or undecodable reply gives no actions and "didn't catch that". A missing key disables the path with a one-time notice.
+- **Failures:** each call has `llmDeadlineMs` (12 s; `localLlmDeadlineMs` on Ollama). In a task, a timeout, lost connection, 429 or 5xx is retried up to twice while a retry can end within 2.5 times that deadline; a reply cut off at `max_tokens` is asked again once with 4096; a reply with an unreadable action or no valid status runs nothing and is asked again, and two in a row end with "didn't catch that" (NH-194). A refusal or any other error gives no actions and a short reason (`timed out`, `no network`, `LLM error (<code>)`, "didn't catch that"). A missing key disables the path with a one-time notice.
 
 ## 8. Configuration
 

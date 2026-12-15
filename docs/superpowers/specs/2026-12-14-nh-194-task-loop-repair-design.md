@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-14  **Ticket:** [NH-194](https://github.com/noahstotland/nohands/issues/194)
 **Status:** Shipped
-**Shipped:** in PR #199, as specified
+**Shipped:** in PR #199, with differences: [as-built](../as-built/2026-12-14-nh-194-task-loop-repair.md)
 
 ## Goal
 
