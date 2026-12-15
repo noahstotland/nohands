@@ -13,6 +13,9 @@ public struct EndpointPolicy: Sendable {
     private let grammar: CommandGrammar
     private let attention: AttentionGate
     private let macros: Macros
+    /// False when nothing hears speech resume inside an open utterance (partial transcripts off): a command an optional
+    /// argument could follow then waits as before NH-228, since its hold could not tell the argument was coming.
+    public var optionalContinuations = true
 
     public init(grammar: CommandGrammar, attention: AttentionGate = .off, macros: Macros = Macros()) {
         self.grammar = grammar
@@ -138,7 +141,7 @@ public struct EndpointPolicy: Sendable {
 
     private func takesOptionalContinuation(_ phrase: String, hit: GrammarMatch, frontmost: String?) -> Bool {
         let words = CommandGrammar.normalize(phrase)
-        guard let last = words.last, hit.confirm == nil, !Self.isNear(hit), words.first != "spell",
+        guard optionalContinuations, let last = words.last, hit.confirm == nil, !Self.isNear(hit), words.first != "spell",
               !CommandGrammar.opensRewrite(phrase), !hit.actions.isEmpty,
               !hit.actions.contains(where: { isDestructive($0, frontmost: frontmost) }) else { return false }
         let actions = hit.actions

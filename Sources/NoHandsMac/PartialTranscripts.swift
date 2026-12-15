@@ -24,6 +24,7 @@ struct SpeechFrontEnd {
     private var voiceEnd: ContinuousClock.Instant?
     private var sinceLastPartial = 0        // samples
     private var pauseDecoded = false
+    private var wasQuiet = false
 
     init(vad: VoiceActivity, merge: MergeBuffer, partials: Bool, shortPauseMs: Int,
          cadence: OSAllocatedUnfairLock<PartialCadence> = OSAllocatedUnfairLock(initialState: PartialCadence())) {
@@ -54,6 +55,9 @@ struct SpeechFrontEnd {
         let segment = UtteranceSegment(id: open.id, samples: open.samples + pending, voicedEnd: open.voicedEnd)
         let quiet = pause.trailingQuietMs
         if quiet == 0 { pauseDecoded = false }   // speech again: the next pause gets its own pass
+        // Voice after a quiet run: a command held for an optional argument waits for the words (NH-228).
+        if quiet == 0, wasQuiet, pause.usable { await merge.voiceResumed() }
+        wasQuiet = quiet > 0
         if shortPauseMs > 0, quiet >= shortPauseMs, pause.usable {
             if !pauseDecoded, await merge.wantsPausePass {
                 pauseDecoded = true

@@ -275,17 +275,20 @@ private func makeWithPolicy(_ sink: Sink, complete: Int) -> MergeBuffer {
 }
 
 @Test func anOptionalContinuationClosedEarlyRunsOnceWithOrWithoutItsArgument() async throws {
-    // Said inside the hold, in the same VAD segment: the partial pass hears it before the full pass decodes it.
-    let sink = Sink()
-    let b = makeWithPolicy(sink, complete: 300)
-    #expect(await b.earlyTranscript("volume up", trace: LatencyTrace()))
-    #expect(sink.out.isEmpty)                                 // held: it has not run
-    await b.partial("five")
-    try await Task.sleep(for: .milliseconds(500))             // past the hold: still waiting for the words
-    #expect(sink.out.isEmpty)
-    await b.transcript("five", trace: LatencyTrace())
-    await waitForOutput(sink, ["volume up five"])
-    #expect(sink.out == ["volume up five"])
+    // Said inside the hold, in the same VAD segment: the audio stage hears voice again, or a partial pass hears the
+    // words, before the full pass decodes them.
+    for byPartial in [false, true] {
+        let sink = Sink()
+        let b = makeWithPolicy(sink, complete: 300)
+        #expect(await b.earlyTranscript("volume up", trace: LatencyTrace()))
+        #expect(sink.out.isEmpty)                             // held: it has not run
+        if byPartial { await b.partial("five") } else { await b.voiceResumed() }
+        try await Task.sleep(for: .milliseconds(500))         // past the hold: still waiting for the words
+        #expect(sink.out.isEmpty, "\(byPartial)")
+        await b.transcript("five", trace: LatencyTrace())
+        await waitForOutput(sink, ["volume up five"])
+        #expect(sink.out == ["volume up five"], "\(byPartial)")
+    }
     // Nothing follows: it runs once when the hold runs out.
     let alone = Sink()
     let c = makeWithPolicy(alone, complete: 100)

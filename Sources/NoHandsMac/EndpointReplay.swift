@@ -96,7 +96,11 @@ public enum EndpointReplay {
         let grammar = CommandGrammar(config: config.grammarConfig)
         let attention = config.attentionGate
         let log = OSAllocatedUnfairLock<[Event]>(initialState: [])
-        let policy = EndpointPolicy(grammar: grammar, attention: attention, macros: config.macros)
+        let policy = {
+            var policy = EndpointPolicy(grammar: grammar, attention: attention, macros: config.macros)
+            policy.optionalContinuations = config.partialTranscripts
+            return policy
+        }()
         let merge = MergeBuffer(
             merger: UtteranceMerger(windowMs: config.mergeWindowMs, unfinishedWindowMs: config.mergeWindowUnfinishedMs,
                                     completeWindowMs: config.mergeWindowCompleteMs),

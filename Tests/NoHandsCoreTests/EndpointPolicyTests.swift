@@ -132,6 +132,12 @@ import Testing
         #expect(policy.wait(for: text, mode: .command) == wait, "\(text)")
     }
     #expect(!policy.takesOptionalContinuation("volume up", mode: .dictation))
+    var off = policy   // partial transcripts off: nothing would hear the argument coming, so they wait as before
+    off.optionalContinuations = false
+    for text in ["volume up", "right click", "zoom in", "play"] {
+        #expect(!off.takesOptionalContinuation(text, mode: .command), "\(text)")
+        #expect(off.wait(for: text, mode: .command) != .middle, "\(text)")
+    }
 }
 
 @Test func theEndOfTurnSignalClosesCompleteCommandsAndTaskRequestsOnly() {

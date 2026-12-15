@@ -103,16 +103,20 @@ actor MergeBuffer {
     /// True when the early pass's `text` waits only for safety (see `EndpointPolicy.isHeldForSafety`).
     func isHeldForSafety(_ text: String) -> Bool { heldForSafety(text, mode) }
 
+    /// Voice again after a quiet run inside the open VAD segment, which reports no new start (the audio stage's pause
+    /// tracker, or a partial's words): anything pending waits for the words, as after `speechStarted` (NH-228:
+    /// "volume up … five" runs once). The full pass, or speech that comes to nothing, settles the wait.
+    func voiceResumed() {
+        guard mode != .sleep, pending != nil, !speechActive else { return }
+        speechActive = true
+        schedule(after: Self.safetyTimeout)
+    }
+
     /// Words heard so far of speech still going on: shown on the listening row after anything pending. Stray speech
     /// with the attention word on is shown nowhere, as in `transcript`.
     func partial(_ text: String) {
         guard mode != .sleep, !text.isEmpty else { return }
-        // Words heard after something pending: the speaker went on inside the same VAD segment, which reports no new
-        // start, so the pending words wait for these, as after `speechStarted` (NH-228: "volume up … five" runs once).
-        if pending != nil, !speechActive {
-            speechActive = true
-            schedule(after: Self.safetyTimeout)
-        }
+        voiceResumed()
         let display = pending.map { UtteranceMerger.merge($0.transcript, text) } ?? text
         if gated && gate.check(display) == .notAddressed { return }
         partialShown = true

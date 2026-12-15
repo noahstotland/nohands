@@ -622,6 +622,13 @@ import NoHandsCore
         let attention = self.attention
         let vocabulary = config.vocabulary
         let macros = config.macros
+        // A command an optional argument could follow is held for it only while something hears speech resume (NH-228).
+        let resumes = config.partialTranscripts
+        let policy: @Sendable () -> EndpointPolicy = {
+            var policy = EndpointPolicy(grammar: mergeGrammar.withLock { $0 }, attention: attention, macros: macros)
+            policy.optionalContinuations = resumes
+            return policy
+        }
         let front = FrontmostApp.shared   // a pack phrase closes the merge window early, like a global one
         let ax = self.ax   // asked only for a text edit that names words in the field
         let known = knownTargets
@@ -633,14 +640,14 @@ import NoHandsCore
             gate: attention,
             isComplete: { Self.isComplete($0, mode: $1, grammar: mergeGrammar.withLock { $0 }, macros: macros, attention: attention, frontmost: front.bundleID,
                                           textFocused: { ax.isTextFocused() }) },
-            wait: { EndpointPolicy(grammar: mergeGrammar.withLock { $0 }, attention: attention, macros: macros)
+            wait: { policy()
                         .wait(for: $0, mode: $1, frontmost: front.bundleID, textFocused: { ax.isTextFocused() },
                               known: known.current()) },
-            heldForSafety: { EndpointPolicy(grammar: mergeGrammar.withLock { $0 }, attention: attention, macros: macros)
+            heldForSafety: { policy()
                                  .isHeldForSafety($0, mode: $1, frontmost: front.bundleID, textFocused: { ax.isTextFocused() }) },
-            optional: { EndpointPolicy(grammar: mergeGrammar.withLock { $0 }, attention: attention, macros: macros)
+            optional: { policy()
                             .takesOptionalContinuation($0, mode: $1, frontmost: front.bundleID, textFocused: { ax.isTextFocused() }) },
-            endOfTurn: { EndpointPolicy(grammar: mergeGrammar.withLock { $0 }, attention: attention, macros: macros)
+            endOfTurn: { policy()
                              .closesOnEndOfTurn($0, mode: $1, frontmost: front.bundleID, textFocused: { ax.isTextFocused() }) },
             onHold: { [weak self] text in
                 Task { @MainActor in self?.listening(text) }

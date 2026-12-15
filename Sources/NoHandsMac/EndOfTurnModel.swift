@@ -64,8 +64,9 @@ public actor EndOfTurnModel: EndOfTurnDetecting {
 /// Nothing is fed between utterances (no cost while nobody speaks), nor past the early limit (4 s of an utterance, as
 /// `EarlyCloseLedger`): no pause or early pass closes after that. `pause` and `early` jobs are tagged with what the
 /// detector says at that point. When it marks the end only after those passes went by, one more `pause` pass is added
-/// at that moment, over everything heard so far, tagged as the end of the turn: never sooner than the short pause or
-/// the early close, which have already passed, and only within `silenceMs` minus half a second of the short pause (or,
+/// at that moment, over everything heard so far, tagged as the end of the turn: after the short pause or the early
+/// close of the utterance's last words (a partial that hears new voice disarms it; one that is still on its way when
+/// the mark comes does not), and only within `silenceMs` minus half a second of the short pause (or,
 /// with no pause pass, of the last partial that heard new voice; partials that come on through the quiet do not move
 /// it): later, it saves little and decodes the speech a second time over a different window, which can hear it
 /// differently. With no detector nothing is fed or tagged.
