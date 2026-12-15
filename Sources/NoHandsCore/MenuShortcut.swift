@@ -21,8 +21,12 @@ public enum MenuShortcut {
 
     /// The chord for `kAXMenuItemCmdChar`, `kAXMenuItemCmdVirtualKey` and `kAXMenuItemCmdModifiers`, or nil when there
     /// is none or it is not one the format can say. A character wins over the virtual key (which is 0 beside a
-    /// character); an upper-case character does not imply shift. Modifier bits: 1 shift, 2 option, 4 control, 8 no command.
+    /// character); an upper-case character does not imply shift. Modifier bits: 1 shift, 2 option, 4 control, 8 no command,
+    /// 16 fn (Globe). A pack can't hold fn (`PackFile` drops it), so an fn shortcut, or one with a bit not listed here,
+    /// gives nil and the drafted command clicks the menu item instead: fn⌃F without fn is ⌃F, which does something else.
     public static func chord(char: String?, virtualKey: Int?, modifiers: Int?) -> KeyChord? {
+        let mask = modifiers ?? 0
+        guard mask & ~0b1111 == 0 else { return nil }
         let key: Key
         if let char, !char.isEmpty {
             let lower = char.lowercased()
@@ -33,7 +37,6 @@ public enum MenuShortcut {
         } else {
             return nil
         }
-        let mask = modifiers ?? 0
         var set = Set<Modifier>()
         if mask & 8 == 0 { set.insert(.command) }
         if mask & 1 != 0 { set.insert(.shift) }
