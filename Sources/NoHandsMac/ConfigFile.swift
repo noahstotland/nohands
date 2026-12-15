@@ -67,6 +67,11 @@ public enum ConfigFile {
         try save(at: url, keepMode: true) { try CommandLogMenu.merged(existing: $0, on: on) }
     }
 
+    /// Sets `submitPacks` (NH-257) the same way, every other key kept.
+    public static func saveSubmitPacks(_ on: Bool, at url: URL) throws {
+        try save(at: url, keepMode: true) { try PackSubmission.configMerged(existing: $0, on: on) }
+    }
+
     private static func save(at url: URL, keepMode: Bool, merge: (Data?) throws -> Data) throws {
         let dir = url.deletingLastPathComponent()
         do {

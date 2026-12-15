@@ -250,6 +250,9 @@ import Foundation
     for (json, expected) in table {
         #expect(try AppConfig.load(from: json.map { Data($0.utf8) }, environment: [:]).submitPacks == expected, "\(json ?? "nil")")
     }
+    // The menu toggle (NH-257) sets only this key.
+    let patched = try AppConfig.load(from: PackSubmission.configMerged(existing: Data(#"{"silenceMs":500}"#.utf8), on: true), environment: [:])
+    #expect(patched.silenceMs == 500 && patched.submitPacks)
 }
 
 @Test func commandLogIsOnUnlessTheConfigSaysFalse() throws {

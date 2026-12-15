@@ -616,7 +616,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             item.target = self
             packsMenu.addItem(item)
         }
+        let share = NSMenuItem(title: "Share Packs I Make", action: #selector(shareToggled), keyEquivalent: "")
+        share.target = self
+        share.state = config.submitPacks ? .on : .off
+        packsMenu.addItem(share)
         packsMenu.addItem(.separator())
+    }
+
+    /// Flips `submitPacks` (NH-257): turning it on asks first, since the pull requests are public. Applies at once and
+    /// is saved to config.json; if saving fails it still applies for this session.
+    @objc private func shareToggled() {
+        let on = !config.submitPacks
+        if on {
+            let alert = NSAlert()
+            alert.messageText = "Share the packs NoHands makes?"
+            alert.informativeText = "When NoHands makes a pack from an app's menus, it opens a pull request on the "
+                + "NoHands pack registry (github.com/noahstotland/nohands-packs) so others can use it. Pull requests "
+                + "are public and show your GitHub login and the app's name. Needs the GitHub CLI, logged in with gh auth login."
+            alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: "Share")
+            guard runPausedAlert(alert) == .alertSecondButtonReturn else { return }
+        }
+        config.submitPacks = on
+        do { try ConfigFile.saveSubmitPacks(on, at: ConfigFile.defaultURL) } catch {
+            PipelineLog.warning("couldn't save the share setting", detail: "\(error)")
+            overlay.showHUD("couldn't save the share setting: check config.json", duration: .seconds(4))
+        }
+        if on, PackSubmitter.findGH() == nil {
+            overlay.showHUD("Sharing on: install the GitHub CLI and run gh auth login", duration: .seconds(5))
+        }
+        PipelineLog.info("share packs: \(on ? "on" : "off")")
+        reloadPacks()
     }
 
     @objc private func packBrowseClicked() { showPackBrowser(.browse) }
