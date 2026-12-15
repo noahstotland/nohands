@@ -209,6 +209,8 @@ public enum TaskOutcome: Equatable, Sendable {
     var interrupting = false
     /// A takeover asked the conversation loop to pause at the next turn boundary.
     var pauseRequested = false
+    /// A batch of actions runs now (`executeCancellable`).
+    private var executing = false
     /// The current run is in the conversation loop.
     var inConversation = false
     /// Called when a paused task resumes, so the pipeline watches for a takeover again.
@@ -233,6 +235,9 @@ public enum TaskOutcome: Equatable, Sendable {
         }
         pauseRequested = true
         interruptReply()
+        // An action already running outside a streamed reply (a confirm turn's held acts) stops too, as before: the
+        // user has the mouse or the keyboard now.
+        if !streaming, executing { inFlight?.cancel() }
         return true
     }
 
@@ -708,6 +713,8 @@ public enum TaskOutcome: Equatable, Sendable {
             for n in Self.labelNumbers(actions, overlay: shown).sorted() { if let e = runLabels[n] { outliner.outline(e.frame) } }
         }
         // Each press reads the live title of what it lands on and refuses a guarded one nobody confirmed.
+        // The user took over during the checks above: nothing more acts until they say continue (NH-227).
+        if pauseRequested, inConversation { return .acted(failure: Self.cutOffByUser, ms: 0) }
         executor.pressGuard = PressGuard(goal: goal, confirmed: confirmed)
         let acting = now()
         let failure = await executeCancellable(actions, labels: runLabels, tabs: observation.tabs)
@@ -1151,7 +1158,11 @@ public enum TaskOutcome: Equatable, Sendable {
     func executeCancellable(_ actions: [Action], labels: [Int: UIElementInfo], tabs: TabListing?) async -> String? {
         let executor = self.executor
         var failure: String?
+        executing = true
+        defer { executing = false }
         await runCancellable { failure = await executor.execute(actions, labels: labels, tabs: tabs) }
+        // Cut off by a takeover that pauses the task (not a stop): the next turn says so.
+        if failure == ActionExecutor.cancelled, pauseRequested, !isCancelled { return Self.cutOffByUser }
         return failure
     }
 

@@ -81,6 +81,16 @@ private func json(_ data: Data) -> [String: Any] { (try? JSONSerialization.jsonO
     }
 }
 
+@Test func theUsersNewestWordsAlwaysFitAndComeFirstInTheNote() {
+    let long = String(repeating: "a", count: 290)
+    // (utterances, kept in order)
+    let table: [([String], [String])] = [(["also cc Sam"], ["also cc Sam"]), ([long, long, "no, the second one"], [long, "no, the second one"])]
+    for (said, kept) in table {
+        let note = ConversationTurns.userWords(said)
+        #expect(note.hasSuffix(kept.map { "\"\($0)\"" }.joined(separator: " ")) && note.count < 800, "\(said.count)")
+    }
+}
+
 @Test func theWarmUpIsTheTurnsPrefixWithNoOutputAndNoWords() {
     let builder = ConversationRequestBuilder(model: "claude-opus-5-5", effort: "medium", harness: .native)
     var convo = Conversation()

@@ -164,15 +164,17 @@ extension TaskRunner {
                 pending.request.observation = observation
                 pending.request.vision = picture
             }
+            var said: String?
             if !steered.isEmpty {
                 let words = steered
                 steered = []
                 goal = ([goal] + words).joined(separator: ". ")   // each its own clause for the guards' negation rule
-                notes.append(ConversationTurns.userWords(words))
+                said = ConversationTurns.userWords(words)
                 onStatus?(.running("step \(n) · \(Self.heardCorrection)"))
             }
-            if !notes.isEmpty {
-                pending.note = ([pending.note].compactMap { $0 } + notes).joined(separator: "\n")
+            if said != nil || !notes.isEmpty {
+                // The user's newest words first, so the note limit never cuts them.
+                pending.note = ([said, pending.note].compactMap { $0 } + notes).joined(separator: "\n")
                 notes = []
             }
             let observeMs = observedMs

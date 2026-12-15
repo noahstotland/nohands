@@ -16,6 +16,11 @@
 - **Preparing resets the runner's stop flag**, so a picture is taken after a stopped task.
 - **The busy flag is read again a second after NoHands' speech**, so it does not stay set until the next utterance when partial transcripts are off.
 
+- **A negated verb takes back the same verb said earlier in the goal** (`IrreversibleGuard.goalVerbs`, for the send, delete and other guarded verbs and for close and quit), so a spoken "no, don't send it" makes a send ask for a yes again. This applies to any goal, not only steered words: "send it to Anna but don't send it to Bob" now asks before sending. `ShortcutGuard.allowWords` became internal for it (security review).
+- **A takeover cancels an action that is running outside a streamed reply** (a confirm turn's held acts), and an act whose checks were under way when the user took over does not run (security review).
+- **The user's words come first in a turn's note**, and `userWords` keeps the newest utterance whole within 600 characters, dropping older ones first (security review).
+- **A near-miss stop heard while NoHands speaks, with no task running, never runs as a request**: it skipped the voice checks as a stop, so it is ignored after cutting the speech (security review).
+
 ## Left open
 
 - Early start while an earlier utterance is still being processed: that utterance's end drops the newer prepared state, so the newer task reads the screen again (correct, just not faster).

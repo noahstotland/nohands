@@ -335,3 +335,18 @@ private struct NoASR: Transcribing { func transcribe(_ samples: [Float]) async t
     r.answer("continue")
     #expect(await task.value == .done("Typed both"))
 }
+
+@MainActor @Test func aTakeoverStopsAnActionThatRunsOutsideAStreamedReply() async {
+    // A confirm turn's held acts run after its reply ended: a takeover while one types still stops the typing.
+    let long = String(repeating: "b", count: 130)   // three pieces of typing
+    let typeLong = (name: "act", input: #"{"kind":"type_text","text":"\#(long)"}"#)
+    let claude = ScriptedClaude([.calls([typeA, done]), .calls([typeLong, done]), .calls([done])])
+    let input = FakeInput(), ax = FakeElements()
+    let r = runner(claude, input: input, confirmDone: true, ax: ax, sleep: { d in if d >= .seconds(30) { try? await Task.sleep(for: .seconds(3600)) } })
+    ax.onFocusRead = { if input.calls.contains(where: { $0.hasPrefix("type:b") }) { MainActor.assumeIsolated { _ = r.takeOver() } } }
+    let task = Task { await r.run(goal: "type alpha", mode: .command) }
+    await until { r.awaitedAnswer == .resume }
+    #expect(input.calls.filter { $0.hasPrefix("type:b") }.count < 3)   // the rest was never typed
+    r.answer("open the mail app")
+    #expect(await task.value == .stopped)
+}

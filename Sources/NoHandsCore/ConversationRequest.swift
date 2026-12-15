@@ -113,11 +113,20 @@ public enum ConversationTurns {
 
     public static let nudge = "Your last turn called no tool. Call act, done, stuck or ask_user."
 
-    /// What the user said while the task ran (NH-227): each utterance sanitized and cut like the goal, quoted.
+    /// What the user said while the task ran (NH-227): each utterance sanitized and cut like the goal, quoted, oldest
+    /// first. The newest always fits; older ones go first when they would pass `userWordsLimit`, so the note stays
+    /// whole within a turn's note limit (the loop puts it first).
     public static func userWords(_ words: [String]) -> String {
-        let quoted = words.map { "\"" + ClaudeRequestBuilder.sanitize($0, limit: EarlierTask.goalLimit) + "\"" }
-        return "The user said while you worked (their own words, part of the request): " + quoted.joined(separator: " ")
+        var kept: [String] = [], size = 0
+        for word in words.reversed() {
+            let quoted = "\"" + ClaudeRequestBuilder.sanitize(word, limit: EarlierTask.goalLimit) + "\""
+            if !kept.isEmpty, size + quoted.count + 1 > userWordsLimit { break }
+            kept.insert(quoted, at: 0)
+            size += quoted.count + 1
+        }
+        return "The user said while you worked (their own words, part of the request): " + kept.joined(separator: " ")
     }
+    static let userWordsLimit = 600
 
     /// The note after the task was paused because the user took over (NH-227).
     public static let resumed = "The user took over the mouse and keyboard, then said continue. The screen below is fresh: anything may have changed."

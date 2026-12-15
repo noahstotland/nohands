@@ -983,6 +983,14 @@ import NoHandsCore
         // A stop phrase lets go of a held mouse button, with or without a task, even when the job is stale (it keeps
         // the grid up; `cancel` still hides it).
         if attention.isStop(text) { executor.releaseHeldButton() }
+        // A near miss of a stop while NoHands speaks was a stop (it cut the speech and skipped the voice checks): it
+        // never runs as a request.
+        if !attention.isStop(text), attention.isStop(text, busy: isBusy) {
+            executor.releaseHeldButton()
+            if job.shown { overlay.report(job.id, text: text, status: .ignored("")) }
+            PipelineLog.utterance(trace: trace, transcript: text, outcome: "stop (near miss)", detail: "stop (near miss)")
+            return nil
+        }
         if let spoke = trace.speechEnd, StaleJobPolicy.isStale(age: spoke.duration(to: .now), maxAge: maxAge) {
             PipelineLog.warning("busy: skipped (stale) utterance (older than \(maxAge))")
             overlay.report(job.id, text: text, status: .dropped(held ? PipelineText.dropped : PipelineText.skippedBusy))

@@ -5,7 +5,7 @@ import Foundation
 /// "quite" or "closet" allow nothing, and "close this tab" allows command-w but not command-q.
 public enum ShortcutGuard {
     /// Goal words that allow each guarded key. "shut" allows both ("shut the tab", "shut down Slack").
-    private static let allowWords: [Key: Set<String>] = [
+    static let allowWords: [Key: Set<String>] = [
         .w: ["close", "closes", "closing", "closed", "shut"],
         .q: ["quit", "quits", "quitting", "exit", "exiting", "shut"],
     ]
