@@ -1,8 +1,9 @@
 # NH-204: Use the kept screen read for show numbers and name lookups in command mode
 
 **Date:** 2026-12-14
-**Status:** Approved
+**Status:** Shipped
 **Ticket:** [NH-204](https://github.com/noahstotland/nohands/issues/204)
+**Shipped:** in PR #208, as specified
 
 ## Goal
 
