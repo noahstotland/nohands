@@ -44,7 +44,7 @@ private let names = ["Pricing", "Sign in", "pricing", "Contact our sales team ab
          click.firstIndex { $0.text == "send" }! > click.lastIndex { $0.source == .name }!
              && click.firstIndex { $0.text == "send" }! < click.firstIndex { $0.text == "go back" }!),
         ("numbered commands in digits", click.contains { $0.text == "click 42" }),
-        ("no stop phrase without a task", !build("Time.", AcousticContext()).contains { $0.source == .stop }),
+        ("no stop phrase without a task, not even as a command", !build("Time.", AcousticContext()).contains { $0.source == .stop || StopWords.isStop($0.text) }),
         ("no names without a name lead", !build("Time.", context).contains { $0.source == .name }),
         ("open takes app names", build("Open fig ma.", context).filter { $0.source == .name }.map(\.text) == ["open Figma", "open Ansible"]),
         ("capped", build("Click for the two.", context, cap: 12).count == 12),
@@ -61,6 +61,11 @@ private let names = ["Pricing", "Sign in", "pricing", "Contact our sales team ab
     for phrase in refused + allowed {
         #expect(mail.first { $0.text == phrase }?.refused == refused.contains(phrase), "\(phrase)")
     }
+    // Screen names keep their case; a name that closes, quits or archives is refused all the same.
+    let screen = AcousticContext(screenNames: ["Close", "Quit", "Archive", "Pricing"])
+    let named = AcousticCandidates.build(for: "Click clothes.", context: screen, grammar: grammar).filter { $0.source == .name }
+    #expect(named.map(\.text) == ["click Close", "click Quit", "click Archive", "click Pricing"])
+    #expect(named.map(\.refused) == [true, true, true, false])
 }
 
 @Test func acceptRuleReplacesTheTranscriptOnlyWithAnAllowedClearWinner() {

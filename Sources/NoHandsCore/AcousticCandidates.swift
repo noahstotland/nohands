@@ -104,7 +104,9 @@ public enum AcousticCandidates {
         var seen: Set<String> = []
         func add(_ candidate: AcousticCandidate) {
             let key = CommandGrammar.normalize(candidate.text).joined(separator: " ")
-            guard out.count < cap, !key.isEmpty, seen.insert(key).inserted else { return }
+            // A stop phrase ("cancel") competes only as a stop, so only while a task runs.
+            guard out.count < cap, !key.isEmpty, candidate.source == .stop || !StopWords.isStop(candidate.text),
+                  seen.insert(key).inserted else { return }
             out.append(candidate)
         }
         if context.taskRunning {
@@ -133,7 +135,6 @@ public enum AcousticCandidates {
         let table = CommandGrammar.globalNearCandidates.sorted { $0.phrase.text < $1.phrase.text }.map { near in
             let phrase = near.phrase.text
             let refused = !CommandGrammar.allowsNear(phrase, near.payload, asksFirst: CommandGrammar.confirmed.contains(phrase))
-                && near.payload != [.hideOverlay]
             return AcousticCandidate(text: phrase, source: .command, outcome: "\(near.payload)", refused: refused)
         }
         let numbers = numbered.flatMap { head, range in
@@ -145,7 +146,9 @@ public enum AcousticCandidates {
     /// `text` as the grammar does it, or nil when it does nothing.
     static func command(_ text: String, source: AcousticSource, grammar: CommandGrammar, frontmost: String?) -> AcousticCandidate? {
         guard let hit = grammar.match(text, frontmost: frontmost) else { return nil }
-        let refused = !CommandGrammar.allowsNear(text, hit.actions, asksFirst: hit.confirm != nil)
+        // The refused check reads the grammar's words: a screen name keeps its case ("click Close").
+        let words = CommandGrammar.normalize(text).joined(separator: " ")
+        let refused = !CommandGrammar.allowsNear(words, hit.actions, asksFirst: hit.confirm != nil)
         return AcousticCandidate(text: text, source: source, outcome: "\(hit.actions)", refused: refused)
     }
 
