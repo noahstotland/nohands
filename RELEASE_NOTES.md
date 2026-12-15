@@ -1,5 +1,11 @@
 # Release notes
 
+## 2026-12-15 Only act on the enrolled voice; drop the app's own speech by sound (NH-220) (#223)
+
+Merged 2026-12-15 06:32 UTC.
+
+You can now enroll your voice (**Enroll My Voice…** in the menu, or `nohands-cli enroll`) so NoHands acts only on you: other people, calls and videos are ignored, and so is NoHands' own spoken feedback. `stop` still works from any voice. Nothing changes until you enroll, and **Delete Voice Print** turns it off.
+
 ## 2026-12-15 Close the guard gaps for model steps: point clicks, quoted screen text, per-call checks (NH-217) (#221)
 
 Merged 2026-12-15 05:44 UTC.
