@@ -132,7 +132,12 @@ final class FakeElements: ElementProviding, @unchecked Sendable {
     func focusedElementTitle() -> String? { focusedTitle }
     /// Focus reads in order (the last one repeats); empty reads an unknown focus.
     var focusReads: [FocusSnapshot] = []
-    func focusSnapshot() -> FocusSnapshot { focusReads.count > 1 ? focusReads.removeFirst() : focusReads.first ?? FocusSnapshot() }
+    /// Called on every focus read (between typed pieces, among others).
+    var onFocusRead: (@Sendable () -> Void)?
+    func focusSnapshot() -> FocusSnapshot {
+        onFocusRead?()
+        return focusReads.count > 1 ? focusReads.removeFirst() : focusReads.first ?? FocusSnapshot()
+    }
     /// What a click's recheck finds, and the elements pressed with their own action.
     var rechecked: ElementRecheck?
     var pressedElements: [String] = []

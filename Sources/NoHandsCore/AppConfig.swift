@@ -36,6 +36,11 @@ public struct AppConfig: Codable, Equatable, Sendable {
     public var pointerGlideMs: Int = 100
     /// Whether the user's own key press, click, scroll or pointer move stops a running task.
     public var stopOnUserInput: Bool = true
+    /// How long (seconds) a conversation-loop task the user took over waits, paused, for "continue" (NH-227). 0 ends it
+    /// at once, as before.
+    public var takeoverPauseSeconds: Int = 60
+    /// Read the screen and warm the model while a task request is still being spoken (NH-227).
+    public var earlyStart: Bool = true
     public var intentBackend: IntentBackend = .auto
     public var localModel: String?
     public var ollamaURL: String = AppConfig.defaultOllamaURL
@@ -135,7 +140,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case anthropicAPIKey, intentModel, intentEffort, asrModelVersion, silenceMs, earlySilenceMs, mergeWindowMs, mergeWindowUnfinishedMs, mergeWindowCompleteMs
-        case gridColumns, gridRows, moveStepPx, scrollStepLines, pointerGlideMs, stopOnUserInput
+        case gridColumns, gridRows, moveStepPx, scrollStepLines, pointerGlideMs, stopOnUserInput, takeoverPauseSeconds, earlyStart
         case intentBackend, localModel, ollamaURL
         case maxTaskSteps, maxMediaTaskSteps, llmDeadlineMs, settleMs, settleQuietMs, maxObservedElements
         case localLlmDeadlineMs, localMaxObservedElements
@@ -166,6 +171,8 @@ public struct AppConfig: Codable, Equatable, Sendable {
         d.pointerGlideMs = try c.decodeIfPresent(Int.self, forKey: .pointerGlideMs) ?? d.pointerGlideMs
         // Lenient: a value that is not a bool keeps the default.
         d.stopOnUserInput = (try? c.decodeIfPresent(Bool.self, forKey: .stopOnUserInput)) ?? d.stopOnUserInput
+        d.takeoverPauseSeconds = (try? c.decodeIfPresent(Int.self, forKey: .takeoverPauseSeconds)) ?? d.takeoverPauseSeconds
+        d.earlyStart = (try? c.decodeIfPresent(Bool.self, forKey: .earlyStart)) ?? d.earlyStart
         // Unknown backend values fall back to .auto instead of invalidating the config.
         d.intentBackend = (try c.decodeIfPresent(String.self, forKey: .intentBackend)).flatMap(IntentBackend.init(rawValue:)) ?? .auto
         d.localModel = try c.decodeIfPresent(String.self, forKey: .localModel)
@@ -228,6 +235,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         config.moveStepPx = min(max(config.moveStepPx, 1), 2000)
         config.scrollStepLines = min(max(config.scrollStepLines, 1), 50)
         config.pointerGlideMs = min(max(config.pointerGlideMs, 0), 300)
+        config.takeoverPauseSeconds = min(max(config.takeoverPauseSeconds, 0), 600)
         config.silenceMs = min(max(config.silenceMs, 100), 3000)
         config.earlySilenceMs = min(max(config.earlySilenceMs, 0), 3000)
         config.mergeWindowMs = min(max(config.mergeWindowMs, 0), 5000)

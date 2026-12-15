@@ -76,7 +76,8 @@ public enum TaskOutcome: Equatable, Sendable {
     /// timeout with nil. The caller decides what counts as yes.
     private var answerWait: CheckedContinuation<String?, Never>?
     /// What the open answer wait is for, so the pipeline can route a question's answer differently from a confirm.
-    public enum AnswerKind: Equatable, Sendable { case confirm, question }
+    /// `resume`: a task paused because the user took over waits for "continue" (NH-227).
+    public enum AnswerKind: Equatable, Sendable { case confirm, question, resume }
     public private(set) var awaitedAnswer: AnswerKind?
     /// Identifies the current answer wait, so a timeout that fires late cannot resume a newer one.
     private var answerWaitID = 0
@@ -191,6 +192,105 @@ public enum TaskOutcome: Equatable, Sendable {
         self.random = random
     }
 
+    // MARK: - Steering, pausing and early start (NH-227)
+
+    static let pausedLine = "paused · say continue"
+    static let heardCorrection = "correction heard"
+    /// The row of an utterance that went to the running task.
+    public static let addedToTask = "added to the task"
+    /// The failure a step cut off by the user's correction is recorded with.
+    static let cutOffByUser = "cut off: the user spoke"
+    /// Words the user added while the task ran, sent with the next turn (conversation loop only). Words still here when
+    /// `run` returns were never sent (the reply in flight ended the task): the pipeline runs them as a request.
+    var steered: [String] = []
+    /// A reply is streaming, or its calls run: a negation or a takeover can cut it off.
+    var streaming = false
+    /// The reply in flight was cut off on purpose (not a stop): the loop sends its turn again.
+    var interrupting = false
+    /// A takeover asked the conversation loop to pause at the next turn boundary.
+    var pauseRequested = false
+    /// A batch of actions runs now (`executeCancellable`).
+    private var executing = false
+    /// The current run is in the conversation loop.
+    var inConversation = false
+    /// Called when a paused task resumes, so the pipeline watches for a takeover again.
+    public var onResume: (() -> Void)?
+
+    /// A task runs in the conversation loop and can take the user's words now (not stopped, no answer awaited).
+    public var acceptsSteering: Bool { inConversation && !isCancelled && awaitedAnswer == nil }
+
+    /// The user's words for the running task, sent with its next turn; `cancelStep` cuts off a reply in flight first.
+    public func steer(_ words: String, cancelStep: Bool) {
+        guard inConversation else { return }
+        steered.append(words)
+        if cancelStep { interruptReply() }
+    }
+
+    /// The user took over the mouse or keyboard. In the conversation loop (pausing on, no answer awaited) the task
+    /// pauses at the next turn boundary, cutting off a reply in flight (true); anywhere else it is cancelled (false).
+    public func takeOver() -> Bool {
+        guard inConversation, config.takeoverPauseSeconds > 0, awaitedAnswer == nil, !isCancelled else {
+            cancel()
+            return false
+        }
+        pauseRequested = true
+        interruptReply()
+        // An action already running outside a streamed reply (a confirm turn's held acts) stops too, as before: the
+        // user has the mouse or the keyboard now.
+        if !streaming, executing { inFlight?.cancel() }
+        return true
+    }
+
+    func interruptReply() {
+        guard streaming else { return }
+        interrupting = true
+        inFlight?.cancel()
+    }
+
+    /// A screen read (and picture) taken while the request was still being spoken.
+    struct Prepared { var observation: ScreenObservation; var picture: VisionInput?; var at: ContinuousClock.Instant }
+    private var preparing: Task<Void, Never>?
+    private var prepared: Prepared?
+    /// The prepared picture, when the task's first screen is the prepared one; the conversation's first turn takes it.
+    var earlyPicture: VisionInput?
+    /// Early start is under way or ready (for tests and diagnostics).
+    var hasPreparedStart: Bool { preparing != nil || prepared != nil }
+
+    /// Early start: warms the model (conversation loop on Claude) and, on the native harness, reads the screen through
+    /// the observer (which keeps that walk, NH-200) and takes the conversation picture. Nothing acts, nothing else is
+    /// sent. One at a time; `run` takes it, `dropPrepared` drops it.
+    public func prepare(mode: Mode) {
+        guard preparing == nil, prepared == nil else { return }
+        cancelled = false   // a stop of the last task must not stop this read (no task runs while preparing)
+        let conversation = resolver.conversation != nil
+            && LoopChooser.useConversation(loop: config.taskLoop, backend: config.effectiveBackend, hasTransport: true,
+                                           rejections: conversationLedger.rejections)
+        if conversation, let claude = resolver.conversation as? ClaudeIntentResolver {
+            let body = ConversationRequestBuilder(model: config.intentModel, effort: config.intentEffort,
+                                                  harness: harness == nil ? .native : .agentDesktop).warmUpBody()
+            Task { await claude.warmUp(body: body) }
+        }
+        guard harness == nil else { return }
+        preparing = Task { [weak self] in
+            guard let self else { return }
+            self.taskHarness = .native
+            let seen = await self.observeTimed(mode: mode).result
+            // A walk that just exposed a Chromium page tree is not what the page will show: the task reads again.
+            guard !Task.isCancelled, !self.observer.didJustExpose() else { return }
+            var picture: VisionInput?
+            if conversation, case .image(let shot)? = await self.conversationPicture(seen.observation) { picture = .image(shot) }
+            guard !Task.isCancelled else { return }
+            self.prepared = Prepared(observation: seen.observation, picture: picture, at: .now)
+        }
+    }
+
+    /// The utterance was not a task: forget what early start prepared.
+    public func dropPrepared() {
+        preparing?.cancel()
+        preparing = nil
+        prepared = nil
+    }
+
     /// Stops the running task at the next check (before a resolve or execute) and aborts the in-flight one.
     public func cancel() {
         cancelled = true
@@ -211,6 +311,15 @@ public enum TaskOutcome: Equatable, Sendable {
     /// is never planned (the plan prompt cannot see the earlier task).
     public func run(goal: String, mode: Mode, earlier: EarlierTask? = nil) async -> TaskOutcome {
         cancelled = false
+        steered = []
+        pauseRequested = false
+        interrupting = false
+        // Early start: a prepare still running finishes first (it may be taking the picture); its walk is asked for below.
+        if let preparing { await preparing.value }
+        preparing = nil
+        let early = prepared
+        prepared = nil
+        earlyPicture = nil
         // Media budget and site routes read the earlier goal as well.
         let context = earlier.map { "\($0.goal) \(goal)" } ?? goal
         runGoal = earlier.map { FollowUp.chained(earlier: $0.goal, goal: goal, limit: EarlierTask.goalLimit) } ?? goal
@@ -259,7 +368,8 @@ public enum TaskOutcome: Equatable, Sendable {
             sessionID = await harness.startSession(name: "nohands-\(Int(Date().timeIntervalSince1970))")
         }
         var settleStart = beginSettle()
-        var first = await observeTimed(mode: mode)
+        // With early start, the walk it kept is served when nothing was notified since (NH-200's rule); else read again.
+        var first = await observeTimed(mode: mode, reuse: early != nil)
         if taskHarness == .agentDesktop, !first.fromHarness {
             taskHarness = .native
             harnessFallbackReason = "agent-desktop could not read the frontmost app (no window, off screen or not permitted)"
@@ -267,6 +377,11 @@ public enum TaskOutcome: Equatable, Sendable {
         }
         if observer.didJustExpose() { first = (await settle(mode: mode, from: first), first.ms, first.fromHarness) }
         var (observation, labels) = first.result
+        if let early {
+            let same = early.at.duration(to: .now) <= .milliseconds(NoticeLog.keptMaxAgeMs) && Settle.same(early.observation, observation)
+            if same { earlyPicture = early.picture }
+            PipelineLog.info("task: early start, screen \(same ? "unchanged" : "changed")\(earlyPicture != nil ? ", picture kept" : "")")
+        }
         await annotateTabs(&observation)
         var settled = settleStart.duration(to: .now)
         // A saved route that fits this goal goes on every request as a hint; matching reads the in-memory list only.
@@ -593,7 +708,13 @@ public enum TaskOutcome: Equatable, Sendable {
         }
         let shown = overlay.state
         if actions.contains(where: \.readsText) { readText = true }
+        // The user sees what is about to be acted on (NH-227); the outline fades by itself and adds no wait.
+        if let outliner = overlay as? any TargetOutlining {
+            for n in Self.labelNumbers(actions, overlay: shown).sorted() { if let e = runLabels[n] { outliner.outline(e.frame) } }
+        }
         // Each press reads the live title of what it lands on and refuses a guarded one nobody confirmed.
+        // The user took over during the checks above: nothing more acts until they say continue (NH-227).
+        if pauseRequested, inConversation { return .acted(failure: Self.cutOffByUser, ms: 0) }
         executor.pressGuard = PressGuard(goal: goal, confirmed: confirmed)
         let acting = now()
         let failure = await executeCancellable(actions, labels: runLabels, tabs: observation.tabs)
@@ -1037,7 +1158,11 @@ public enum TaskOutcome: Equatable, Sendable {
     func executeCancellable(_ actions: [Action], labels: [Int: UIElementInfo], tabs: TabListing?) async -> String? {
         let executor = self.executor
         var failure: String?
+        executing = true
+        defer { executing = false }
         await runCancellable { failure = await executor.execute(actions, labels: labels, tabs: tabs) }
+        // Cut off by a takeover that pauses the task (not a stop): the next turn says so.
+        if failure == ActionExecutor.cancelled, pauseRequested, !isCancelled { return Self.cutOffByUser }
         return failure
     }
 

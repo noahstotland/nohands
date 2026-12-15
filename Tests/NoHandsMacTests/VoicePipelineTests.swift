@@ -862,3 +862,81 @@ private struct Typing: HardwareInputReading {
     #expect(r.overlay.reports.last { $0.id == 1 }?.status == .stopped(UserTakeover.tookOver))
     #expect(!r.input.calls.contains("scroll"))                           // step 3 never ran
 }
+
+// MARK: - NH-227: near-miss stops, the stop lane, early start
+
+@MainActor @Test func aNearMissStopStopsARunningTaskAndIsNoStopWhenIdle() async {
+    // (a task runs, stopped)
+    for running in [true, false] {
+        let r = rig()
+        let entered = Gate(), release = Gate()
+        r.resolver?.scripted = [step("type a", .continue, [.typeText("a")]), step("type b", .done, [.typeText("b")])]
+        r.resolver?.onResolve = { n in if n == 2 { entered.open(); await release.wait() } }
+        if running {
+            await r.pipeline.handle(transcript: "play the newest video", trace: trace())
+            await entered.wait()
+        }
+        await r.pipeline.handle(transcript: "Aboard.", trace: trace())   // sounds like "abort"
+        release.open()
+        await r.pipeline.waitForTask()
+        #expect(r.input.calls.contains("releaseAll") == running, "\(running)")
+        #expect((r.pipeline.lastTaskOutcome == .stopped) == running, "\(running)")
+        #expect(r.typed == (running ? ["type:a"] : ["type:a", "type:b"]), "\(running)")   // idle: an ordinary request
+    }
+}
+
+/// Holds every embedding until released, so an utterance waits on its speaker check.
+private final class HeldEmbedder: SpeakerEmbedding, @unchecked Sendable {
+    let entered = Gate(), release = Gate()
+    func embed(_ samples: [Float]) async throws -> [Float] {
+        entered.open()
+        await release.wait()
+        return (0..<VoicePrint.dimension).map { $0 == 0 ? 1 : 0 }
+    }
+}
+
+@MainActor @Test func aStopPassesWhileAnEarlierUtteranceWaitsOnTheSpeakerCheck() async throws {
+    let r = rig()
+    let entered = Gate(), release = Gate()
+    r.resolver?.scripted = [step("type a", .continue, [.typeText("a")]), step("type b", .done, [.typeText("b")])]
+    r.resolver?.onResolve = { n in if n == 2 { entered.open(); await release.wait() } }
+    await r.pipeline.handle(transcript: "play the newest video", trace: trace())
+    await entered.wait()
+    let embedder = HeldEmbedder()
+    r.pipeline.speakerEmbedder = embedder
+    r.pipeline.setVoicePrint(try #require(VoicePrint(embeddings: [(0..<VoicePrint.dimension).map { $0 == 0 ? 1 : 0 }])))
+    let earlier = trace()
+    r.pipeline.speakerTap.record(at: try #require(earlier.speechEnd), segment: 1, samples: [Float](repeating: 0.5, count: 24_000))
+    let waiting = Task { await r.pipeline.handle(transcript: "scroll down", trace: earlier) }
+    await embedder.entered.wait()                         // the consumer is on the speaker check
+    let stop = trace()
+    r.pipeline.stopReleased("stop", trace: stop)          // what the merge window does with a stop while busy
+    #expect(r.input.calls.contains("releaseAll"))         // acted on at once
+    release.open()
+    await r.pipeline.waitForTask()
+    #expect(r.pipeline.lastTaskOutcome == .stopped && r.typed == ["type:a"])
+    embedder.release.open()
+    await waiting.value
+    await r.pipeline.handle(transcript: "stop", trace: stop)   // the queued stop itself: absorbed
+    #expect(!r.input.calls.contains { $0.hasPrefix("scroll") })   // spoken before the stop: dropped, never held
+    #expect(r.overlay.reports.contains { $0.text == "scroll down" && $0.status == .stopped(PipelineText.dropped) })
+    #expect(r.overlay.statuses.filter { $0 == PromptStatus.stopped(PipelineText.stopping).text }.count == 1)
+}
+
+@MainActor @Test func earlyStartIsDroppedWhenTheUtteranceIsACommandOrDictation() async {
+    let partial = PartialTranscript(text: "reply to the newest message", stable: "reply to the newest message")
+    // (said first, then the final utterance, prepared after the partial)
+    let table: [(String?, String, Bool)] = [
+        (nil, "scroll down", true),                // a command
+        (nil, "dictation mode", true),             // a mode switch
+        ("dictation mode", "hello there", false),  // dictating: never prepared
+    ]
+    for (first, final, prepared) in table {
+        let r = rig()
+        if let first { await r.pipeline.handle(transcript: first, trace: trace()) }
+        r.pipeline.partialHeard(partial, trace: trace())
+        #expect(r.runner?.hasPreparedStart == prepared, "\(final)")
+        await r.pipeline.handle(transcript: final, trace: trace())
+        #expect(r.runner?.hasPreparedStart == false && r.resolver?.calls == 0, "\(final)")
+    }
+}
