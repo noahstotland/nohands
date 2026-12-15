@@ -54,6 +54,11 @@ private func job(_ kind: VoicePipeline.ASRJob.Kind, _ id: Int, _ samples: Int, v
         let out = await late.step(last, piece: piece)   // the end, 300 samples after the pause pass
         #expect(out.contains { $0.endOfTurn } == added, "\(silenceMs) \(partials)")
     }
+    // Speech that goes on after a pause pass needs this ending's own pause or early pass before the end counts.
+    var resumed = EndOfTurnFeed(detector: FakeDetector(endAfter: 1200), silenceMs: 2000)
+    for jobs in [[job(.pause, 5, 1000)], [job(.partial, 5, 1100, voicedEnd: 1100)]] { _ = await resumed.step(jobs, piece: piece) }
+    #expect(await resumed.step([], piece: piece).isEmpty)   // the end, before this ending's short pause: no pass
+    #expect(await resumed.step([job(.pause, 5, 1300)], piece: piece).map(\.endOfTurn) == [true])
     var none = EndOfTurnFeed(detector: nil)                    // no model: nothing is tagged or added
     #expect(await none.step([job(.pause, 3, 5000)], piece: piece).map(\.endOfTurn) == [false])
 }

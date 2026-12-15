@@ -87,8 +87,12 @@ struct EndOfTurnFeed {
     /// The added pass runs only while `quiet` is under this.
     private let quietLimit: Int
 
-    init(detector: (any EndOfTurnDetecting)?, silenceMs: Int = 1000) {
+    /// Asked before adding a pass: the merge buffer's `wantsPausePass` (command mode only).
+    let wantsPass: @Sendable () async -> Bool
+
+    init(detector: (any EndOfTurnDetecting)?, silenceMs: Int = 1000, wantsPass: @escaping @Sendable () async -> Bool = { true }) {
         self.detector = detector
+        self.wantsPass = wantsPass
         quietLimit = max(0, silenceMs - 500) * 16
     }
 
@@ -121,6 +125,11 @@ struct EndOfTurnFeed {
                     base = job
                     since = []
                     if job.kind == .pause || job.segment.voicedEnd > voicedEnd { quiet = -piece.count }
+                    if job.kind == .partial, job.segment.voicedEnd > voicedEnd {
+                        // The speaker went on after a pause: the added pass waits for this ending's own pause or early pass.
+                        passed = false
+                        offered = false
+                    }
                     voicedEnd = job.segment.voicedEnd
                 }
                 guard job.kind != .partial else { continue }
@@ -133,7 +142,7 @@ struct EndOfTurnFeed {
         if !pieceHeard { ended = await hear(piece) }
         if !jobs.contains(where: { $0.kind == .partial || $0.kind == .pause }) { since += piece }
         quiet += piece.count
-        if ended, passed, !offered, let base, quiet < quietLimit {
+        if ended, passed, !offered, let base, quiet < quietLimit, await wantsPass() {
             offered = true
             let segment = base.segment
             var job = VoicePipeline.ASRJob(kind: .pause, segment: UtteranceSegment(id: segment.id, samples: segment.samples + since,

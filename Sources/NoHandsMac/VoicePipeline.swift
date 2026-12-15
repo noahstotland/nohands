@@ -704,7 +704,7 @@ import NoHandsCore
                 // The end-of-utterance model is used once it has loaded (NH-228); until then, or if it can't load, the
                 // waits are by silence only.
                 if turns.detector == nil, let model = endOfTurn?.withLock({ $0 }) {
-                    turns = EndOfTurnFeed(detector: model, silenceMs: silenceMs)
+                    turns = EndOfTurnFeed(detector: model, silenceMs: silenceMs, wantsPass: { await merge.wantsPausePass })
                 }
                 let jobs = await front.feed(piece).jobs
                 // A piece that only asks for a partial needs no tag: queued before the model hears the piece, so its

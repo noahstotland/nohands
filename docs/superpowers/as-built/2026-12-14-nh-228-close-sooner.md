@@ -28,8 +28,12 @@
 - **The model hears at most the first 4 seconds of an utterance** (the early limit: no pause or early pass closes
   after that), each utterance starts from a reset, a pipeline stop that cancels a feed does not turn the model off,
   and a piece that only asks for a partial queues it before the model hears the piece, so the model's time never
-  delays a partial. Its time on the audio loop, from the bench (`model time on the audio loop`): p50 7 ms, p95 10 ms,
-  max 17 ms per 64 ms piece; p50 28 ms, max 136 ms for an utterance's first call (its audio so far).
+  delays a partial. Its time on the audio loop, from the bench (`model time on the audio loop`): p50 8 ms, p95 11 ms,
+  max 22 ms per 64 ms piece; p50 33 ms, max 140 ms for an utterance's first call (its audio so far).
+- **The added pass needs a pause or early pass from the utterance's last ending,** and only in command mode. A
+  partial that hears new voice after a pause pass clears it (code review pass 2: "make it … bigger" could otherwise
+  add a pass before the final short pause), and outside command mode the merge buffer would reject the pass anyway,
+  so it is not decoded.
 - **The bench credited a held command's release to a rejected added pass.** A destructive command's words act at the
   full close with no new decode, so the replay took the end-of-utterance pass before it as the close ("lock screen"
   at 768 ms on one run). The app rejected that pass (destructive never closes on the model); the replay now treats
@@ -61,27 +65,27 @@ known.
 | branch, model off | 474 | 83.3% | 7/68 | 55/251 | 0 | 1104 | 1251 | 1886 |
 | branch, model on (default) | 474 | 83.5% | 6/68 | 44/251 | 0 | 552 | 1028 | 1885 |
 | the same after merging NH-227 (68d4566) | 474 | 83.5% | 6/68 | 44/251 | 0 | 552 | 1025 | 1887 |
-| after code review pass 1 (model on) | 474 | 83.5% | 6/68 | 46/251 | 0 | 552 | 1022 | 1885 |
+| after code review (model on) | 474 | 83.5% | 6/68 | 46/251 | 0 | 552 | 1023 | 1886 |
 
 Commands and task requests, ms from the end of speech to action:
 
 | Set | main p50 / p95 | model off p50 / p95 | model on p50 / p95 | after code review p50 / p95 |
 |---|---|---|---|---|
-| commands (318 files) | 1140 / 1964 | 586 / 1875 | 594 / 1872 | 581 / 1872 |
-| task requests (40 files) | 1765 / 1907 | 1773 / 1904 | 1568 / 1892 | 1657 / 1890 |
+| commands (318 files) | 1140 / 1964 | 586 / 1875 | 594 / 1872 | 583 / 1874 |
+| task requests (40 files) | 1765 / 1907 | 1773 / 1904 | 1568 / 1892 | 1660 / 1890 |
 
 By family (correct commands waiting ≥ 1000 ms / correct; to-action p50):
 
 | Family | main | model off | after code review (model on) |
 |---|---|---|---|
-| per app | 25/25, 1758 | 4/25, 507 | 3/25, 502 |
-| volume | 6/9, 1261 | 0/9, 1100 | 0/9, 1019 |
+| per app | 25/25, 1758 | 4/25, 507 | 3/25, 504 |
+| volume | 6/9, 1261 | 0/9, 1100 | 0/9, 1021 |
 | site and search | 8/8, 1247 | 7/8, 1168 | 5/8, 1159 |
-| click and numbers | 10/20, 601 | 6/21, 973 | 5/21, 966 |
-| overlay | 3/11, 536 | 0/11, 538 | 0/11, 526 |
-| media | 4/16, 528 | 2/16, 525 | 2/16, 489 |
-| rewrite | 3/3, 1699 | 3/3, 1694 | 2/3, 1689 |
-| text edit | 6/19, 459 | 6/19, 454 | 5/19, 454 |
+| click and numbers | 10/20, 601 | 6/21, 973 | 5/21, 969 |
+| overlay | 3/11, 536 | 0/11, 538 | 0/11, 528 |
+| media | 4/16, 528 | 2/16, 525 | 2/16, 493 |
+| rewrite | 3/3, 1699 | 3/3, 1694 | 2/3, 1690 |
+| text edit | 6/19, 459 | 6/19, 454 | 5/19, 455 |
 
 - **Pack phrases:** 21 of the 25 now close at the early close (about 1270 ms sooner each: no full silence, no merge
   hold); the four left are early passes that heard something else.
