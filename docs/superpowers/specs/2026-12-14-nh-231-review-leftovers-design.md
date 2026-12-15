@@ -33,17 +33,17 @@ Today `handle(transcript:trace:)` reads `isBusy` when the consumer reaches the u
 
 ### 3. A test for the near-miss stop while NoHands speaks
 
-`aNearMissStopStopsARunningTaskAndIsNoStopWhenIdle` (`Tests/NoHandsMacTests/VoicePipelineTests.swift`) becomes one table over three states: a task runs, NoHands speaks with no task, nothing runs; plus a row for an utterance spoken while busy whose task ended before it was handled (`busy: true` with nothing running). Only the idle row runs "Aboard." as a request.
+`aNearMissStopStopsARunningTaskAndIsNoStopWhenIdle` (`Tests/NoHandsMacTests/VoicePipelineTests.swift`) becomes `aNearMissStopIsAStopOnlyWhenSpokenWhileATaskRunsOrNoHandsSpeaks`, one table over four states: a task runs, NoHands speaks with no task, the words were spoken during a task that ended before they were handled (a task runs and ends, then `handle(…, busy: true)`), nothing runs. Only the idle row runs "Aboard." as a request.
 
 ### 4. One stop shows one `stopping` row
 
-When the merge window releases a stop while a task runs, it is queued for the consumer and also handed to `stopReleased` at once (NH-227). The review of #229 found that if the consumer reaches that stop first, takes its listening row and then waits on the speaker check, `stopReleased` finds no listening row and opens a second one; both end `stopping` (the absorbed path in `handledByStopLane` reports `stopping` on the consumer's row).
+When the merge window releases a stop while a task runs, it is queued for the consumer and also handed to `stopReleased` at once (NH-227). The review of #229 found that one stop can show two `stopping` rows, naming the order in which the consumer takes the stop's listening row and waits on its speaker check while `stopReleased` opens a row of its own.
 
-Traced on `main`: `handle` waits on the speaker check only for words it does not class as a stop. `stopReleased` acts only while a task runs, and while a task runs `handle` classes stop words as a stop (busy), so the voice check returns without waiting and the consumer marks its row `stopping` in `busy(_:)` before the stop lane runs (which then sees `handledStop` and does nothing). The order the review describes needs the two to read the busy state differently; they read it separately today (`isBusy` in `handle`, `busyFlag` in the merge buffer). With §2 `handle` classes by the value the merge buffer used (`job.busy`, OR'd with `isBusy`), so an utterance the stop lane acts on is always class `.stop` in `handle`.
+Traced on `main`, that order does not happen: `stopReleased` acts only while a task runs, and while a task runs `handle` classes stop words as a stop, whose speaker check returns without waiting, so the consumer marks the row `stopping` in `busy(_:)` first and the stop lane then sees `handledStop` and does nothing. §2 keeps it so (`handle` now classes by the value the merge buffer used).
 
-The absorbed path in `handledByStopLane` then no longer needs to mark a second row: when the stop lane already acted on this very utterance (`at == barrier`), the row `handle` took (if any, and only reachable through a future wait) is cleared (`.ignored("")`) instead of marked `stopping`, so one stop can never show two `stopping` rows whatever the order. A stop said just before the released one (`at < barrier`) is a second utterance and keeps its own `stopping` row.
+The two rows do happen through the partial fast path. A stable stop partial ("abort") stops the task and marks its row `stopping`; the stop utterance's final words then arrive and are absorbed only if they are an exact stop phrase (`attention.isStop(text)`). A final pass that hears a near miss ("Aboard.") is not absorbed: while the task unwinds it goes to `busy(_:)`, which takes near misses as stops and marks a second row `stopping`; once the task has ended it runs as a new request.
 
-Test: `aStopPassesWhileAnEarlierUtteranceWaitsOnTheSpeakerCheck` becomes a table over the two orders (the stop lane first, the consumer first) with a speaker check on; each shows exactly one `stopping` row.
+`handle`: the fast-stop absorb check reads `attention.isStop(text, busy: true)`. A task was running when the partial stopped it, so a near miss of a stop phrase is that same stop. Test: `stopPartialCancelsATaskWithoutAQueuedUtterance` becomes a table over the final words ("stop", "Aboard.") and whether they arrive before or after the task unwinds; each shows one `stopping` row and makes no new request.
 
 ### 5. The model's `window` action follows the window-button rule
 
@@ -66,6 +66,7 @@ A model step's `window` action with `minimize` or `maximize` does what pressing 
 
 - **Poll `isHolding` rather than add a hook to `MergeBuffer`.** NH-228 owns the merge window; `isHolding` is an existing read and is exactly the state the sleep stood in for. The poll has a 5 s limit so a regression fails rather than hangs.
 - **Busy at close is the merge buffer's `busyFlag` at emit**, the same value it already uses to decide a stop, OR'd with `isBusy` when `handle` starts. A task that starts or speech that begins later still counts, as before; one that ends later no longer un-busies the utterance.
+- **The two-row order the #229 review named is not changed in code**: it cannot happen on `main` (traced in §4); the fast-stop path that does show two rows is fixed instead.
 - **A late near-miss stop is dropped silently** (its row cleared, as the existing near-miss-while-speaking branch does), not shown as `stopping`: there is nothing left to stop.
 - **`window` restore and focus are not guarded.** Restore undoes a minimize or zoom; focus brings a window forward, as `open_app` does.
 - **The rule sits at the task's guard site, not in `ShortcutGuard.blocked`**, which also judges grammar near misses, pack phrases and the speaker class; those do not carry model `window` actions and should not change here.
@@ -75,8 +76,8 @@ A model step's `window` action with `minimize` or `maximize` does what pressing 
 ## Testing
 
 - `ASRLoopTests`: every test in the file runs without wall-clock sleeps (the flaky one included).
-- `VoicePipelineTests.aNearMissStopStopsARunningTaskAndIsNoStopWhenIdle`: table over running, speaking, ended-while-queued and idle. Fails without §2 (the ended row runs "Aboard." as a request) and without the speaking row's branch.
-- `VoicePipelineTests.aStopPassesWhileAnEarlierUtteranceWaitsOnTheSpeakerCheck`: both orders of the stop lane and the consumer show one `stopping` row.
+- `VoicePipelineTests.aNearMissStopIsAStopOnlyWhenSpokenWhileATaskRunsOrNoHandsSpeaks` (was `aNearMissStopStopsARunningTaskAndIsNoStopWhenIdle`): table over running, speaking, ended-while-queued and idle. Fails without §2 (the ended row makes a third model request).
+- `VoicePipelineTests.stopPartialCancelsATaskWithoutAQueuedUtterance`: the final words "stop" and "Aboard.", before and after the task unwinds, show one `stopping` row and make no request. Fails without §4 (two rows; a third model request).
 - `PointClickGuardTests`: one table for the `window` action rule (minimize, maximize, restore, focus; with, without and with negated words).
 - `VoiceGateTests`: a failed own-voice attempt is retried by the next `warmOwnVoice`. Fails without §7 (one attempt only).
 - Full suite: `scripts/test.sh` 20 times in a row while another build runs.
