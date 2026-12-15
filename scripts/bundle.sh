@@ -59,6 +59,8 @@ APP="build/NoHands.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/NoHands" "$APP/Contents/MacOS/NoHands"
+# The command-line tool ships beside the app, so people who download NoHands can write and check packs (NH-256).
+cp "$BIN_DIR/nohands-cli" "$APP/Contents/MacOS/nohands-cli"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp Resources/MenuBarIcon.png Resources/MenuBarIcon@2x.png "$APP/Contents/Resources/"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/"

@@ -10,7 +10,7 @@ scripts/make-installer.sh
 
 The script writes `build/NoHands-<version>.dmg`, with the version taken from `CFBundleShortVersionString` in `Resources/Info.plist`. Inside the image:
 
-- the app, signed with the hardened runtime and `Resources/NoHands.entitlements` (microphone and Apple Events)
+- the app, signed with the hardened runtime and `Resources/NoHands.entitlements` (microphone and Apple Events), with `nohands-cli` inside at `Contents/MacOS/nohands-cli`, signed the same way first
 - a shortcut to Applications
 - the window background from `scripts/render-dmg-background.swift`
 - the NoHands volume icon

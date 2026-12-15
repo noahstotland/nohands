@@ -2,7 +2,12 @@
 
 Back to the [README](../README.md).
 
-`nohands-cli` exercises the pieces without the menu-bar app (`swift run nohands-cli <subcommand>`). Subcommands acting on other apps need Accessibility for your terminal and wait a few seconds so you can focus the target.
+`nohands-cli` exercises the pieces without the menu-bar app. From source, run `swift run nohands-cli <subcommand>`. The downloaded app carries it too, at `/Applications/NoHands.app/Contents/MacOS/nohands-cli`; to type just `nohands-cli`, link it onto your PATH once:
+
+```bash
+sudo ln -s /Applications/NoHands.app/Contents/MacOS/nohands-cli /usr/local/bin/nohands-cli
+```
+ Subcommands acting on other apps need Accessibility for your terminal and wait a few seconds so you can focus the target.
 
 | Subcommand | Does |
 |---|---|
