@@ -53,12 +53,13 @@ public enum StopFastPath {
     }
 
     /// Only in command mode while a task runs or the app speaks: never in dictation (the words are typed), sleep or
-    /// when idle. The stable words and the whole newest partial must both be a stop phrase, so "stop the music" never
-    /// stops anything from here; at a pause the whole partial decides. A miss falls through to the normal path.
+    /// when idle. The newest partial must be a stop phrase and, outside a pause, wholly stable (the last two partials
+    /// agree on all of it), so "stop the", which may go on to "stop the music", never stops anything from here; at a
+    /// pause the whole partial decides. A miss falls through to the normal path.
     public static func shouldStop(_ partial: PartialTranscript, state: State, attention: AttentionGate = .off) -> Bool {
         guard state.mode == .command, state.taskRunning || state.speaking else { return false }
         guard attention.isStop(partial.text) else { return false }
-        return partial.atPause || attention.isStop(partial.stable)
+        return partial.atPause || CommandGrammar.normalize(partial.stable) == CommandGrammar.normalize(partial.text)
     }
 }
 

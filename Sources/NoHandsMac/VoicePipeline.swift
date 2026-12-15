@@ -112,8 +112,8 @@ import NoHandsCore
     static let heldJobMaxAge: Duration = .seconds(60)
     /// Prompt rows are numbered in the order heard.
     private var nextPromptID = 0
-    /// When a stop partial last stopped the task: the stop utterance it came from is absorbed when it arrives (within
-    /// `fastStopWindow`), and further partials are not acted on meanwhile.
+    /// When a stop partial last stopped a task: the next utterance ends it, and is absorbed when it is that stop (heard
+    /// within `fastStopWindow`); further partials are not acted on meanwhile.
     private var stoppedFromPartial: ContinuousClock.Instant?
     static let fastStopWindow: Duration = .seconds(5)
     private var fastStopActive: Bool { stoppedFromPartial.map { $0.duration(to: .now) < Self.fastStopWindow } ?? false }
@@ -340,11 +340,12 @@ import NoHandsCore
     /// The ASR loop: transcribes jobs one at a time, so an early pass always finishes before the full pass of its
     /// segment. Internal so tests can drive it with a fake transcriber. Every transcript goes through `vocabulary`
     /// before anything else sees it, except a stop or a mode phrase, which is passed on as heard (`Vocabulary.rewrite`).
-    /// Partial, pause and early passes go to `onPartial` (the stop fast path) and the merge buffer's listening row;
-    /// their decode times set `cadence`.
+    /// With `partials` on, partial, pause and early passes go to `onPartial` (the stop fast path) and the merge buffer's
+    /// listening row; partial decode times set `cadence`. Passes run only within the ledger's early limit (4 s of an
+    /// open utterance): longer speech shows its words when it ends, and a stop in it takes the normal path.
     nonisolated static func runASR(_ jobs: PipelineQueue<ASRJob>, transcriber: any Transcribing, merge: MergeBuffer,
                                    vocabulary: Vocabulary = Vocabulary(), attention: AttentionGate = .off,
-                                   cadence: OSAllocatedUnfairLock<PartialCadence>? = nil,
+                                   cadence: OSAllocatedUnfairLock<PartialCadence>? = nil, partials: Bool = true,
                                    onPartial: @escaping @Sendable (PartialTranscript, LatencyTrace) -> Void = { _, _ in }) async {
         func corrected(_ heard: String) -> String { vocabulary.rewrite(heard, attention: attention) }
         var ledger = EarlyCloseLedger()
@@ -372,7 +373,7 @@ import NoHandsCore
                 }
                 trace.asrDone = .now
                 guard !text.isEmpty else { continue }
-                onPartial(job.kind == .partial ? stabilizer.update(text) : stabilizer.atPause(text), trace)
+                if partials { onPartial(job.kind == .partial ? stabilizer.update(text) : stabilizer.atPause(text), trace) }
                 // Record only an accepted close; a rejected one leaves the whole segment to the later passes.
                 let accepted: Bool
                 switch job.kind {
@@ -380,7 +381,7 @@ import NoHandsCore
                 case .early: accepted = await merge.earlyTranscript(text, trace: trace)
                 default: accepted = false
                 }
-                if accepted { ledger.recordEarlyClose(job.segment) } else { await merge.partial(text) }
+                if accepted { ledger.recordEarlyClose(job.segment) } else if partials { await merge.partial(text) }
                 if !accepted, job.kind == .early, await merge.isHeldForSafety(text) {
                     held = (job.segment.id, job.segment.samples.count, text)
                 }
@@ -513,7 +514,7 @@ import NoHandsCore
         }
         let asrTask = Task.detached {
             await Self.runASR(utterances, transcriber: transcriber, merge: merge, vocabulary: vocabulary, attention: attention,
-                              cadence: cadence, onPartial: { [weak self] partial, trace in
+                              cadence: cadence, partials: partials, onPartial: { [weak self] partial, trace in
                                   Task { @MainActor in self?.partialHeard(partial, trace: trace) }
                               })
             jobs.finish()
@@ -606,15 +607,13 @@ import NoHandsCore
         let state = StopFastPath.State(mode: modeMachine.mode, taskRunning: activeTask != nil, speaking: speaking)
         guard StopFastPath.shouldStop(partial, state: state, attention: attention) else { return }
         speaker?.cut()
+        // With no task, cutting the speech is all: the stop utterance still runs as usual when it ends ("cancel" hides
+        // the numbers and closes a file list).
+        guard activeTask != nil else { return }
         let row = listeningID ?? newPromptID()
         listeningID = nil
         stoppedFromPartial = .now
-        if activeTask != nil {
-            stopTask(Job(id: row, transcript: partial.text, trace: trace, shown: true))
-        } else {
-            overlay.report(row, text: partial.text, status: .stopped(PipelineText.stopping))
-            PipelineLog.utterance(trace: trace, transcript: partial.text, outcome: "stop (partial)", detail: "stop (partial)")
-        }
+        stopTask(Job(id: row, transcript: partial.text, trace: trace, shown: true))
     }
 
     /// The job queue was full and pushed out `dropped` (never a stop): each gets its own row as dropped, a log line and
@@ -633,14 +632,12 @@ import NoHandsCore
     /// Routes one transcript and executes it. Internal so tests can drive the pipeline without audio.
     /// Returns once the utterance is handled; an LLM utterance only starts a task (see `waitForTask()`).
     func handle(transcript text: String, trace: LatencyTrace) async {
-        if fastStopActive, attention.isStop(text) {
-            stoppedFromPartial = nil
-            // The stop a partial already acted on. With the task still unwinding it goes through `busy` as usual (it
-            // drops a command held meanwhile); otherwise its row says so and it only lets go of a held mouse button.
-            if activeTask == nil {
+        if let at = stoppedFromPartial {
+            stoppedFromPartial = nil   // the first utterance after an instant stop ends its window, whatever it is
+            if at.duration(to: .now) < Self.fastStopWindow, attention.isStop(text) {
+                // The stop a partial already acted on (task cancelled, held job dropped, row shown): it only lets go
+                // of a held mouse button.
                 executor.releaseHeldButton()
-                if let row = listeningID { overlay.report(row, text: text, status: .stopped(PipelineText.stopping)) }
-                listeningID = nil
                 PipelineLog.utterance(trace: trace, transcript: text, outcome: "stop (already stopped)", detail: "stop (already stopped)")
                 return
             }

@@ -24,6 +24,8 @@ import Testing
         (["stop"], false, .command, true, false, false),         // not stable yet
         (["stop"], true, .command, true, false, true),           // at a pause the whole partial counts
         (["stop", "stop the music"], false, .command, true, false, false),
+        (["stop", "stop the"], false, .command, true, false, false),        // "music" may follow
+        (["stop it", "stop it"], false, .command, true, false, true),
         (["stop", "stop"], false, .command, false, true, true),  // NoHands is speaking
         (["stop", "stop"], false, .command, false, false, false), // idle: the normal path
         (["please stop", "please stop"], false, .dictation, true, true, false),  // dictated words

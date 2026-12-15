@@ -106,7 +106,7 @@ public enum EndpointReplay {
         let cadence = OSAllocatedUnfairLock(initialState: PartialCadence())
         let asr = Task {
             await VoicePipeline.runASR(jobs, transcriber: recorder, merge: merge, vocabulary: config.vocabulary, attention: attention,
-                                       cadence: cadence, onPartial: { partial, _ in log.withLock { $0.append(.partial(partial)) } })
+                                       cadence: cadence, partials: config.partialTranscripts, onPartial: { partial, _ in log.withLock { $0.append(.partial(partial)) } })
         }
 
         var front = SpeechFrontEnd(vad: vad, merge: merge, partials: config.partialTranscripts, shortPauseMs: config.shortPauseMs,
