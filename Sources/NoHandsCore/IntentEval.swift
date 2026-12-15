@@ -16,8 +16,13 @@ public struct EvalCase: Decodable, Sendable {
     public var elements: [String]
     public var overlay: String
     public var accept: [EvalAnswer]
+    /// The fast reading that found nothing before the model was asked (NH-240): `{"reading": "app", "name": "…"}`. The
+    /// elements whose titles share a word with the name are then listed first, as a task lists them, so a label
+    /// number in `accept` counts from them.
+    public var misread: Misread?
 
-    private enum CodingKeys: String, CodingKey { case say, app, elements, overlay, accept }
+    private enum CodingKeys: String, CodingKey { case say, app, elements, overlay, accept, misread }
+    private struct MisreadFields: Decodable { var reading: Misread.Reading; var name: String }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -25,6 +30,7 @@ public struct EvalCase: Decodable, Sendable {
         app = try c.decodeIfPresent(String.self, forKey: .app) ?? "Finder"
         elements = try c.decodeIfPresent([String].self, forKey: .elements) ?? []
         overlay = try c.decodeIfPresent(String.self, forKey: .overlay) ?? "none"
+        misread = try c.decodeIfPresent(MisreadFields.self, forKey: .misread).map { Misread($0.reading, $0.name) }
         var list = try c.nestedUnkeyedContainer(forKey: .accept)
         var out: [EvalAnswer] = []
         while !list.isAtEnd {
@@ -74,6 +80,18 @@ public enum IntentEval {
         anyOf.contains { want in
             want.count == got.count && zip(got, want).allSatisfy { equivalent($0, $1) }
         }
+    }
+
+    /// The one-shot request a case sends.
+    public static func request(for c: EvalCase) -> StepRequest {
+        guard let misread = c.misread else { return StepRequest(oneShot: c.say, context: context(for: c)) }
+        let noted = misread.noting(c.elements.map { UIElementInfo(id: 0, frame: .zero, title: $0, role: "") })
+        let first = (noted.related ?? []).map(\.title)
+        var listed = c
+        listed.elements = first + c.elements.filter { !first.contains($0) }
+        var request = StepRequest(oneShot: c.say, context: context(for: listed))
+        request.misread = noted
+        return request
     }
 
     public static func context(for c: EvalCase) -> IntentContext {

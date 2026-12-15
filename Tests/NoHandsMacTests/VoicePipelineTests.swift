@@ -63,6 +63,9 @@ private let reloadButton = UIElementInfo(id: 1, frame: CGRect(x: 100, y: 100, wi
                           executor: executor, overlay: overlay, ax: ax, observer: observer, taskRunner: runner,
                           commandLog: commandLog, routes: routes)
     p.macroStepPause = .zero
+    // Never the app really in front: its pack and its guarded keys would decide what a phrase does.
+    p.frontmostBundleID = { nil }
+    runner?.frontmostBundleID = { nil }
     return Rig(pipeline: p, input: input, ax: ax, overlay: overlay, resolver: resolver, executor: executor, observer: observer, runner: runner)
 }
 
@@ -984,4 +987,41 @@ private final class HeldEmbedder: SpeakerEmbedding, @unchecked Sendable {
     // A pause forgets it all.
     r.pipeline.stop()
     #expect(r.pipeline.recentCommands.isEmpty)
+}
+
+/// NH-240: a fast reading that names something that is not there runs nothing of its own.
+@MainActor @Test func misreadNameClicksItsElementOrGoesToTheModel() async {
+    func link(_ id: Int, _ title: String) -> UIElementInfo {
+        UIElementInfo(id: id, frame: CGRect(x: 100, y: 100 * CGFloat(id), width: 80, height: 30), title: title, role: "AXLink")
+    }
+    // One element has the name: it is clicked, and the model is never asked.
+    var r = rig()
+    r.ax.front = "Slack"
+    r.ax.elements = [link(1, "general"), link(2, "website")]
+    await r.pipeline.handle(transcript: "Open the website channel.", trace: trace())
+    #expect(r.input.calls == ["click:140,215"])
+    #expect(r.resolver?.calls == 0 && r.overlay.statuses.last == "done")
+
+    // None has it: the model gets the words, what was tried, and the elements that share a word first.
+    r = rig()
+    r.ax.front = "Slack"
+    r.ax.elements = [link(1, "general"), link(2, "website-redesign"), link(3, "website launch")]
+    await r.pipeline.handle(transcript: "Open the website channel.", trace: trace())
+    await r.pipeline.waitForTask()
+    let request = r.resolver?.requests.first
+    #expect(request?.goal == "open the website channel" && request?.misread?.reading == .app)
+    #expect(request?.observation.elements.map(\.title) == ["website-redesign", "website launch", "general"])
+    #expect(r.input.calls.isEmpty)
+
+    // "go to <words>" outside a browser types nothing, with or without a model; in a browser it types as before.
+    for (browser, model) in [(false, true), (false, false), (true, false)] {
+        r = rig(withResolver: model)
+        r.ax.front = browser ? "Safari" : "Slack"
+        r.ax.isBrowser = browser
+        await r.pipeline.handle(transcript: "go to the website channel", trace: trace())
+        await r.pipeline.waitForTask()
+        #expect(r.typed == (browser ? ["type:the website channel"] : []), "browser \(browser) model \(model)")
+        #expect(r.resolver?.requests.first?.misread?.reading == (model ? .address : nil))
+        if !browser, !model { #expect(r.overlay.statuses.last == "nothing called the website channel here: say show numbers") }
+    }
 }

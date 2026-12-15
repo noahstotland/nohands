@@ -579,7 +579,7 @@ var exitStatus: Int32 = 0
                     var status: StepStatus?
                     var errText: String?
                     do {
-                        let step = try await resolver.resolve(StepRequest(oneShot: c.say, context: IntentEval.context(for: c)))
+                        let step = try await resolver.resolve(IntentEval.request(for: c))
                         got = step.actions
                         status = step.status
                     } catch { errText = "\(error)" }

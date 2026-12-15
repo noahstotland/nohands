@@ -1185,5 +1185,177 @@
         ]
       }
     ]
+  },
+  {
+    "say": "open the leads channel",
+    "app": "Slack",
+    "elements": [
+      "Home",
+      "DMs",
+      "Activity",
+      "Files",
+      "Later",
+      "Threads",
+      "Huddles",
+      "Drafts & sent",
+      "aws-alerts",
+      "context-engine-sync-alerts",
+      "general",
+      "inbound-leads",
+      "listener-test",
+      "Message #general",
+      "Send now",
+      "Messages",
+      "Pins"
+    ],
+    "overlay": "none",
+    "misread": {
+      "reading": "app",
+      "name": "the leads channel"
+    },
+    "accept": [
+      {
+        "actions": [
+          {
+            "kind": "click",
+            "target_kind": "element",
+            "target_name": "inbound-leads"
+          }
+        ]
+      },
+      {
+        "actions": [
+          {
+            "kind": "click",
+            "target_kind": "label",
+            "target_number": 1
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "say": "open the website channel",
+    "app": "Slack",
+    "elements": [
+      "Home",
+      "DMs",
+      "Activity",
+      "Files",
+      "Later",
+      "Threads",
+      "Huddles",
+      "Drafts & sent",
+      "aws-alerts",
+      "context-engine-sync-alerts",
+      "general",
+      "inbound-leads",
+      "listener-test",
+      "Message #general",
+      "Send now",
+      "Messages",
+      "Pins",
+      "website-redesign",
+      "website launch"
+    ],
+    "overlay": "none",
+    "misread": {
+      "reading": "app",
+      "name": "the website channel"
+    },
+    "accept": [
+      {
+        "status": "ask",
+        "actions": []
+      }
+    ]
+  },
+  {
+    "say": "go to the portage point project",
+    "app": "Slack",
+    "elements": [
+      "Home",
+      "DMs",
+      "Activity",
+      "Files",
+      "Later",
+      "Threads",
+      "Huddles",
+      "Drafts & sent",
+      "aws-alerts",
+      "context-engine-sync-alerts",
+      "general",
+      "inbound-leads",
+      "listener-test",
+      "Message #general",
+      "Send now",
+      "Messages",
+      "Pins",
+      "proj-fgp",
+      "proj-portage-point"
+    ],
+    "overlay": "none",
+    "misread": {
+      "reading": "address",
+      "name": "the portage point project"
+    },
+    "accept": [
+      {
+        "actions": [
+          {
+            "kind": "click",
+            "target_kind": "element",
+            "target_name": "proj-portage-point"
+          }
+        ]
+      },
+      {
+        "actions": [
+          {
+            "kind": "click",
+            "target_kind": "label",
+            "target_number": 1
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "say": "open the gmail tab",
+    "app": "Google Chrome",
+    "elements": [
+      "Back",
+      "Forward",
+      "Reload",
+      "Search Google or type a URL",
+      "Images",
+      "Google apps",
+      "Gmail (opens a new tab)"
+    ],
+    "overlay": "none",
+    "misread": {
+      "reading": "tab",
+      "name": "gmail"
+    },
+    "accept": [
+      {
+        "actions": [
+          {
+            "kind": "click",
+            "target_kind": "element",
+            "target_name": "Gmail (opens a new tab)"
+          }
+        ]
+      },
+      {
+        "actions": [
+          {
+            "kind": "click",
+            "target_kind": "label",
+            "target_number": 1
+          }
+        ]
+      }
+    ]
   }
 ]

@@ -739,7 +739,7 @@ extension OverlayController: OverlayPresenting {
         }
     }
 
-    static let noBrowser = "no browser in front"
+    static let noBrowser = Misread.noBrowser
     static let noNewTab = "no new tab to go to: say list tabs"
     /// How long after a command the tab strip is read: a tab the command opened is there by then, with its title.
     static let tabWatchDelay: Duration = .milliseconds(600)
