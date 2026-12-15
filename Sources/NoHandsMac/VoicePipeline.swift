@@ -150,7 +150,7 @@ import NoHandsCore
     /// Present only while a voice print is enrolled; without one nothing below runs.
     private var voiceGate: VoiceGate?
     /// The audio behind each transcript, recorded by the recognizer-job loop while the gate exists.
-    private let speakerTap = SpeakerTap()
+    let speakerTap = SpeakerTap()
     /// The embedding model, shared by every print set on this pipeline. The app shares its own; tests give a fake.
     public var speakerEmbedder: any SpeakerEmbedding = SpeakerEmbedder()
 
