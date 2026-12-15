@@ -400,13 +400,24 @@ extension OverlayController: OverlayPresenting {
         return result
     }
 
-    /// agent-desktop's action. It posts from its own process, so the takeover watch is told the input is NoHands's.
+    /// agent-desktop's action. One that can post input does so from agent-desktop's own process, so the takeover watch
+    /// is told that input is NoHands's; the rest (waits, windows, the clipboard) leave the watch seeing everything.
     func act(_ harness: any DesktopHarness, _ command: DesktopCommand) async -> HarnessActionResult {
+        guard Self.postsInput(command) else { return await harness.act(command) }
         let start = ProcessInfo.processInfo.systemUptime
         input.recordOwn(.delegating)
         let result = await harness.act(command)
         input.recordOwn(.delegated(start: start, at: input.currentMouseLocation()))
         return result
+    }
+
+    /// agent-desktop commands that may post keyboard or mouse events (an element act can fall back to a real click).
+    nonisolated static func postsInput(_ command: DesktopCommand) -> Bool {
+        switch command {
+        case .click, .type, .setValue, .clear, .select, .check, .toggle, .expand, .focus, .scrollTo, .scroll, .drag,
+             .dismissAllNotifications: true
+        default: false
+        }
     }
 
     /// The step's failure when `title`, read just before a press, names a guarded verb nobody allowed or confirmed.
@@ -990,7 +1001,8 @@ extension OverlayController: OverlayPresenting {
     }
 
     /// The element behind a resolved click point, the walker that handed it out, and the elements it was chosen among:
-    /// a step's label (the task loop's walker), an overlay number or a named element (this executor's walker). Grid
+    /// a step's label (the task loop's walker, or this executor's while badges are up), an overlay number or a named
+    /// element (this executor's walker). Grid
     /// cells, points, the cursor and agent-desktop elements have none.
     private func clickedElement(_ t: ClickTarget, at p: CGPoint, named: [UIElementInfo]?,
                                 screens: [CGRect]) -> (UIElementInfo, any ElementProviding, [UIElementInfo])? {
@@ -998,8 +1010,9 @@ extension OverlayController: OverlayPresenting {
         let walker: any ElementProviding
         switch t {
         case .label:
-            guard let labelWalker else { return nil }
-            pool = Array((labelSnapshot ?? [:]).values); walker = labelWalker
+            // With badges up the task loop takes them as the step's labels: their ids are this executor's walk.
+            if case .labels = overlay.state { walker = ax } else if let labelWalker { walker = labelWalker } else { return nil }
+            pool = Array((labelSnapshot ?? [:]).values)
         case .numbered:
             guard case .labels(let shown) = overlay.state else { return nil }
             pool = Array(shown.values); walker = ax

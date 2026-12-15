@@ -549,3 +549,14 @@ private struct BusyKeyboard: HardwareInputReading {
     #expect(stopped && steps < 200)
     #expect(o.reports.last?.id == 7 && o.statuses.last == UserTakeover.tookOver)
 }
+
+@MainActor @Test func aLabelClickWithBadgesUpIsRecheckedThroughTheBadgesWalker() async {
+    let save = UIElementInfo(id: 1, frame: CGRect(x: 100, y: 100, width: 80, height: 30), title: "Save", role: "AXButton")
+    let badges = FakeElements(), task = FakeElements(), o = FakeOverlay(), i = FakeInput()
+    badges.rechecked = .init(live: CGRect(x: 300, y: 400, width: 80, height: 30), hit: .target, pressable: false)
+    task.rechecked = .init(live: nil, hit: .unknown, pressable: false)
+    let x = ActionExecutor(input: i, ax: badges, overlay: o, config: AppConfig(), labelWalker: task)
+    o.showLabels([1: save])
+    #expect(await x.execute([.click(.label(1), button: .left, count: 1)], labels: [1: save]) == nil)
+    #expect(i.calls == ["click:340,415"])
+}
