@@ -244,6 +244,14 @@ import Foundation
     }
 }
 
+/// Sending made packs to GitHub is opt-in: off unless the config says true.
+@Test func submitPacksIsOffUnlessTheConfigSaysTrue() throws {
+    let table: [(String?, Bool)] = [(nil, false), ("{}", false), (#"{"submitPacks":true}"#, true), (#"{"submitPacks":"yes"}"#, false)]
+    for (json, expected) in table {
+        #expect(try AppConfig.load(from: json.map { Data($0.utf8) }, environment: [:]).submitPacks == expected, "\(json ?? "nil")")
+    }
+}
+
 @Test func commandLogIsOnUnlessTheConfigSaysFalse() throws {
     let table: [(String?, Bool)] = [(nil, true), (#"{"commandLog":false}"#, false), (#"{"commandLog":true}"#, true),
                                     (#"{"commandLog":"no"}"#, true), (#"{"commandLog":1}"#, true), (#"{"commandLog":null}"#, true)]

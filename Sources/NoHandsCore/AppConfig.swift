@@ -116,6 +116,9 @@ public struct AppConfig: Codable, Equatable, Sendable {
     /// Install a registry pack, with no question, when an app with no pack comes to the front (NH-244). `false`: packs
     /// are only fetched from Packs > Browse… and the CLI, after a yes.
     public var autoPacks: Bool = true
+    /// Send each pack NoHands makes with the local model to the registry repo as a pull request, through `gh` (NH-246).
+    /// Off by default: the pull request is public and shows the user's GitHub login and the app.
+    public var submitPacks: Bool = false
     /// Replay a saved route that matches the goal without asking the model, checking each step (NH-213). Off, routes are
     /// still saved and hinted. Needs `routeMemory`.
     public var routeReplay: Bool = true
@@ -163,7 +166,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         case maxTaskSteps, maxMediaTaskSteps, llmDeadlineMs, settleMs, settleQuietMs, maxObservedElements
         case localLlmDeadlineMs, localMaxObservedElements
         case desktopHarness, agentDesktopPath, agentDesktopTimeoutMs, agentDesktopSnapshotMs, agentDesktopHeadedFallback, agentDesktopTrace
-        case echoCancellation, speakFeedback, attentionWord, visionFallback, vocabulary, macros, followUpWindowMs, routeMemory, routeReplay, commandLog, recentMemory, autoPacks
+        case echoCancellation, speakFeedback, attentionWord, visionFallback, vocabulary, macros, followUpWindowMs, routeMemory, routeReplay, commandLog, recentMemory, autoPacks, submitPacks
         case confirmDone, taskLoop, taskScreenshots
         case packRegistryURL, packRegistryKey
         case partialTranscripts, shortPauseMs, endOfTurnModel
@@ -223,6 +226,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         d.routeReplay = (try? c.decodeIfPresent(Bool.self, forKey: .routeReplay)) ?? d.routeReplay
         d.recentMemory = (try? c.decodeIfPresent(Bool.self, forKey: .recentMemory)) ?? d.recentMemory
         d.autoPacks = (try? c.decodeIfPresent(Bool.self, forKey: .autoPacks)) ?? d.autoPacks
+        d.submitPacks = (try? c.decodeIfPresent(Bool.self, forKey: .submitPacks)) ?? d.submitPacks
         d.commandLog = (try? c.decodeIfPresent(Bool.self, forKey: .commandLog)) ?? d.commandLog
         d.confirmDone = (try? c.decodeIfPresent(Bool.self, forKey: .confirmDone)) ?? d.confirmDone
         d.partialTranscripts = (try? c.decodeIfPresent(Bool.self, forKey: .partialTranscripts)) ?? d.partialTranscripts
