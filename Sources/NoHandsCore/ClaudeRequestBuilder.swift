@@ -208,15 +208,17 @@ public struct ClaudeRequestBuilder: Sendable {
     static let readingLimit = 300
 
     /// Double quotes, as the model may read them: straight, curly, low and full width.
-    static let quoteMarks: Set<Unicode.Scalar> = ["\"", "\u{201C}", "\u{201D}", "\u{201E}", "\u{201F}", "\u{FF02}"]
+    static let quoteMarks: Set<Unicode.Scalar> = ["\"", "\u{201C}", "\u{201D}", "\u{201E}", "\u{201F}", "\u{FF02}", "\u{2033}",
+                                                  "\u{2036}", "\u{00AB}", "\u{00BB}", "\u{301D}", "\u{301E}"]
 
     /// The one way screen text enters a prompt (NH-217): every title, value, near hint, window title, URL, reading and
-    /// note. It can end no quoted span and start no line: double quotes become `'`, backslashes `/`, and `sanitize`
+    /// note. It can end no quoted span and start no line: compatibility forms are folded (NFKC), double quotes become `'`, backslashes `/`, and `sanitize`
     /// turns every control character and line separator (U+2028, U+2029 and U+0085 too) into a space and cuts it at
     /// `limit`; then `unmarked` scrubs the answer marker.
     static func screenText(_ s: String, limit: Int = 80) -> String {
-        // By scalar, not by character: a quote with a combining mark after it is one character but still a quote.
-        let plain = String(String.UnicodeScalarView(s.unicodeScalars.map { quoteMarks.contains($0) ? "'" : $0 == "\\" ? "/" : $0 }))
+        // Compatibility forms first (full-width letters and quotes become plain ones), so the marker scrub sees them;
+        // then by scalar, not by character: a quote with a combining mark after it is one character but still a quote.
+        let plain = String(String.UnicodeScalarView(s.precomposedStringWithCompatibilityMapping.unicodeScalars.map { quoteMarks.contains($0) ? "'" : $0 == "\\" ? "/" : $0 }))
         return unmarked(sanitize(plain, limit: limit))
     }
 

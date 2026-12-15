@@ -478,6 +478,8 @@ private let reload = UIElementInfo(id: 1, frame: CGRect(x: 100, y: 100, width: 8
         (click, nil, nil, [], nil, ["click:5,5"]), (click, "Reload", nil, [], nil, ["click:5,5"]),
         (space, nil, "Send", [], "send not confirmed, look again", []), (space, nil, "Send", ["send"], nil, ["press"]),
         ([.releaseMouse(.left)], "Delete", nil, [], "delete not confirmed, look again", []),
+        // held down on Send, any later release would press it: refused before the button goes down
+        ([.pressMouse(.left)], "Send", nil, [], "send not confirmed, look again", []),
         ([.drag(from: .point(.zero), to: .point(CGPoint(x: 9, y: 9)))], "Send", nil, [], "send not confirmed, look again", []),
     ]
     for (actions, title, focused, confirmed, failure, calls) in table {

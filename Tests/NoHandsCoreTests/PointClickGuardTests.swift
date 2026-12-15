@@ -68,7 +68,7 @@ import CoreGraphics
         ([.click(.label(1), button: .left, count: 1)], .none, p, []),   // a label: its element is known
         ([.moveCursor(.label(1)), .click(.cursor, button: .left, count: 1)], .none, nil, [CGPoint(x: 50, y: 20)]),
         ([.click(.cursor, button: .left, count: 1)], .none, nil, []),    // pointer unknown: left to the press-time check
-        ([.pressMouse(.left), .moveCursor(.relative(dx: 10, dy: 0)), .releaseMouse(.left)], .none, p, [CGPoint(x: 15, y: 5)]),
+        ([.pressMouse(.left), .moveCursor(.relative(dx: 10, dy: 0)), .releaseMouse(.left)], .none, p, [p, CGPoint(x: 15, y: 5)]),
         ([.drag(from: .label(1), to: .point(p))], .none, nil, [p]),
         ([.click(.numbered(5), button: .left, count: 1)], .grid(grid), nil, [CGPoint(x: 150, y: 150)]),
     ]

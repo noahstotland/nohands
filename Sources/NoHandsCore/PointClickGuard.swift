@@ -43,7 +43,7 @@ public enum PointClickGuard {
     /// Roles whose title names what a press does; climbing stops at the first.
     static let pressRoles: Set<String> = ["AXButton", "AXPopUpButton", "AXMenuButton", "AXLink", "AXMenuItem", "AXCheckBox", "AXRadioButton"]
     /// Roles whose title never names a control to press: climbing stops below them.
-    static let containerRoles: Set<String> = ["AXWindow", "AXApplication", "AXSheet", "AXWebArea", "AXDrawer", "AXScrollArea"]
+    public static let containerRoles: Set<String> = ["AXWindow", "AXApplication", "AXSheet", "AXWebArea", "AXDrawer", "AXScrollArea"]
 
     /// The element a press at the point lands on, from the hit element and its parents (`chain`, hit element first):
     /// the first press role below a container gives the role, subrole and title (an icon inside "Send" must not hide

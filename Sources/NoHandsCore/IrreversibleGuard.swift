@@ -188,7 +188,7 @@ public enum IrreversibleGuard {
     }
 
     /// The screen points `actions` press at that are not a label (NH-217): a click at a point, at the cursor (where a
-    /// move in the step, or `cursor`, the real pointer, left it), on a grid cell, a mouse release, and a drag's end at a
+    /// move in the step, or `cursor`, the real pointer, left it), on a grid cell, a mouse press or release, and a drag's end at a
     /// point, an offset or a grid cell. The point-click rule hit-tests each before the step runs. A press whose point is
     /// unknown (the pointer is) is left to the press-time check.
     public static func pressPoints(_ actions: [Action], labels: [Int: UIElementInfo], overlay: OverlayState = .none,
@@ -201,7 +201,7 @@ public enum IrreversibleGuard {
             var at: CGPoint?
             switch action {
             case .click(.point(let p), _, _): at = p
-            case .click(.cursor, _, _), .releaseMouse: at = walk.pointer
+            case .click(.cursor, _, _), .pressMouse, .releaseMouse: at = walk.pointer
             case .click(.numbered(let n), _, _) where grid: at = walk.point(.numbered(n))
             case .drag(_, let to):
                 switch to {

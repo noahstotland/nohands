@@ -71,5 +71,6 @@ func fixture(_ name: String) -> [String: Any] {
     for (n, secure) in table {
         let e = DesktopSnapshot.parse(["tree": n])!.elements[0]
         #expect(e.states == (secure ? ["focused", "secure"] : ["focused"]) && (e.value == nil) == secure, "\(n)")
+        #expect(DesktopSnapshot.listable(e), "\(n)")   // listed with no name, so a focused one withholds the picture
     }
 }

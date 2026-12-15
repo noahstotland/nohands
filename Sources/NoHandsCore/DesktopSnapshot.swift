@@ -23,7 +23,8 @@ public struct DesktopSnapshot: Equatable, Sendable {
         guard e.ref != nil else { return false }
         if !e.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return true }
         if let v = e.value, !v.isEmpty { return true }
-        return editableRoles.contains(e.role)
+        // A password field is listed even with no name: the screenshot rule must see it focused.
+        return editableRoles.contains(e.role) || e.states.contains("secure")
     }
 
     /// A surface snapshot of a menu that is not open: agent-desktop lists the closed Apple menu as a `menu` surface in

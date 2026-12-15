@@ -115,8 +115,8 @@ extension ElementProviding {
     public func focusedWindowIsFullScreen() -> Bool? { nil }
     public func focusedElementIsTextInput() -> Bool { false }
     public func elementTitle(at point: CGPoint) -> String? { nil }
-    /// From `elementTitle(at:)`: an element with that title (or none), never unreadable.
-    public func hitTest(at point: CGPoint) -> [PointHit] { [.element(HitElement(role: "", title: elementTitle(at: point)))] }
+    /// Unreadable: a provider that cannot hit-test fails closed (NH-217).
+    public func hitTest(at point: CGPoint) -> [PointHit] { [.unreadable] }
     public func focusedElementTitle() -> String? { nil }
     public func focusSnapshot() -> FocusSnapshot { FocusSnapshot() }
     public func recheck(_ element: UIElementInfo, screens: [CGRect], allowMoved: Bool) -> ElementRecheck? { nil }
@@ -458,9 +458,16 @@ extension OverlayController: OverlayPresenting {
     }
 
     /// The step's failure when `title`, read just before a press, names a guarded verb nobody allowed or confirmed.
+    /// A press on a known element (a label or name) is judged by the point-click rule on its title too, so a button
+    /// titled "Close Tab" pressed by number is refused as when it is clicked by point (NH-217).
     func pressRefusal(title: String?) -> String? {
-        guard let pressGuard, let verb = IrreversibleGuard.unconfirmed(title: title, guard: pressGuard) else { return nil }
-        return "\(verb) not confirmed, look again"
+        guard let pressGuard else { return nil }
+        let known = PointHit.element(HitElement(role: "AXButton", title: title))
+        switch PointClickGuard.verdict([[known]], goal: pressGuard.goal, confirmed: pressGuard.confirmed, pointLike: false) {
+        case .run: return nil
+        case .refuse(let why): return why
+        case .ask(let verbs): return "\(verbs) not confirmed, look again"
+        }
     }
 
     /// The same for a press at `point`, by the point-click rule (`PointClickGuard`) on what is there now: a window or
@@ -554,6 +561,8 @@ extension OverlayController: OverlayPresenting {
                 }
             case .pressMouse(let b):
                 guard let at = input.currentMouseLocation() else { return Self.pointerUnknown }
+                // Checked before the button goes down: any release (a stop, a failure, `releaseAll`) completes the press.
+                if let refusal = pressRefusal(at: at, pointLike: true) { return refusal }
                 try input.mouseDown(b, at: at)
                 pressed.insert(b)
             case .releaseMouse(let b):

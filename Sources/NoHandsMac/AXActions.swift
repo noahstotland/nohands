@@ -83,6 +83,8 @@ extension AXQuery {
             chain.append(HitNode(role: role, subrole: string(element, kAXSubroleAttribute), title: string(element, kAXTitleAttribute),
                                  description: string(element, kAXDescriptionAttribute),
                                  value: role == "AXStaticText" ? string(element, kAXValueAttribute) : nil))
+            // Nothing above a window or web area names the press or holds a tab.
+            if PointClickGuard.containerRoles.contains(role) { break }
             guard let parent = self.element(element, kAXParentAttribute) else { break }
             element = parent
         }
