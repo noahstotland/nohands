@@ -49,6 +49,7 @@ private func run(_ lines: [String]) -> (released: [String], end: TurnEnd?, faile
             case .call(let c): released.append(c.id)
             case .end(let t): end = t
             case .failed: failed = e
+            case .switched: released.append("|")
             }
         }
     }
@@ -118,7 +119,7 @@ private func run(_ lines: [String]) -> (released: [String], end: TurnEnd?, faile
         + tool(4, "c", #""{\"kind\":\"hide_overlay\"}""#)
         + [#"data: {"type":"message_delta","delta":{"stop_reason":"tool_use"}}"#, #"data: {"type":"message_stop"}"#]
     let r = run(lines)
-    #expect(r.released == ["a", "c"])                                 // b may be cut short: it never runs
+    #expect(r.released == ["a", "|", "c"])                            // b may be cut short: it never runs
     #expect(r.end?.calls.map(\.id) == ["c"] && r.end?.voided.map(\.id) == ["a"])
     #expect(r.end?.content.count == 2 && r.end?.content.first?.contains(#""type":"fallback""#) == true)
 }

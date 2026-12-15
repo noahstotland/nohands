@@ -37,6 +37,9 @@ public enum StreamEvent: Equatable, Sendable {
     case end(TurnEnd)
     /// An `error` event in the stream; `status` is the HTTP status it stands for (529 overloaded, 429, 500).
     case failed(status: Int, kind: String)
+    /// A `fallback` block: the API declined the attempt so far and another model goes on. Calls released before it
+    /// are not in the history (`TurnEnd.voided`); what they decided (a `done`, a question, held acts) no longer stands.
+    case switched
 }
 
 /// Reads a Messages API event stream, one line at a time (NH-206). Only `data:` lines are read.
@@ -84,6 +87,7 @@ public struct ConversationStream: Sendable {
                 // The declined attempt's last call may be cut short: it never runs.
                 held = nil
                 boundary = index
+                out.append(.switched)
             } else {
                 out += release()
             }

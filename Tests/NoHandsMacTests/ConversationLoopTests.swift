@@ -130,13 +130,15 @@ private let done = (name: "done", input: #"{"summary":"Typed both"}"#)
 
 @MainActor @Test func aConfirmTurnThatDoesNotConfirmRunsItsActionsAndPastTheCapRunsNothing() async {
     let typeC = (name: "act", input: #"{"kind":"type_text","text":"gamma"}"#)
-    // (step cap, what was typed, outcome): the second turn answers the claim with a different action and done again.
-    let table: [(Int, [String], TaskOutcome)] = [
-        (5, ["type:alpha", "type:gamma"], .done("Typed both")),
-        (1, ["type:alpha"], .stuck(TaskRunner.stepLimit)),
+    let ask = (name: "ask_user", input: #"{"question":"Which one?"}"#)
+    // (step cap, the reply to the claim, what was typed, outcome)
+    let table: [(Int, [(name: String, input: String)], [String], TaskOutcome)] = [
+        (5, [typeC, done], ["type:alpha", "type:gamma"], .done("Typed both")),   // a different action: it runs
+        (1, [typeC, done], ["type:alpha"], .stuck(TaskRunner.stepLimit)),        // past the cap nothing new runs
+        (1, [ask], ["type:alpha"], .stuck(TaskRunner.stepLimit)),                // ...and nothing is asked
     ]
-    for (cap, typed, outcome) in table {
-        let claude = ScriptedClaude([.calls([typeA, done]), .calls([typeC, done]), .calls([done])])
+    for (cap, second, typed, outcome) in table {
+        let claude = ScriptedClaude([.calls([typeA, done]), .calls(second), .calls([done])])
         let input = FakeInput()
         #expect(await runner(claude, input: input, confirmDone: true, maxSteps: cap).run(goal: "type alpha", mode: .command) == outcome)
         #expect(input.calls.filter { $0.hasPrefix("type:") } == typed, "cap \(cap)")
@@ -149,13 +151,32 @@ private let done = (name: "done", input: #"{"summary":"Typed both"}"#)
                  #"data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}"#,
                  #"data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" "}}"#,
                  #"data: {"type":"content_block_stop","index":0}"#,
-                 #"data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1}}"#]
+                 #"data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1}}"#,
+                 #"data: {"type":"message_stop"}"#]
     let claude = ScriptedClaude([.raw(empty), .calls([point, typeA]), .calls([done])])
     let input = FakeInput()
     #expect(await runner(claude, input: input, shots: nil).run(goal: "type alpha", mode: .command) == .done("Typed both"))
     let bodies = await claude.bodies
-    #expect(bodies.count == 3 && bodies[1] == bodies[0])          // the empty reply went nowhere; the turn went again
-    #expect(!bodies.joined().contains(#""content":[]"#))
+    // The empty reply went nowhere: the first turn went again as it was, with no assistant turn before it.
+    #expect(bodies.count == 3 && bodies[1] == bodies[0] && !bodies[1].contains(#""role":"assistant""#))
     #expect(input.calls.isEmpty || !input.calls.contains { $0.hasPrefix("type:") || $0.hasPrefix("click") })
     #expect(bodies[2].contains(ScreenshotGeometry.needsPictureReason))
+}
+
+@MainActor @Test func aDeclinedAttemptsHeldActsNeverRunInAConfirmTurn() async {
+    // The confirm turn: the declined attempt repeats the claimed act (released by the text after it), then the
+    // fallback model repeats it with done. Only the fallback model's calls count: they confirm, nothing runs again.
+    let sse = ScriptedClaude.sse([typeA, done], turn: 2, stop: "tool_use")
+    let declined = [sse[0], sse[1].replacingOccurrences(of: "t2_0", with: "x"), sse[2], sse[3], sse[4],
+                    #"data: {"type":"content_block_start","index":1,"content_block":{"type":"text","text":"ok"}}"#,
+                    #"data: {"type":"content_block_stop","index":1}"#,
+                    #"data: {"type":"content_block_start","index":2,"content_block":{"type":"fallback","from":{"model":"a"},"to":{"model":"b"}}}"#,
+                    #"data: {"type":"content_block_stop","index":2}"#]
+    let fallback = sse.dropFirst().map { $0.replacingOccurrences(of: #""index":0"#, with: #""index":3"#)
+                                          .replacingOccurrences(of: #""index":1"#, with: #""index":4"#) }
+    let claude = ScriptedClaude([.calls([typeA, done]), .raw(declined + fallback), .calls([done])])
+    let input = FakeInput()
+    #expect(await runner(claude, input: input, confirmDone: true).run(goal: "type alpha", mode: .command) == .done("Typed both"))
+    #expect(input.calls.filter { $0.hasPrefix("type:") } == ["type:alpha"])
+    #expect((await claude.bodies).count == 2)
 }

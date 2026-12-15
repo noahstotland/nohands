@@ -51,6 +51,16 @@ import NoHandsCore
         self.started = started
     }
 
+    /// The API declined the reply so far and another model goes on (`StreamEvent.switched`): held acts never run,
+    /// and a `done`, question or stop the declined attempt made no longer decides the turn. Acts that already ran
+    /// and their failures stand.
+    func switchModels() {
+        for h in held { answer(h.id, "not run: the reply switched models", error: true) }
+        held = []
+        terminal = nil
+        stopped = failure != nil || ended != nil
+    }
+
     func answer(_ id: String, _ text: String, error: Bool = false) {
         results[id] = ToolResult(id: id, text: text, isError: error)
     }
@@ -125,6 +135,7 @@ extension TaskRunner {
                 return await handBack(turn, n: n, goal: goal, mode: mode, names: labels)
             case .reply(let end, let ms):
                 reply = end
+                picture = pending.request.vision   // without the picture when the API refused it
                 modelMs = max(0, ms - turn.actMs - turn.checkMs)
             }
             await transport.record(reply.usage)
@@ -144,12 +155,13 @@ extension TaskRunner {
                    Self.sameLabels(acts, old: confirming.labels, fresh: labels, overlay: overlay.state) {
                     for h in turn.held { turn.answer(h.id, "not run again: it already ran on the step that said done") }
                     confirms = true
-                } else if n > maxSteps, !turn.held.isEmpty {
-                    // The confirm turn past the cap: only a confirmation stands, nothing new runs.
+                } else if n > maxSteps, !(turn.held.isEmpty && Self.isDone(turn.terminal)) {
+                    // The confirm turn past the cap: only a confirmation (the same acts and done, or done alone)
+                    // stands; nothing new runs and no question is asked.
                     return .ended(await finish(.stuck(Self.stepLimit)))
                 } else {
                     // Not a confirmation: the held acts run now as an ordinary step. The call that ended the reply
-                    // (`done`, a question) came after them and does not stop them; a failure among them does.
+                    // (`done`, a question) came after them and does not stop them; a failure in the reply does.
                     for h in turn.held {
                         if turn.failure != nil || turn.ended != nil { turn.answer(h.id, ToolResult.notRun, error: true); continue }
                         await runAct(h.id, h.action, h.expect, turn: turn, goal: goal, mode: mode)
@@ -183,7 +195,12 @@ extension TaskRunner {
                 record(StepRecord(intent: intent, actions: [], failure: why))
                 // An empty reply cannot go into the history (the API refuses an empty assistant turn): the same turn
                 // goes again with the nudge.
-                if reply.content.isEmpty { pending.note = ConversationTurns.nudge; continue }
+                if reply.content.isEmpty {
+                    pending.note = ConversationTurns.nudge
+                    // A results turn takes the new step number; the first turn stays as it was (step 1 carries the request).
+                    if pending.results != nil { pending.request.step = n + 1 }
+                    continue
+                }
                 convo.commit(reply: reply.content)
                 pending = PendingTurn(request: screenRequest(goal, n + 1, maxSteps, observation, picture),
                                       results: turn.toolResults(calls: reply.calls),
@@ -282,6 +299,8 @@ extension TaskRunner {
         }
     }
 
+    static func isDone(_ terminal: ConversationTurn.Terminal?) -> Bool { if case .done? = terminal { true } else { false } }
+
     /// Calls from an attempt the API declined mid-reply ran but are not in the history: the next turn says what
     /// became of them, as text.
     static func voidedNote(_ reply: TurnEnd, _ turn: ConversationTurn) -> String? {
@@ -315,6 +334,7 @@ extension TaskRunner {
                             case .call(let call): await self.handle(call, turn: turn, goal: goal, mode: mode)
                             case .end(let e): end = e
                             case .failed(let status, let kind): failedEvent = (status, kind)
+                            case .switched: turn.switchModels()
                             }
                         }
                         if self.isCancelled || turn.ended != nil { break reading }
