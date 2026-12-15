@@ -94,10 +94,7 @@ public struct ClaudeRequestBuilder: Sendable {
         for (i, h) in r.history.enumerated() {
             blocks.append((i == 0 ? "History:\n" : "") + historyLine(i + 1, h))
         }
-        // Two identical steps in a row: say so while a third (which ends the task) can still be avoided.
-        if let last = r.history.last, r.history.count >= 2, !last.actions.isEmpty, r.history[r.history.count - 2].actions == last.actions {
-            blocks.append("  Steps \(r.history.count - 1) and \(r.history.count) ran the same actions. Try a different approach now; a third identical step ends the task.\n")
-        }
+        if let note = historyNote(r.history) { blocks.append(note) }
         if playbooks, let routes = SitePlaybooks.block(goal: [r.earlier?.goal, r.goal].compactMap { $0 }.joined(separator: " "), url: o.url) { blocks.append(routes) }
         if playbooks, let route = r.pastRoute { blocks.append(routeBlock(route)) }
         var s = "App: \(sanitize(o.app))   Window: \(sanitize(o.windowTitle).nonEmpty ?? "-")   URL: \(o.url.map { sanitize($0) } ?? "-")\n"
@@ -137,13 +134,34 @@ public struct ClaudeRequestBuilder: Sendable {
         return blocks
     }
 
-    /// One history line. Model text never carries the marker the prompt trusts as the user's words: only `userAnswer` is
-    /// written after it.
-    private static func historyLine(_ n: Int, _ h: StepRecord) -> String {
-        let outcome = h.failure.map { "FAILED: \(unmarked(sanitize($0)))" } ?? "ok"
+    /// One history line: the intent, what each action was aimed at (`ActionSummary.described`), how it went and whether
+    /// the screen changed after it. Model text never carries the marker the prompt trusts as the user's words: only
+    /// `userAnswer` is written after it.
+    static func historyLine(_ n: Int, _ h: StepRecord) -> String {
+        var outcome = h.failure.map { "FAILED: \(unmarked(sanitize($0)))" } ?? (h.claimedDone ? "ok, said done" : "ok")
+        if let changed = h.screenChanged { outcome += changed ? ", screen changed" : ", screen unchanged" }
         var intent = unmarked(sanitize(h.intent, limit: 80))
         if let answer = h.userAnswer { intent = "Asked: \(intent) User answered: \(sanitize(answer, limit: 200))" }
-        return "  \(n). \(intent) -> \(ActionSummary.kinds(h.actions)) (\(outcome))\n"
+        return "  \(n). \(intent) -> \(ActionSummary.described(h.actions, targets: h.targets)) (\(outcome))\n"
+    }
+
+    /// The note after History, at most one, while a loop can still be avoided or a `done` is being checked:
+    /// two identical steps (a third ends the task), A-B-A (a fourth ends it), or a last step that said `done` with actions.
+    static func historyNote(_ history: [StepRecord]) -> String? {
+        let n = history.count
+        guard let last = history.last else { return nil }
+        if last.claimedDone {
+            return "  Step \(n) said done. Check the screen below: if the goal is met, answer done with no actions; if not, continue.\n"
+        }
+        guard !last.actions.isEmpty, n >= 2 else { return nil }
+        let before = history[n - 2].actions
+        if before == last.actions {
+            return "  Steps \(n - 1) and \(n) ran the same actions. Try a different approach now; a third identical step ends the task.\n"
+        }
+        if n >= 3, !before.isEmpty, history[n - 3].actions == last.actions {
+            return "  Steps \(n - 2) to \(n) alternate between two sets of actions. Try a different approach now; repeating the pattern ends the task.\n"
+        }
+        return nil
     }
 
     /// The saved-route block (NH-46), the same on every step of a task. A saved route came from model output and page

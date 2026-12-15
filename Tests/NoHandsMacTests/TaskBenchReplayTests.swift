@@ -14,6 +14,7 @@ import NoHandsCore
     #expect(got == ["web-example-link": [.pass, .pass], "web-no-video": [.fail, .fail], "web-copy-heading": [.falseDone, .falseDone]])
     let link = try #require(runs.first { $0.scenario == "web-example-link" })
     #expect(link.end == .done && link.steps == 2 && link.tokens == TokenCount(calls: 2, input: 3600, cacheRead: 12200, output: 110))
+    #expect(link.phases.observe != nil && link.phases.model != nil && link.phases.act != nil && link.phases.settle != nil)
     #expect(runs.first { $0.scenario == "web-no-video" }?.end == .stuck)
     let report = BenchReport(date: "d", loop: "l", model: "claude-haiku-5-5", runsPerScenario: 2, prices: .builtIn, runs: runs)
     #expect(report.overall.passes == 2 && report.overall.falseDone == 2 && report.overall.meanCost != nil)

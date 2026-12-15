@@ -24,7 +24,9 @@ private let current = CGRect(x: 100, y: 100, width: 800, height: 600)
 
 @Test func placementsCoverSchemaAndSummary() throws {
     #expect(try IntentDecoder.actions(fromPayloadText: #"{"actions":[{"kind":"move_window","placement":"left_half"}]}"#) == [.moveWindow(.leftHalf)])
-    #expect(try IntentDecoder.actions(fromPayloadText: #"{"actions":[{"kind":"move_window","placement":"sideways"},{"kind":"move_window"}]}"#) == [])
+    for bad in [#"{"kind":"move_window","placement":"sideways"}"#, #"{"kind":"move_window"}"#] {
+        #expect(try runnable(fromPayloadText: #"{"actions":[\#(bad)]}"#) == [], "\(bad)")
+    }
     #expect(IntentSchema.kinds.contains("move_window"))
     #expect(IntentSchema.systemPrompt.contains("- move_window:"))
     for p in WindowPlacement.allCases { #expect(IntentSchema.systemPrompt.contains(p.rawValue)) }

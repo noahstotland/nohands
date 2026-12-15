@@ -191,9 +191,13 @@ struct NullSystem: SystemControlling {
                         end: end, steps: runner.stepsRun, seconds: seconds, phases: phases(runner), tokens: tokens, model: model)
     }
 
-    /// Settle per step is all the runner measures until NH-194's per-step timing lands; the other phases stay unknown.
+    /// The run's time per phase, summed over its steps from the runner's per-step timing (NH-194). Settle is the whole
+    /// wait for the screen before each step, observe included. A run with no executed step has none.
     static func phases(_ runner: TaskRunner) -> PhaseTimes {
-        runner.settleTimes.isEmpty ? PhaseTimes() : PhaseTimes(settle: runner.settleTimes.reduce(0, +))
+        let t = runner.stepTimings
+        guard !t.isEmpty else { return PhaseTimes() }
+        return PhaseTimes(observe: t.map(\.observeMs).reduce(0, +), model: t.map(\.modelMs).reduce(0, +),
+                          act: t.map(\.actMs).reduce(0, +), settle: t.map(\.settleMs).reduce(0, +))
     }
 
     /// Replays each scenario that has a script, `runs` times, through the real `TaskRunner` on the replay doubles (no

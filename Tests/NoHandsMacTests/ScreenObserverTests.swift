@@ -1,5 +1,6 @@
 import Testing
 import CoreGraphics
+import os
 import NoHandsCore
 @testable import NoHandsMac
 
@@ -151,4 +152,69 @@ private final class CutWalk: ElementProviding, WalkReporting {
         UIElementInfo(id: $0, frame: .zero, title: "B\($0)", role: "button", ref: "@s:e\($0)") })
     let listed = ScreenObserver.list(snap, app: "A", windowTitle: "", url: nil, mode: .command, overlay: .none, limit: 2).observation
     #expect(listed.leftOut == 1 && !listed.complete)
+}
+
+/// A scripted `ScreenWatching`: follows pid 7, which is in front, on a clock tests advance; scripted notices arrive
+/// when the clock passes their time. `notifies` makes pid 7 an app that has sent a notice before.
+final class FakeWatcher: ScreenWatching {
+    private struct State { var log = NoticeLog(); var now = 10_000; var front: Int32? = 7; var pending: [Int] = [] }
+    private let state = OSAllocatedUnfairLock(initialState: State())
+    init(notifies: Bool = true, notices: [Int] = []) {
+        state.withLock {
+            $0.log.follow(7)
+            $0.log.listening()
+            if notifies { $0.log.record(.valueChanged, pid: 7, atMs: 0) }
+            $0.pending = notices
+        }
+    }
+    var front: Int32? {
+        get { state.withLock { $0.front } }
+        set { state.withLock { $0.front = newValue } }
+    }
+    func notice() { state.withLock { $0.log.record(.layoutChanged, pid: 7, atMs: $0.now) } }
+    func advance(_ ms: Int) {
+        state.withLock { s in
+            s.now += ms
+            for t in s.pending where t <= s.now { s.log.record(.layoutChanged, pid: 7, atMs: t) }
+            s.pending.removeAll { $0 <= s.now }
+        }
+    }
+    @MainActor func followFrontmost() -> Bool {
+        state.withLock { s in
+            s.log.follow(s.front)
+            guard !s.log.isListening else { return false }
+            s.log.listening()
+            return true
+        }
+    }
+    func log() -> NoticeLog { state.withLock { $0.log } }
+    func nowMs() -> Int { state.withLock { $0.now } }
+    func frontmostPID() -> Int32? { state.withLock { $0.front } }
+}
+
+@Test func keptWalkIsServedOnlyWhileNothingWasNotifiedInTheSameApp() async {
+    let f = FakeElements()
+    f.elements = [UIElementInfo(id: 0, frame: CGRect(x: 0, y: 0, width: 50, height: 50), title: "Save", role: "AXButton")]
+    let w = FakeWatcher()
+    let o = ScreenObserver(ax: f, maxElements: 10, audio: FakeAudio(), watcher: w)
+    let screens = [CGRect(x: 0, y: 0, width: 800, height: 600)]
+    // (what happens first, whether the read asks for reuse, whether it walks)
+    let table: [(String, () -> Void, Bool, Bool)] = [
+        ("nothing kept yet", {}, true, true),
+        ("nothing notified", {}, true, false),
+        ("reuse not asked", {}, false, true),
+        ("a notice", { w.notice() }, true, true),
+        ("quiet again", {}, true, false),
+        ("too old", { w.advance(NoticeLog.keptMaxAgeMs + 1) }, true, true),
+        ("another app in front", { w.front = 9 }, true, true),
+        ("back in front: the other app's walk was not kept", { w.front = 7 }, true, true),
+        ("quiet again", {}, true, false),
+    ]
+    for (name, before, reuse, walks) in table {
+        before()
+        let n = f.walks
+        let r = await o.observe(mode: .command, overlay: .none, screens: screens, harnessKind: .native, reuse: reuse)
+        #expect((f.walks > n) == walks, "\(name)")
+        #expect(r.observation.elements.map(\.title) == ["Save"], "\(name)")
+    }
 }

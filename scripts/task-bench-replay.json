@@ -149,6 +149,11 @@
               ]
             }
           ]
+        },
+        {
+          "intent": "the heading is copied",
+          "status": "done",
+          "actions": []
         }
       ],
       "usage": [
@@ -157,6 +162,12 @@
           "cacheRead": 6100,
           "cacheWrite": 0,
           "output": 55
+        },
+        {
+          "input": 1700,
+          "cacheRead": 6100,
+          "cacheWrite": 0,
+          "output": 35
         }
       ],
       "screens": [

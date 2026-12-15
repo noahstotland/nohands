@@ -156,8 +156,9 @@ private func flags(_ l: TabListing) -> String {
 @Test func tabActionsDecodeAndRejectABadNumber() throws {
     let ok = #"{"actions":[{"kind":"close_tab","target_number":3},{"kind":"close_window","target_number":2},{"kind":"select_tab","target_number":1}]}"#
     #expect(try IntentDecoder.actions(fromPayloadText: ok) == [.closeTab(3), .closeWindow(2), .selectTab(1)])
-    let bad = #"{"actions":[{"kind":"close_tab"},{"kind":"close_window","target_number":0},{"kind":"select_tab","target_number":-1}]}"#
-    #expect(try IntentDecoder.actions(fromPayloadText: bad) == [])
+    for bad in [#"{"kind":"close_tab"}"#, #"{"kind":"close_window","target_number":0}"#, #"{"kind":"select_tab","target_number":-1}"#] {
+        #expect(try runnable(fromPayloadText: #"{"actions":[\#(bad)]}"#) == [], "\(bad)")
+    }
 }
 
 @Test func mediaGoalsGetTheLongerStepCap() throws {
