@@ -195,6 +195,9 @@ private let finder = "com.apple.finder", mail = "com.apple.mail", slack = "com.t
         ([.click(.label(1), button: .left, count: 1), .click(.point(CGPoint(x: 900, y: 900)), button: .left, count: 1), .typeText("hi")] + ret,
          [1: field(focused: false), 2: send], "com.google.Chrome", "reply to Anna", "send"),
         ([.click(.point(CGPoint(x: 900, y: 900)), button: .left, count: 1)] + ret, [1: field(), 2: send], "com.google.Chrome", "reply to Anna", "send"),
+        // in a chat app, a possible switch with focus on a row (not a field) may have put the cursor in a message box
+        ([.menuItem("View > Threads")] + ret, [5: UIElementInfo(id: 5, frame: .zero, title: "general", role: "AXRow", states: ["focused"])],
+         slack, "check Slack", "send"),
         // in a chat app a focused button in the snapshot does not hide Send
         (ret, [1: field(focused: false), 3: UIElementInfo(id: 3, frame: .zero, title: "Options", role: "AXButton", states: ["focused"])],
          slack, "reply to Anna", "send"),

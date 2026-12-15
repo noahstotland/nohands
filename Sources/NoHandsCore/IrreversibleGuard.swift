@@ -276,7 +276,8 @@ public enum IrreversibleGuard {
             let sendsOnReturn = returnApp.map(ShortcutGuard.returnSendsApps.contains) ?? returnAppUnknown
             if focusedByStep {
                 guard let focus else { return sendsOnReturn ? "send" : nil }
-                return Walk.isField(focus) ? composeTarget(focus) ?? focus.title : focus.title
+                if Walk.isField(focus) { return composeTarget(focus) ?? focus.title }
+                return sendsOnReturn ? focus.title + " / send" : focus.title
             }
             let listed = labels.keys.sorted().compactMap { labels[$0] }.filter { $0.states.contains("focused") }
             // A focused button is checked even after a switch (asking too often is the safe side); a field is not once
@@ -286,7 +287,8 @@ public enum IrreversibleGuard {
                 return sendsOnReturn ? button.title + " / send" : button.title
             }
             if !returnSwitched, let field = listed.first(where: Walk.isField) { return composeTarget(field) }
-            return (returnSwitched || listed.isEmpty) && sendsOnReturn ? "send" : nil
+            // With no known field, any possible switch may have put the cursor in a message box.
+            return (switched || listed.isEmpty) && sendsOnReturn ? "send" : nil
         }
 
         /// Actions that act inside the app in front and cannot bring another one forward. Anything else may: opening an
