@@ -15,3 +15,4 @@
 - Nothing is scored when the voice ended while NoHands was speaking or within `SpeakerRule.ownVoiceTail` after (`AcousticContext.speaking`, `SpeakerRule.isSpeaking` at the utterance's end, the echo check's own rule), so its own echo reaches the echo check as heard. The rescore closure gets the utterance's end for this.
 - Nothing is scored while a task or a confirm waits for an answer (`AcousticContext.awaitingAnswer`), so "continue" still resumes a paused task and a question's answer reaches the model as heard.
 - While a task runs, a transcript that NH-227 counts as a stop (`StopWords.isStop(_:busy:)`, "Aboard." for abort) is not scored, so it stays a stop.
+- Numbered clicks (`click`, `double click`, `right click` 1-99) are candidates but always refused. A number heard in a name slot ("Click 42.") is never scored. The number must be heard, because a numbered click presses whatever label or grid cell has it without a title check.

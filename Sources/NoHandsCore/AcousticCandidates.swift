@@ -100,7 +100,8 @@ public enum AcousticCandidates {
               !StopWords.isStop(transcript, busy: context.taskRunning), macros.match(transcript) == nil else { return false }
         guard let hit = grammar.match(transcript, frontmost: context.frontmost) else { return true }
         if case .approximate = hit.kind { return true }
-        guard let (lead, name) = nameSlot(transcript) else { return false }
+        // A number heard in the slot is a command as heard: the scorer never picks another label or cell.
+        guard let (lead, name) = nameSlot(transcript), NumberWords.parse(name) == nil else { return false }
         let known = names(for: lead, context)
         return !known.isEmpty && !known.contains { CommandGrammar.normalize($0) == name }
     }
@@ -155,8 +156,16 @@ public enum AcousticCandidates {
             let refused = !CommandGrammar.allowsNear(phrase, near.payload, asksFirst: CommandGrammar.confirmed.contains(phrase))
             return AcousticCandidate(text: phrase, source: .command, outcome: "\(near.payload)", refused: refused, actions: near.payload)
         }
+        // A numbered click presses whatever label or grid cell has that number, unchecked: the number must be heard.
+        let pointing: Set = ["click", "double click", "right click"]
         let numbers = numbered.flatMap { head, range in
-            range.compactMap { n in command("\(head) \(n)", source: .command, grammar: plain, frontmost: nil) }
+            range.compactMap { n in
+                command("\(head) \(n)", source: .command, grammar: plain, frontmost: nil).map { candidate in
+                    var candidate = candidate
+                    if pointing.contains(head) { candidate.refused = true }
+                    return candidate
+                }
+            }
         }
         return table + numbers
     }()

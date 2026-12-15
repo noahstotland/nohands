@@ -21,6 +21,7 @@ private let names = ["Pricing", "Sign in", "pricing", "Contact our sales team ab
         ("a name not on screen", "Click for the two.", 1, .command, names, true),
         ("a name with nothing on screen", "Click for the two.", 1, .command, [], false),
         ("a name on screen", "Click pricing.", 1, .command, names, false),
+        ("a numbered click as heard", "Click 42.", 1, .command, names, false),
     ]
     for (name, text, seconds, mode, screen, scored) in table {
         let context = AcousticContext(mode: mode, screenNames: screen)
@@ -62,10 +63,10 @@ private let names = ["Pricing", "Sign in", "pricing", "Contact our sales team ab
 @Test func acousticCandidatesThatNeedTheExactWordsAreMarkedRefused() {
     let mail = AcousticCandidates.build(for: "Time.", context: AcousticContext(frontmost: "com.apple.mail"), grammar: grammar)
     // NH-191's refused classes: close, quit, delete, lock, Return, Space, a held state, asks first, send, and a refused
-    // phrase's actions by another name ("undo" is Mail's "undo send").
+    // phrase's actions by another name ("undo" is Mail's "undo send"), and a numbered click (an unchecked label or cell).
     let refused = ["close tab", "quit app", "delete word", "lock screen", "enter", "space", "hold click", "start dictating",
-                   "empty trash", "send", "undo"]
-    let allowed = ["go back", "next tab", "tab 3", "click 42", "scroll down", "escape"]
+                   "empty trash", "send", "undo", "click 42", "double click 7"]
+    let allowed = ["go back", "next tab", "tab 3", "scroll down", "escape"]
     for phrase in refused + allowed {
         #expect(mail.first { $0.text == phrase }?.refused == refused.contains(phrase), "\(phrase)")
     }
