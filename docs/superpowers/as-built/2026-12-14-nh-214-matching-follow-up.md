@@ -12,3 +12,4 @@
 - The `stop` row in `docs/voice-commands.md` says the near-miss stop is not in the app yet, because the pipeline does not pass `busy` until another ticket wires it.
 - The inflected pass refuses more than `allowsNear`: a `press` chord without Command that is no table or pack phrase's chord (`Pressed control d` in Terminal), and a click by name on a button that is hard to take back (`LabelAssigner.nearRefused`: `Clicked Don't Save.`, `Clicked restart`). `LabelAssigner.nearRefused` is internal instead of private for this.
 - The inflected pass refuses words left hanging on a function word (`Clicked to`, `Opened the`, `Zooms in`), as the near pass does.
+- The inflected pass puts the first verb in its base form before `tidy`, not after (spec: `baseVerb(tidy)`), so the base verb's rules for closing words apply: `Clicked no thanks.` clicks No Thanks.
