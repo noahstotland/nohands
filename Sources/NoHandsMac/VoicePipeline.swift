@@ -565,12 +565,13 @@ import NoHandsCore
             for await piece in chunks {
                 for job in await front.feed(piece).jobs {
                     let dropped = utterances.push(job, Self.queuePriority(job.kind))
-                    if dropped.contains(where: { $0.kind == .full || $0.kind == .abandoned }) {
+                    guard !dropped.isEmpty else { continue }
+                    // As if the speech came to nothing: a pending merge resumes its window, a partial's row clears.
+                    await Self.recognizerDropped(dropped, merge: merge)
+                    if dropped.contains(where: { $0.kind == .full }) {
                         PipelineLog.warning("asr backlog: dropped a closed utterance (the recognizer is too far behind)")
-                        // As if the speech came to nothing: a pending merge resumes its window, a partial's row clears.
-                        await Self.recognizerDropped(dropped, merge: merge)
                         Task { @MainActor [weak self] in self?.overlay.showHUD(PipelineText.skippedBusy) }
-                    } else if !dropped.isEmpty {
+                    } else if dropped.contains(where: { $0.kind == .early || $0.kind == .pause }) {
                         PipelineLog.warning("asr backlog: skipped an early pass (the full pass still runs)")
                     }
                 }
