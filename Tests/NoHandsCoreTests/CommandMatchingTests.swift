@@ -60,7 +60,6 @@ private func click(_ t: ClickTarget, _ b: MouseButton = .left, _ n: Int = 1) -> 
         ("scrull down", [.scroll(.down, amount: 5)], "scroll down"),     // vowel reduction, pattern phrase
         ("next trac", [.media(.next)], "next track"),                     // final consonant loss
         ("scrolled own", [.scroll(.down, amount: 5)], "scroll down"),    // word boundary shift
-        ("show desk top", [.system(.showDesktop)], "show desktop"),      // word boundary shift
         ("rite click", click(.cursor, .right), "right click"),           // homophone
         ("paws", [.media(.pause)], "pause"),                             // homophone
         ("klick 5", click(.numbered(5)), "click 5"),                     // numbered head
@@ -68,6 +67,7 @@ private func click(_ t: ClickTarget, _ b: MouseButton = .left, _ n: Int = 1) -> 
         ("room 35", [.zoomGrid(35)], "zoom 35"),                         // numbered head
         ("spotlite", chord(.space, [.command]), "spotlight"),            // Command-Space is not a bare Space
         ("hide grit", [.hideOverlay], "hide grid"),                     // the same action as "cancel", which is fine
+        ("Select Hall.", chord(.a, [.command]), "select all"),           // NH-214: a weak leading h, after a verbatim lead
     ]
     for (said, actions, phrase) in table {
         let m = grammar.match(said)
@@ -168,9 +168,60 @@ private func click(_ t: ClickTarget, _ b: MouseButton = .left, _ n: Int = 1) -> 
         ("mute pound", [c("mute sound", "m"), c("mute round", "m")], "m"),          // same meaning: not rivals
         ("reloat", [c("reload"), c("unmute")], "reload"),                            // one close, one far
         ("cu", [c("cut")], nil),                                                     // under 4 letters
+        // NH-214: dropping a word's leading h or closing stop costs half, so it beats a plain edit, but two phrases
+        // that are each a weak edit away still tie.
+        ("ide app", [c("hide app"), c("side app")], "hide app"),
+        ("ide ap", [c("hide app"), c("hide apt")], nil),
     ]
     for (heard, candidates, want) in table {
         #expect(NearMatch.best(heard: heard, among: candidates)?.candidate.payload == want, "\(heard)")
+    }
+}
+
+// NH-214: a hesitation alone never matches, compounds are joined or split to the phrase table's spelling, and the
+// first verb is read in its base form, never into what a near miss may not run.
+
+@Test func hesitationsMatchNothing() {
+    let table: [(String, [Action]?)] = [
+        ("Hmm.", nil), ("mm", nil), ("Uh-huh.", nil), ("Mm-hmm.", nil), ("mhm", nil), ("huh", nil), ("oh", nil), ("er", nil),
+        ("um uh", nil), ("home", chord(.home)), ("right", chord(.right)), ("um home", chord(.home)),
+    ]
+    for (said, actions) in table {
+        #expect(grammar.parse(said) == actions, "\(said)")
+        #expect(grammar.parse(said, frontmost: "com.apple.finder") == actions, "\(said) in Finder")
+    }
+}
+
+@Test func compoundsReachThePhraseJoinedOrSplit() {
+    let terminal = "com.apple.Terminal"
+    let table: [(String, String?, [Action]?)] = [
+        ("Clear scroll back.", terminal, chord(.k, [.command, .option])),   // a pack phrase's compound
+        ("press back space", nil, chord(.delete)), ("skip a head", nil, [.media(.skip(seconds: 10))]),
+        ("show desk top", nil, [.system(.showDesktop)]), ("lockscreen", nil, [.system(.lockScreen)]), ("Page-up.", nil, chord(.pageUp)), ("re do", nil, chord(.z, [.command, .shift])),
+        // Kept: a name that parses as heard, and typed words.
+        ("click screen shot", nil, click(.element(named: "screen shot"))), ("type back space", nil, [.typeText("Back space")]),
+    ]
+    for (said, app, actions) in table {
+        let m = grammar.match(said, frontmost: app)
+        #expect(m?.actions == actions, "\(said)")
+        if actions != nil, said != "click screen shot", said != "type back space" { #expect(m?.kind == .canonical, "\(said)") }
+    }
+}
+
+@Test func inflectedVerbsReachTheirBaseForm() {
+    let table: [(String, [Action]?)] = [
+        ("Dragged 5 to 12.", [.drag(from: .numbered(5), to: .numbered(12))]),
+        ("Skipped ahead 30 seconds.", [.media(.skip(seconds: 30))]), ("Clicked save", click(.element(named: "save"))),
+        ("Scrolled down", [.scroll(.down, amount: 5)]), ("Switches to tab 3", [.goToTab(.number(3))]),
+        ("Presses command s", chord(.s, [.command])), ("Opened the reports folder", [.openFile(.named("reports", kind: .folder))]),
+        // Never into what a near miss may not run: a hard word, a mode, typed text, Return; and never out of a stop.
+        ("Closed tab.", nil), ("Deleted word.", nil), ("Stopped dictating.", nil), ("Typed hello", nil), ("Pressed enter", nil),
+        ("Clicked send", nil), ("cancels", nil),
+    ]
+    for (said, actions) in table {
+        let m = grammar.match(said)
+        #expect(m?.actions == actions, "\(said)")
+        if actions != nil { #expect(m?.kind.isApproximate == true, "\(said)") }
     }
 }
 

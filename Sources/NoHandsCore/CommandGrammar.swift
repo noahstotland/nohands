@@ -211,24 +211,36 @@ public struct CommandGrammar: Sendable {
     /// Global phrases that ask for a spoken yes first (keys of the global table).
     static let confirmed: Set<String> = ["empty trash"]
 
-    /// `parse` with the table entry's mark. Same rules and order as `parse`'s doc, tried three times: on the words with
-    /// fillers dropped (`CommandCanonical.tidy`), on their canonical form (`fold`), then as a near miss of one phrase of
-    /// the closed command set (`approximate`). `kind` says which pass hit.
+    /// `parse` with the table entry's mark. Same rules and order as `parse`'s doc, tried in turn: on the words with
+    /// fillers dropped (`CommandCanonical.tidy`), on their canonical form (`fold`, then its compounds joined or split to
+    /// the phrase table's spelling), with the first verb in its base form (`baseVerb`: "dragged" is "drag"), then as a
+    /// near miss of one phrase of the closed command set (`approximate`). `kind` says which pass hit. A hesitation or
+    /// backchannel sound alone ("hmm", "uh huh") matches nothing.
     public func match(_ transcript: String, frontmost bundleID: String? = nil, textFocused: Bool = false) -> GrammarMatch? {
+        if CommandCanonical.isBackchannel(transcript) { return nil }
         let stop = StopWords.isStop(transcript)
         let typingLeads = stop ? [] : bundleID.map { packs.typingLeads(for: $0).keys.map { $0.split(separator: " ").map(String.init) } } ?? []
         let tidy = CommandCanonical.tidy(transcript, nameLeads: typingLeads)
         if let hit = matchRules(tidy, frontmost: bundleID, textFocused: textFocused, stop: stop) { return hit }
         let folded = CommandCanonical.fold(tidy)
-        if Self.normalize(folded) != Self.normalize(tidy),
-           var hit = matchRules(folded, frontmost: bundleID, textFocused: textFocused, stop: stop) {
-            hit.kind = .canonical
+        let vocabulary = phraseVocabulary(stop ? nil : bundleID)
+        let joined = CommandCanonical.compounds(folded, vocabulary: vocabulary)
+        for form in [folded, joined] where Self.normalize(form) != Self.normalize(tidy) && (form == folded || joined != folded) {
+            if var hit = matchRules(form, frontmost: bundleID, textFocused: textFocused, stop: stop) {
+                hit.kind = .canonical
+                return hit
+            }
+        }
+        guard !stop else { return nil }
+        if let base = CommandCanonical.baseVerb(tidy, starts: startWords(bundleID)),
+           let hit = inflected(base, vocabulary: vocabulary, frontmost: bundleID, textFocused: textFocused) {
             return hit
         }
-        // Words after a verbatim lead ("select …", "spell …") are the user's own: never guessed at.
-        let leadLength = CommandCanonical.verbatimLeadLength(Self.normalize(folded))
-        guard !stop, leadLength == 0 || Self.normalize(folded).count == leadLength else { return nil }
-        return approximate(folded, frontmost: bundleID, textFocused: textFocused)
+        // Words after a verbatim lead ("select …", "spell …") are the user's own: never guessed at. Only a phrase that
+        // starts with the same lead may be reached ("select hall" is "select all").
+        let tokens = Self.normalize(folded)
+        let leadLength = CommandCanonical.verbatimLeadLength(tokens)
+        return approximate(folded, frontmost: bundleID, textFocused: textFocused, lead: tokens.count == leadLength ? 0 : leadLength)
     }
 
     func matchRules(_ transcript: String, frontmost bundleID: String?, textFocused: Bool, stop: Bool) -> GrammarMatch? {
