@@ -152,6 +152,7 @@ public enum IrreversibleGuard {
             // A line break in typed text also presses what Return would, besides the element typed into.
             let alsoPressed = walk.returnPress
             walk.returnPress = nil
+            defer { walk.clickedField = nil }
             // An action that may bring another app forward leaves the rest of the step in an app the check cannot see:
             // unknown (every chord row applies), or the app it opened when the guard knows it.
             if shortcuts != nil, !walk.keepsFrontApp(action) {
@@ -211,8 +212,8 @@ public enum IrreversibleGuard {
         mutating func switchApp(to bundleID: String?, forward: Bool) {
             app = bundleID
             switched = true
-            focusedByStep = false
-            focus = nil
+            focusedByStep = clickedField != nil
+            focus = clickedField
             if forward {
                 returnApp = bundleID
                 returnAppUnknown = bundleID == nil
@@ -247,11 +248,17 @@ public enum IrreversibleGuard {
         /// A click by point, cursor or number: note whether it hit a listed element of the focused window or an open
         /// sheet or menu (a background window may sit under another app's), and focus it when it is a field. After a
         /// switch the listed elements are another app's, so the click counts as neither.
+        /// A click on a background window's field brings that window forward with the cursor in the field: the chord
+        /// rows then apply everywhere, but a Return is still judged against the field (kept through `switchApp`).
         mutating func clicked(_ e: UIElementInfo?) {
-            guard !switched, let e, e.surface != .otherWindow else { clickHitLabel = false; return }
-            clickHitLabel = true
+            guard !switched, let e else { clickHitLabel = false; return }
+            clickHitLabel = e.surface != .otherWindow
             focusIfField(e)
+            if !clickHitLabel, Walk.isField(e) { clickedField = e }
         }
+
+        /// A field a click in this action focused, kept through the switch it may cause.
+        var clickedField: UIElementInfo?
 
         /// What a plain Return (a key press or a typed line break) presses now: the focused button; the compose target of
         /// the focused field; Send when focus is unknown in an app whose field sends on Return, or in an app the step
