@@ -1,5 +1,11 @@
 # Release notes
 
+## 2026-12-15 Replay a task done before without the model, checking each step (NH-213) (#215)
+
+Merged 2026-12-15 05:07 UTC.
+
+When you ask NoHands for a task it has finished before, even with a different search term, it now does the steps itself without asking the model, checking the screen after each one and handing back to the model if anything looks different. `"routeReplay": false` turns it off.
+
 ## 2026-12-15 guard keyboard shortcuts that send or delete in task steps (NH-210) (#212)
 
 Merged 2026-12-15 04:54 UTC.
