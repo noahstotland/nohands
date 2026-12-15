@@ -75,6 +75,7 @@ private func run(_ name: String, _ n: Int, _ v: ScenarioVerdict, steps: Int = 2,
         (s("Save it as a in NoHandsBench-1", writes: true, cleanup: [.closeWindow]), nil),
         (s("Look", start: .url(URL(string: "http://example.com/")!)), "not https"),
         (s("Look", start: .url(URL(string: "https://shop.example/checkout")!)), "account page"),
+        (s("Look", start: .url(URL(string: "https://example.com/")!), cleanup: [.closeWindow]), "needs an app start"),
         (s("Look", files: [ScenarioFileSetup(name: "../x", kind: .text, text: "")]), "plain file name"),
         (s("Look", success: [.fileExists("/etc/hosts")]), "plain file name"),
     ]

@@ -30,6 +30,9 @@ public enum ScenarioSafety {
             if u.scheme?.lowercased() != "https" { out.append("start url is not https") }
             let path = u.path.lowercased()
             for piece in accountPaths where path.contains(piece) { out.append("start url looks like an account page (\(piece))") }
+            // The bench knows which windows a scenario opened only for app starts; on a url start a closeWindow
+            // could close a window of the user's.
+            if s.cleanup.contains(.closeWindow) { out.append("closeWindow cleanup needs an app start") }
         }
         for f in s.files where !ScenarioFileSetup.isPlainName(f.name) { out.append("file \(f.name) is not a plain file name") }
         for case .fileExists(let n) in s.success where !ScenarioFileSetup.isPlainName(n) { out.append("fileExists \(n) is not a plain file name") }
