@@ -1164,8 +1164,8 @@ import NoHandsCore
 
     /// `row` is the words on the prompt's row when they are not `pending.transcript` (a macro step: the row shows the
     /// macro's name, the log the step); `relabel` rewrites each line the runner reports, nil hides it.
-    @discardableResult
     /// `pausable`: a spoken task (not a macro step), which a takeover pauses in the conversation loop (NH-227).
+    @discardableResult
     private func runTask(_ pending: PendingTask, runner: TaskRunner, row: String? = nil, pausable: Bool = false,
                          relabel: @escaping (PromptStatus) -> PromptStatus? = { $0 }) async -> TaskOutcome {
         // The runner's step and finish lines go on this prompt's row.
