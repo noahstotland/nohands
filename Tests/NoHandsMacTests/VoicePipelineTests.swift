@@ -469,6 +469,35 @@ private func step(_ intent: String, _ status: StepStatus, _ actions: [Action] = 
     }
 }
 
+@MainActor @Test func stopPartialCancelsATaskWithoutAQueuedUtterance() async {
+    let r = rig()
+    let entered = Gate(), release = Gate()
+    r.resolver?.scripted = [step("type a", .continue, [.typeText("a")]), step("type b", .done, [.typeText("b")])]
+    r.resolver?.onResolve = { n in if n == 2 { entered.open(); await release.wait() } }
+    await r.pipeline.handle(transcript: "play the newest video", trace: trace())
+    await entered.wait()                                                           // the task is resolving step 2
+    r.pipeline.partialHeard(PartialTranscript(text: "stop", stable: ""), trace: trace())   // not stable yet: nothing
+    #expect(r.pipeline.isTaskActive)
+    r.pipeline.partialHeard(PartialTranscript(text: "stop", stable: "stop"), trace: trace())
+    release.open()
+    await r.pipeline.waitForTask()
+    #expect(r.pipeline.lastTaskOutcome == .stopped)
+    #expect(r.typed == ["type:a"])
+    await r.pipeline.handle(transcript: "stop", trace: trace())                   // the stop utterance itself arrives later
+    #expect(r.overlay.statuses.last == "stopped (1 step)")                        // absorbed: no second row
+    #expect(r.overlay.statuses.filter { $0 == PromptStatus.stopped(PipelineText.stopping).text }.count == 1)
+}
+
+@MainActor @Test func aStopPartialWithNoTaskOnlyCutsTheSpeechAndTheUtteranceStillActs() async {
+    let (r, fake, _) = talking(.outcomes)
+    await r.pipeline.handle(transcript: "spoken feedback on", trace: trace())    // a line is playing
+    r.overlay.state = .grid(GridModel(bounds: CGRect(x: 0, y: 0, width: 100, height: 100)))
+    r.pipeline.partialHeard(PartialTranscript(text: "cancel", stable: "cancel"), trace: trace())
+    #expect(fake.cuts == 1)
+    await r.pipeline.handle(transcript: "cancel", trace: trace())
+    #expect(r.overlay.state == .none)                                             // still the grammar's hide command
+}
+
 @MainActor @Test func straySpeechDuringTaskNeverReplacesAHeldCommand() async {
     let r = rig(attentionWord: "computer")
     let entered = Gate(), release = Gate()

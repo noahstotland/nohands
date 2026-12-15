@@ -14,7 +14,7 @@ A menu-bar macOS app that operates the whole computer by voice alone (dictation,
 
 ## 3. Architecture
 
-Mic (16 kHz mono, echo cancellation unless `echoCancellation` is false) → Silero VAD → Parakeet TDT v2 → vocabulary rewrite (`vocabulary` config key) → mode machine → dictation formatter, or command grammar (unmatched text is checked against `macros` names, then goes to the Claude resolver) → action executor. With `speakFeedback` not `off`, a task's finish line is spoken (through the capture engine, so echo cancellation removes it) and a transcript that repeats it is dropped before routing; a stop phrase is never dropped.
+Mic (16 kHz mono, echo cancellation unless `echoCancellation` is false) → Silero VAD → Parakeet TDT v2 (partial transcripts every 150–250 ms while speaking, shown in the HUD; the wait after speech is chosen per command by `EndpointPolicy`, and a stable stop partial halts a running task outside the queues, NH-205) → vocabulary rewrite (`vocabulary` config key) → mode machine → dictation formatter, or command grammar (unmatched text is checked against `macros` names, then goes to the Claude resolver) → action executor. With `speakFeedback` not `off`, a task's finish line is spoken (through the capture engine, so echo cancellation removes it) and a transcript that repeats it is dropped before routing; a stop phrase is never dropped.
 
 - **One vocabulary.** `Action` is the enum every stage produces or consumes. A new capability adds a case in grammar, LLM decoder and executor.
 - **Grammar first, LLM second.** The common path is local (< 1 ms) and works offline. An untypeable `spell` phrase is rejected, not sent to the LLM.
@@ -30,7 +30,7 @@ The menu bar shows `CMD` / `DICT` / `ZZZ`. The menu has Start at Login, Status B
 
 ## 5. Command grammar and dictation
 
-Input is tidied first (hesitations, a leading "okay"/"so"/"please" and a closing "please"/"thanks" dropped), then lowercased and stripped of `.,!?`; if that fails, a folded form (hyphens, accents, compound spellings) is tried, then in command mode a near miss of one phrase (NH-191, `docs/voice-commands.md`). In a number slot "won" means 1, "to"/"too"/"tu" mean 2, "for"/"fore" mean 4 and "ate" means 8.
+Input is tidied first (hesitations, a leading "okay"/"so"/"please" and a closing "please"/"thanks" dropped), then lowercased and stripped of `.,!?`; a lone hesitation or backchannel sound (`hmm`, `uh huh`) matches nothing; if the tidy words fail, a folded form (hyphens, accents, compounds joined or split to the phrase table's spelling) is tried, then a first verb written with `-ed` or `-s` in its base form as a guess, then in command mode a near miss of one phrase (NH-191, NH-214, `docs/voice-commands.md`). In a number slot "won" means 1, "to"/"too"/"tu" mean 2, "for"/"fore" mean 4 and "ate" means 8.
 
 | Phrase | Action |
 |---|---|
@@ -86,11 +86,11 @@ The voice command table in `docs/voice-commands.md` is the user-facing list; the
 
 ## 8. Configuration
 
-`~/.config/nohands/config.json`, all keys optional (`docs/configuration.md` lists them); `ANTHROPIC_API_KEY` wins over `anthropicAPIKey`. Defaults: `asrModelVersion` `v2` (English; `v3` multilingual), `silenceMs` 1000 (raised from 350 to allow pauses mid-command), `earlySilenceMs` 350 (ends a complete grammar command or "stop" early; 0 = off), grid 10×8, `moveStepPx` 50, `scrollStepLines` 5.
+`~/.config/nohands/config.json`, all keys optional (`docs/configuration.md` lists them); `ANTHROPIC_API_KEY` wins over `anthropicAPIKey`. Defaults: `asrModelVersion` `v2` (English; `v3` multilingual), `silenceMs` 1000 (raised from 350 to allow pauses mid-command), `earlySilenceMs` 350 (ends a complete grammar command early, except destructive and confirm commands, which wait `silenceMs`; 0 = off), `shortPauseMs` 200 (stop phrases and easy-to-undo commands; 0 = off), `partialTranscripts` true, grid 10×8, `moveStepPx` 50, `scrollStepLines` 5.
 
 ## 9. Latency budget (grammar path)
 
-- End of speech 350 ms (`earlySilenceMs`; others wait `silenceMs`). Parakeet on ≤ 5 s, M1 Pro: ≤ 250 ms. Grammar plus executor ≤ 20 ms.
+- End of speech 200 ms for stop phrases and easy-to-undo commands (`shortPauseMs`), 350 ms for other complete commands (`earlySilenceMs`); destructive and confirm commands, open-ended commands and the rest wait `silenceMs` (NH-205). Parakeet on ≤ 5 s, M1 Pro: ≤ 250 ms. Grammar plus executor ≤ 20 ms.
 - Browser `show numbers` and `click <name>` add up to about 450 ms, plus a 600 ms settle the first time a Chromium browser or Electron app is walked.
 - **Total ≤ 650 ms**. The LLM path adds 1–3 s.
 
@@ -107,4 +107,4 @@ The voice command table in `docs/voice-commands.md` is the user-facing list; the
 5. Say "scroll down 10", "hold click", "move down 100", "release click": a drag happens.
 6. Say "go to sleep", "click" (nothing happens), "wake up", "click" (click happens).
 7. With an API key set, say "make this window full screen" (unmatched by the grammar): the model returns `press_key control command f` and the window toggles.
-8. The console shows per-utterance latency lines; grammar-path totals are under 650 ms for complete grammar commands and stop phrases (early close, NH-36).
+8. The console shows per-utterance latency lines; grammar-path totals are under 650 ms for complete grammar commands that are not destructive or confirm, and for stop phrases (early close NH-36, short pause NH-205).

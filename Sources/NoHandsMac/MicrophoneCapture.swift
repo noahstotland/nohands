@@ -14,7 +14,7 @@ public enum MicrophoneEvent: Sendable, Equatable {
     case echoCancellation(Bool)
 }
 
-/// Captures the default input device as 16 kHz mono Float32 in exact 4096-sample chunks.
+/// Captures the default input device as 16 kHz mono Float32 in exact chunks (4096 samples unless asked otherwise).
 ///
 /// Threading: the AVAudioEngine tap runs on a realtime audio thread. There we only copy the raw buffer
 /// and hand it to a private serial queue; format conversion, 4096-sample chunking, `onChunk` and
@@ -35,6 +35,8 @@ public final class MicrophoneCapture: @unchecked Sendable {
     private let outFormat: AVAudioFormat
     private let lock = NSLock()
     private let echoCancellation: Bool
+    /// Samples per delivered chunk: 4096 (the VAD's chunk) by default; the pipeline asks for 1024 for partial transcripts.
+    private let chunkSamples: Int
     private var _onEvent: (@Sendable (MicrophoneEvent) -> Void)?
     private var running = false                              // guarded by lock
     private var generation = 0                               // guarded by lock; bumped by every start/stop
@@ -54,14 +56,15 @@ public final class MicrophoneCapture: @unchecked Sendable {
     private var converter: AVAudioConverter?
     private var pending: [Float] = []
 
-    public init(echoCancellation: Bool = true) throws {
+    public init(echoCancellation: Bool = true, chunkSize: Int = MicrophoneCapture.chunkSize) throws {
         self.echoCancellation = echoCancellation
+        self.chunkSamples = max(256, chunkSize)
         guard let f = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1, interleaved: false)
         else { throw MicrophoneError.converterUnavailable }
         outFormat = f
     }
 
-    /// 16 kHz mono Float32 chunks of exactly 4096 samples (VadManager.chunkSize), delivered on a background queue.
+    /// 16 kHz mono Float32 chunks of exactly `chunkSize` samples, delivered on a background queue.
     public func start(_ onChunk: @escaping @Sendable ([Float]) -> Void) throws {
         lock.lock()
         if running { lock.unlock(); return }
@@ -278,7 +281,7 @@ public final class MicrophoneCapture: @unchecked Sendable {
         }
     }
 
-    /// Runs on `queue`. Converts to 16 kHz mono and emits exact 4096-sample chunks.
+    /// Runs on `queue`. Converts to 16 kHz mono and emits exact `chunkSamples`-sample chunks.
     private func consume(_ buffer: AVAudioPCMBuffer) {
         guard isRunning else { return }
         if converter == nil || converter?.inputFormat != buffer.format {
@@ -299,9 +302,9 @@ public final class MicrophoneCapture: @unchecked Sendable {
         }
         guard status != .error, let ch = out.floatChannelData, out.frameLength > 0 else { return }
         pending.append(contentsOf: UnsafeBufferPointer(start: ch[0], count: Int(out.frameLength)))
-        while pending.count >= Self.chunkSize {
-            let chunk = Array(pending.prefix(Self.chunkSize))
-            pending.removeFirst(Self.chunkSize)
+        while pending.count >= chunkSamples {
+            let chunk = Array(pending.prefix(chunkSamples))
+            pending.removeFirst(chunkSamples)
             onChunk?(chunk)
         }
     }
