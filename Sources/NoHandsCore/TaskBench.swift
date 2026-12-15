@@ -84,7 +84,7 @@ public struct PriceTable: Equatable, Sendable, Codable {
         do { file = try JSONDecoder().decode(PriceTable.self, from: data) }
         catch { throw ScenarioFileError(message: "price file must be {\"readOn\": \"...\", \"models\": {\"<id>\": {\"input\":…,\"output\":…,\"cacheWrite\":…,\"cacheRead\":…}}}") }
         for (id, p) in file.models where [p.input, p.output, p.cacheWrite, p.cacheRead].contains(where: { !$0.isFinite || $0 < 0 }) {
-            throw ScenarioFileError(message: "price for \(id) must be zero or more")
+            throw ScenarioFileError(message: "price for \(ScenarioReport.cell(id)) must be zero or more")
         }
         return PriceTable(readOn: file.readOn, models: base.models.merging(file.models) { _, new in new })
     }
@@ -155,7 +155,7 @@ public struct BenchScore: Equatable, Sendable, Codable {
         phases = PhaseTimes(observe: mean(\.observe), model: mean(\.model), act: mean(\.act), settle: mean(\.settle))
         let n = max(1, scoredRuns.count)
         let sum = scoredRuns.reduce(TokenCount()) { a, r in
-            TokenCount(calls: a.calls + r.tokens.calls, input: a.input.saturatingAdd(r.tokens.input),
+            TokenCount(calls: a.calls.saturatingAdd(r.tokens.calls), input: a.input.saturatingAdd(r.tokens.input),
                        cacheRead: a.cacheRead.saturatingAdd(r.tokens.cacheRead),
                        cacheWrite: a.cacheWrite.saturatingAdd(r.tokens.cacheWrite), output: a.output.saturatingAdd(r.tokens.output))
         }
@@ -222,7 +222,7 @@ public struct BenchReport: Equatable, Sendable, Codable {
     public func table() -> String {
         let head = "| scenario | pass | success | false done | wrong stuck | steps | time s (mean ± sd) | observe s | model s | act s | settle s | tokens in/out | cost |"
         func row(_ s: BenchScore) -> String {
-            let inTokens = s.meanTokens.input + s.meanTokens.cacheRead + s.meanTokens.cacheWrite
+            let inTokens = s.meanTokens.input.saturatingAdd(s.meanTokens.cacheRead).saturatingAdd(s.meanTokens.cacheWrite)
             return "| \(ScenarioReport.cell(s.name)) | \(s.passes)/\(s.scored) | \(Self.pct(s.successRate)) | \(s.falseDone) | \(s.wrongStuck) | "
                 + String(format: "%.1f", s.steps.mean) + " | " + String(format: "%.1f ± %.1f", s.seconds.mean, s.seconds.sd) + " | "
                 + "\(Self.ms(s.phases.observe)) | \(Self.ms(s.phases.model)) | \(Self.ms(s.phases.act)) | \(Self.ms(s.phases.settle)) | "
@@ -237,7 +237,7 @@ public struct BenchReport: Equatable, Sendable, Codable {
             summary += "; success per run \(Self.pct(p.mean)) ± \(Self.pct(p.sd)) (\(Self.pct(p.min)) to \(Self.pct(p.max)))"
         }
         if left > 0 { summary += "; \(left) not scored (stopped, not run or start failed)" }
-        summary += "; loop \(ScenarioReport.cell(loop)), model \(ScenarioReport.cell(model)), prices read \(pricesReadOn)"
+        summary += "; loop \(ScenarioReport.cell(loop)), model \(ScenarioReport.cell(model)), prices read \(ScenarioReport.cell(pricesReadOn))"
         lines += ["", summary]
         return lines.joined(separator: "\n")
     }
@@ -255,8 +255,8 @@ public enum BenchComparison {
         }
         var names: [String] = a.scenarios.map(\.name)
         for s in b.scenarios where !names.contains(s.name) { names.append(s.name) }
-        var lines = ["a: loop \(ScenarioReport.cell(a.loop)), model \(ScenarioReport.cell(a.model)), \(a.date)",
-                     "b: loop \(ScenarioReport.cell(b.loop)), model \(ScenarioReport.cell(b.model)), \(b.date)", "",
+        var lines = ["a: loop \(ScenarioReport.cell(a.loop)), model \(ScenarioReport.cell(a.model)), \(ScenarioReport.cell(a.date))",
+                     "b: loop \(ScenarioReport.cell(b.loop)), model \(ScenarioReport.cell(b.model)), \(ScenarioReport.cell(b.date))", "",
                      "| scenario | success | false done | time s | steps | cost $ |", "|---|---|---|---|---|---|"]
         for name in names {
             let x = a.scenarios.first { $0.name == name }, y = b.scenarios.first { $0.name == name }

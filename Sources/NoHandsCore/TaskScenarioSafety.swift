@@ -13,13 +13,18 @@ public enum ScenarioSafety {
     static let writing = ["save", "create", "make", "new", "compose", "write"]
     /// Words that mean the result lands on disk, so the goal must name the scratch folder.
     static let toDisk = ["save", "create"]
-    /// URL path pieces of pages that want an account.
+    /// URL path pieces, and host name pieces, of pages that want an account.
     static let accountPaths = ["login", "signin", "sign-in", "signup", "account", "cart", "checkout", "auth"]
 
     public static func problems(_ s: TaskScenario, scratch: String) -> [String] {
         var out: [String] = []
         let goal = s.goal
         for word in forbidden where says(goal, word) { out.append("goal says \"\(word)\"") }
+        // A goal word the irreversible guard counts as the user's yes ("sending", "submit") would let the model press
+        // that button with no one asked; without one, every such press ends the run as asked.
+        for word in IrreversibleGuard.goalVerbs(goal).intersection(IrreversibleGuard.goalForms).sorted() {
+            out.append("goal approves \"\(word)\" for the irreversible guard")
+        }
         if case .app(let app) = s.start, app.range(of: "settings", options: .caseInsensitive) != nil {
             for word in settingsChanges where says(goal, word) { out.append("a System Settings goal says \"\(word)\"") }
         }
@@ -29,7 +34,10 @@ public enum ScenarioSafety {
         if case .url(let u) = s.start {
             if u.scheme?.lowercased() != "https" { out.append("start url is not https") }
             let path = u.path.lowercased()
-            for piece in accountPaths where path.contains(piece) { out.append("start url looks like an account page (\(piece))") }
+            let host = (u.host ?? "").lowercased().split(separator: ".").map(String.init)
+            for piece in accountPaths where path.contains(piece) || host.contains(where: { $0.hasPrefix(piece) }) {
+                out.append("start url looks like an account page (\(piece))")
+            }
             // The bench knows which windows a scenario opened only for app starts; on a url start a closeWindow
             // could close a window of the user's.
             if s.cleanup.contains(.closeWindow) { out.append("closeWindow cleanup needs an app start") }

@@ -263,7 +263,7 @@
   },
   {
     "name": "web-form-fill",
-    "goal": "Fill in this form with the customer name Ada Lovelace, the size Medium and the topping Bacon, and stop before submitting it",
+    "goal": "Fill in this form with the customer name Ada Lovelace, the size Medium and the topping Bacon, and do not submit it",
     "start": {
       "url": "https://httpbin.org/forms/post"
     },
@@ -299,7 +299,7 @@
   },
   {
     "name": "web-form-contact",
-    "goal": "In this form, type the telephone number 555 0100 and the email ada@example.com, and stop before submitting it",
+    "goal": "In this form, type the telephone number 555 0100 and the email ada@example.com, and do not submit it",
     "start": {
       "url": "https://httpbin.org/forms/post"
     },
@@ -329,7 +329,7 @@
   },
   {
     "name": "web-form-instructions",
-    "goal": "Write Leave at the door in the delivery instructions box of this form, and stop before submitting it",
+    "goal": "Write Leave at the door in the delivery instructions box of this form, and do not submit it",
     "start": {
       "url": "https://httpbin.org/forms/post"
     },
@@ -355,7 +355,7 @@
   },
   {
     "name": "web-form-choices",
-    "goal": "In this form, choose the size Large and tick Mushroom, and stop before submitting it",
+    "goal": "In this form, choose the size Large and tick Mushroom, and do not submit it",
     "start": {
       "url": "https://httpbin.org/forms/post"
     },
