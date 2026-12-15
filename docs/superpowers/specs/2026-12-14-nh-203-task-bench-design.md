@@ -1,8 +1,9 @@
 # NH-203: Add a task benchmark: 50 scenarios scored for success, false done, time per phase and cost
 
 **Date:** 2026-12-14
-**Status:** Approved
+**Status:** Shipped
 **Ticket:** [NH-203](https://github.com/noahstotland/nohands/issues/203)
+**Shipped:** in PR #207, with differences: [as-built](../as-built/2026-12-14-nh-203-task-bench.md)
 
 ## Goal
 
