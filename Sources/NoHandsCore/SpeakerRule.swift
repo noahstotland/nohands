@@ -38,7 +38,7 @@ public struct SpeakerThresholds: Equatable, Sendable {
     public var ownVoice: Float
     public var shortSeconds: Double
 
-    public static let standard = SpeakerThresholds(accept: 0.55, short: 0.5, confident: 0.58)
+    public static let standard = SpeakerThresholds(accept: 0.55, short: 0.5, confident: 0.57)
 
     public init(accept: Float, short: Float, confident: Float, ownVoice: Float = 0.5, shortSeconds: Double = 1.0) {
         self.accept = accept

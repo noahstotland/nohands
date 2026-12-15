@@ -39,7 +39,7 @@ Optional file `~/.config/nohands/config.json`; every key may be omitted. Changes
 | `attentionWord` | `""` | up to three words |
 | `speakerThreshold` | `0.55` | 0 to 1; used only with an enrolled voice; see Speaker verification below |
 | `speakerShortThreshold` | `0.5` | 0 to 1, at most `speakerThreshold`; the bar for under a second of speech |
-| `speakerConfidentThreshold` | `0.58` | 0 to 1, at least `speakerThreshold`; the bar for commands that close, delete, send, lock or ask first |
+| `speakerConfidentThreshold` | `0.57` | 0 to 1, at least `speakerThreshold`; the bar for commands that close, delete, send, lock or ask first |
 | `visionFallback` | `false` | the classic loop's picture on a failed step; see [Tasks](tasks.md#multi-step-tasks) |
 | `taskLoop` | `auto` | `auto` and `conversation` run Claude tasks as one conversation with tools; `classic` keeps one request per step; the local model always uses `classic`; see [Tasks](tasks.md#multi-step-tasks) |
 | `taskScreenshots` | `true` | with Claude and the conversation loop, each step sends a picture of the focused window; `false` sends none and refuses point clicks (a point click on a window's close, minimize or zoom button or a tab's close box is refused unless the request asks for it); see [Privacy](privacy.md) and [Tasks](tasks.md#multi-step-tasks) |

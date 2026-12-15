@@ -58,7 +58,7 @@ voice scores 0.79 (0.6 s) to 0.92 (2.8 s) against its own print and 0.30 to 0.48
 
 ### Core: `AppConfig` keys
 
-`speakerThreshold` (default 0.55), `speakerShortThreshold` (0.5), `speakerConfidentThreshold` (0.58), each clamped to
+`speakerThreshold` (default 0.55), `speakerShortThreshold` (0.5), `speakerConfidentThreshold` (0.57), each clamped to
 0…1, with `short ≤ threshold ≤ confident` enforced by lowering `short` and raising `confident`. A value of the wrong
 type keeps the default. They do nothing without a voice print. (Defaults set by the calibration; see Calls.)
 
@@ -167,12 +167,12 @@ handed to the pipeline.
 - **`--score` and `--out`** on `enroll`: tuning and testing aids; `--out` lets the bench and tests avoid the real file.
 - **Thresholds** are config keys (three); the own-voice threshold (0.5) and the 1 s short limit are constants.
   Defaults come from the speaker bench on the 470-file synthetic corpus (Daniel enrolled, six other voices, clean to
-  5 dB noise). With accept 0.55 / short 0.5 / confident 0.58 the enrolled voice was rejected on 7.6% of the files it
-  acted on (14.8% under 1 s, 3.1% at 1-2 s, none over 2 s) and other voices still acted on 6.5% (12 of those 26 are
-  stop phrases, which pass by design); at 0.5 / 0.4 / 0.55 other voices acted on 22.5%. Raising the bars to 0.6 cut other voices to 3% but rejected the enrolled voice twice as often, and
-  31% at 5 dB noise; the brief prefers accepting the user. Confident 0.58 sits above every other-voice score on a
-  guarded command (highest 0.54) and below every enrolled one (lowest 0.58). Synthetic voices are easier to tell apart
-  than family members, so real other-voice rates will be higher.
+  5 dB noise), with speech length measured as the gate does. Sweeping the bars, accept 0.55 / short 0.5 / confident
+  0.57 rejected the enrolled voice on 7.6% of the files it acted on and let other voices act on 5.0% (12 of those 20
+  are stop phrases, which pass by design). Accept 0.5 roughly doubled the other-voice rate (11.5%) for 1.5 points
+  fewer rejections; 0.5 / 0.4 / 0.55 let other voices act on 22.5% in the first run. Confident 0.57 sits above every
+  other-voice score on a guarded command (highest 0.54) and below every enrolled one (lowest 0.576). Synthetic voices
+  are easier to tell apart than family members, so real other-voice rates will be higher.
 - **Bench rendering**: enrollment phrases and self lines are rendered at the corpus's middle rate (180), clean; the
   corpus files keep their own rates and noise.
 

@@ -303,8 +303,8 @@ import Foundation
 @Test func speakerThresholdKeysDefaultClampAndOrder() throws {
     // (json, threshold, short, confident): a wrong type keeps the default; short ≤ threshold ≤ confident.
     let table: [(String?, Double, Double, Double)] = [
-        (nil, 0.55, 0.5, 0.58), (#"{"speakerThreshold":0.6}"#, 0.6, 0.5, 0.6), (#"{"speakerThreshold":"high"}"#, 0.55, 0.5, 0.58),
-        (#"{"speakerThreshold":2,"speakerShortThreshold":-1}"#, 1, 0, 1), (#"{"speakerShortThreshold":0.7}"#, 0.55, 0.55, 0.58),
+        (nil, 0.55, 0.5, 0.57), (#"{"speakerThreshold":0.6}"#, 0.6, 0.5, 0.6), (#"{"speakerThreshold":"high"}"#, 0.55, 0.5, 0.57),
+        (#"{"speakerThreshold":2,"speakerShortThreshold":-1}"#, 1, 0, 1), (#"{"speakerShortThreshold":0.7}"#, 0.55, 0.55, 0.57),
         (#"{"speakerConfidentThreshold":0.3}"#, 0.55, 0.5, 0.55),
     ]
     for (json, threshold, short, confident) in table {
