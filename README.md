@@ -100,7 +100,7 @@ swift build
 swift test
 ```
 
-`swift test` needs no permissions and no Ollama. Code goes in `Sources/NoHandsCore` (pure logic), `Sources/NoHandsMac` (macOS integration), `Sources/NoHands` (the app) and `Sources/nohands-cli` (dev tool). One ticket is one branch and one PR, commits are conventional (`feat:`, `fix:`, `docs:`), and a new voice phrase goes in [Voice commands](docs/voice-commands.md) in the same PR. Read [CONTRIBUTING.md](CONTRIBUTING.md) for the rest. To report a security problem, see [SECURITY.md](SECURITY.md).
+`swift test` needs no permissions and no Ollama; without Xcode, run `scripts/test.sh`. Code goes in `Sources/NoHandsCore` (pure logic), `Sources/NoHandsMac` (macOS integration), `Sources/NoHands` (the app) and `Sources/nohands-cli` (dev tool). One ticket is one branch and one PR, commits are conventional (`feat:`, `fix:`, `docs:`), and a new voice phrase goes in [Voice commands](docs/voice-commands.md) in the same PR. Read [CONTRIBUTING.md](CONTRIBUTING.md) for the rest. To report a security problem, see [SECURITY.md](SECURITY.md).
 
 ## License
 

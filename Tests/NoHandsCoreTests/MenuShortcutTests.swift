@@ -1,8 +1,8 @@
-import XCTest
+import Testing
 @testable import NoHandsCore
 
-final class MenuShortcutTests: XCTestCase {
-    func testChordMapping() {
+@Suite struct MenuShortcutTests {
+    @Test func chordMapping() {
         let cmd: Set<Modifier> = [.command]
         let table: [(char: String?, vk: Int?, mods: Int?, expected: KeyChord?)] = [
             ("S", 0, 0, KeyChord(.s, cmd)),                                  // upper case is not shift
@@ -26,8 +26,8 @@ final class MenuShortcutTests: XCTestCase {
             ("\u{F700}", 0, 0, nil),                                         // a glyph-only shortcut
         ]
         for row in table {
-            XCTAssertEqual(MenuShortcut.chord(char: row.char, virtualKey: row.vk, modifiers: row.mods), row.expected,
-                           "\(row.char ?? "nil") \(row.vk ?? -1) \(row.mods ?? -1)")
+            #expect(MenuShortcut.chord(char: row.char, virtualKey: row.vk, modifiers: row.mods) == row.expected,
+                    "\(row.char ?? "nil") \(row.vk ?? -1) \(row.mods ?? -1)")
         }
     }
 }
