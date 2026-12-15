@@ -7,7 +7,8 @@
 ## Goal
 
 After NH-205 most commands still wait a full second of silence: `EndpointPolicy` gives `long` to every command that
-names something ("click save", "open Safari", "menu save as"), because the name might go on. And NH-205 moved the
+names something ("click save", "open Safari", "menu save as", "switch to the youtube tab"), because the name might go
+on. And NH-205 moved the
 everyday text deletions ("backspace", "delete word", "delete that") from the early close to the full silence.
 
 This change:
@@ -25,21 +26,24 @@ This change:
 ### Core (pure, unit tested)
 
 1. **`NoHandsCore/KnownTargets.swift`** (new):
-   - `KnownTargets` (`Sendable`): three optional sets of names, `elements` (visible element titles), `apps` (running
-     and installed app names) and `menus` (menu item titles, with and without their menu's title in front). `nil`
-     means the set is not at hand. `KnownTargets.none` has none.
-   - `KnownTargets.Names` (`Codable`): the same three lists as raw names, for the bench manifest;
+   - `KnownTargets` (`Sendable`): four optional sets of names, `elements` (visible element titles), `apps` (running
+     and installed app names), `menus` (menu item titles, with and without their menu's title in front) and `tabs` (the
+     front browser window's tab titles). `nil` means the set is not at hand. `KnownTargets.none` has none.
+   - `KnownTargets.Names` (`Codable`): the same four lists as raw names, for the bench manifest;
      `KnownTargets(_ names:)`.
    - `KnownTargets.key(_ name:) -> String`: the form names are compared in, the one the click resolver already uses
      (`LabelAssigner.comparable`: lowercase, diacritics folded, every run of characters that are not letters or digits a
      word break, so "Save As…" is "save as"), after a curly apostrophe is made straight.
    - `KnownTargets.named(_ actions:) -> (Family, String)?`: the family and spoken name of a command that names one
      thing: `click <name>` (any button and count) is `element`, `open <app>` is `app`, a spoken `menu <words>` (not a
-     pack's exact menu step) is `menu`. Anything else is nil (typing, search, sites, files, tabs, dictation).
+     pack's exact menu step) is `menu`, `switch to the <name> tab` is `tab`. Anything else is nil (typing, search,
+     sites, files, dictation).
    - `closes(_ actions:) -> Bool`: true only when the command names one thing, that family's set is at hand, the
-     name's key is in the set, no other key in the set starts with the name's key followed by a space, and the name has
-     no hard word (`CommandGrammar.hardWords`: close, quit, delete, send, empty, lock, …) and names no guarded verb
-     (`IrreversibleGuard.namesVerb`). Exact keys only: no prefix, near or contains match ever closes early.
+     name has no hard word (`CommandGrammar.hardWords`: close, quit, delete, send, empty, lock, …) and names no guarded
+     verb (`IrreversibleGuard.namesVerb`), and: for elements, apps and menus, the name's key is in the set and no other
+     key starts with the name's key followed by a space (exact keys only: no prefix, near or contains match); for a tab,
+     `TabMatch.best` finds an open tab, as the executor will (the word "tab" already ended the name, and spoken tab names
+     are usually the start of a page title, so the prefix rule does not apply).
 2. **`EndpointPolicy`**:
    - `wait(for:mode:frontmost:textFocused:known:)` gains `known: KnownTargets = .none`. In command mode, a parsed
      command that does not ask first, has no destructive action, is not a near miss (`GrammarMatch.kind`
@@ -57,17 +61,20 @@ This change:
 
 4. **`NoHandsMac/KnownTargetSources.swift`** (new): `KnownTargetSources`, a `Sendable` holder the merge window reads
    off the main actor, filled off the audio path:
-   - **Elements**: the executor's kept read (NH-204), its titles' keys, stamp and screens, set through a new
+   - **Elements**: the executor's kept read (NH-204), its titles, stamp and screens, set through a new
      `ActionExecutor.onKeptRead` hook called whenever `keptRead` changes. `current()` serves them only when
      `KeptRead.mayServe` holds at that moment (same app in front and followed, nothing notified, no key press, click or
-     scroll of the user's since the walk, same screens, at most 5 s old); otherwise `elements` is nil.
+     scroll of the user's since the walk, same screens, at most 5 s old); otherwise `elements` is nil. The screens it
+     compares with are read on the main actor at `start()` and when the displays change.
    - **Apps**: running regular apps' names (kept current from `NSWorkspace` launch and quit notices) and the names of
      installed apps (one scan of the same folders and Info.plist names `AXQuery.lookupApp` searches, in a detached task
      at `start()`). `apps` is nil until the installed scan is done, so a running-only list never closes "open safari"
      while Safari Technology Preview is installed.
-   - **Menus**: the front app's menu titles from `MenuShortcutReader.read(pid:)`, read in a detached task after a
-     spoken menu command ran in that app, kept per pid (dropped when the app quits). The first menu command in an app
-     waits as today; later ones in it may close early.
+   - **Menus and tabs**: the front app's menu titles from `MenuShortcutReader.read(pid:)`, read in a detached task
+     after a spoken menu command ran in that app, and the front browser window's tab titles (`browserWindows()`), read
+     the same way after a tab command; kept per pid (dropped when the app quits). The first menu or tab command in an
+     app waits as today; later ones in it may close early. The executor reads the menu or the tab strip again when it
+     acts, so an old list can only change when a command closes, never what it does.
    - `current() -> KnownTargets`.
 5. **`VoicePipeline`**:
    - The merge window's `wait` closure passes `known: knownTargets.current()`.
@@ -96,7 +103,7 @@ This change:
 ### CLI
 
 7. **`speech-bench`** passes each entry's `known` to the replay. `scripts/speech-corpus.json` gives known targets to
-   the click, open and menu phrases, and adds two phrases that must still wait: "open safari" with Safari Technology
+   the click, open, menu and tab phrases, and adds two phrases that must still wait: "open safari" with Safari Technology
    Preview installed, and "click send".
 
 ### Docs
@@ -107,10 +114,10 @@ This change:
 ## Calls I made
 
 - **"switch to <app>" is not a grammar command** (it goes to the model), so the app family covers `open <app>`.
-- **Tab commands are already at the middle wait.** A tab name has to end on the word "tab" ("switch to the youtube
-  tab"), so the grammar itself closes the name and the policy gives `middle` today. Reading tab titles would need
-  AppleScript on the hot path or a new poller; it would change no wait, so tabs get no known set. The test table shows
-  them at `middle`.
+- **A tab only has to name an open tab.** A tab name ends on the word "tab", and people say the start of a page title
+  ("the youtube tab" for "YouTube - …"), so the elements' prefix rule would never close one. The tab family closes
+  when `TabMatch` (equal title, title starting with the words, title holding every word; no fuzzy guess) finds a tab in
+  the titles read after the last tab command in that browser.
 - **A name with a hard word or a guarded verb never closes early**, even when known and unique ("click send", "menu
   empty trash", "click close"): the ticket keeps close, quit, lock, send and empty on the full wait, and these words
   are the grammar's own list for the same purpose (NH-191's near-miss rules).
@@ -122,9 +129,11 @@ This change:
   additive).
 - **Installed apps are scanned once per `start()`**; an app installed while NoHands listens is added when it launches.
   Without the scan, `apps` is nil and "open …" waits as today.
-- **Menu titles are read after a menu command, not on every app switch.** A menu walk on each activation costs
-  Accessibility calls into every app the user touches; reading after a menu command costs one walk where the user
-  already uses menus. It uses `MenuShortcutReader` (one level in, 2 s and 1500-item budget) in a detached task.
+- **Menu and tab titles are read after a menu or tab command, not on every app switch.** A walk on each activation
+  costs Accessibility calls into every app the user touches; reading after a command costs one walk where the user
+  already uses menus or tabs. Menus use `MenuShortcutReader` (one level in, 2 s and 1500-item budget), tabs the
+  executor's own tab read (1.5 s budget), both in a detached task. The lists are not aged: the executor reads again
+  when it acts, so a stale list can only make a command close at the middle wait and then fail or find the same tab.
 - **Text deletions return to `middle` in command mode only.** In dictation, "scratch that" and "delete word" waited
   the full silence before NH-205 too (NH-205 as-built), and they stay there. "Delete the last sentence" and
   "delete line" join the four deletions the ticket names: the same undo reverses them, and before NH-205 they closed
@@ -142,10 +151,10 @@ This change:
 Table tests, one per rule (`AGENTS.md` § Testing):
 
 - `KnownTargetsTests`: unique exact target closes; a target that is a prefix of another does not; no set; a name not
-  in the set; each family (element, app, menu) and a tab command; a near-miss match and a hard-word name never close;
+  in the set; each family (element, app, menu, tab); a near-miss match and a hard-word name never close;
   the key folds case, punctuation and accents.
 - `EndpointPolicyTests`: the text deletions wait `middle` and the destructive commands do not (rows changed and
-  added); a known target turns "click save", "open safari" and "menu save as" from `long` to `middle`.
+  added); a known target turns "click save", "open notes", "menu save as" and a named tab from `long` to `middle`.
 - `NoHandsMacTests`: `KnownTargetSources` serves the executor's kept read only while it is fresh (a notice, an app
   switch, age), and apps only after the installed scan; the recognizer loop clears the row of an abandoned speech
   after its queued partial; a dropped closed utterance clears the pending merge's wait; an echoed stop partial

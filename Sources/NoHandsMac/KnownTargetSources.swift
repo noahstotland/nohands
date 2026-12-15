@@ -20,22 +20,24 @@ final class KnownTargetSources: Sendable {
     }
     private struct State: Sendable {
         var kept: Kept?
+        /// The screens now, set on the main actor (at start and when the displays change): the kept read serves only
+        /// for the screens it was walked for.
+        var screens: [CGRect]
         var running: [String] = []
         var installed: [String]?
         var menus: [Int32: [String]] = [:]
         var tabs: [Int32: [String]] = [:]
     }
-    private let state = OSAllocatedUnfairLock(initialState: State())
+    private let state: OSAllocatedUnfairLock<State>
     private let watcher: (any ScreenWatching)?
     private let hardware: (any HardwareInputReading)?
-    private let screens: @Sendable () -> [CGRect]
     private let frontmostPID: @Sendable () -> Int32?
 
-    init(watcher: (any ScreenWatching)?, hardware: (any HardwareInputReading)?, screens: @escaping @Sendable () -> [CGRect],
+    init(watcher: (any ScreenWatching)?, hardware: (any HardwareInputReading)?, screens: [CGRect],
          frontmostPID: @escaping @Sendable () -> Int32? = { NSWorkspace.shared.frontmostApplication?.processIdentifier }) {
+        self.state = OSAllocatedUnfairLock(initialState: State(screens: screens))
         self.watcher = watcher
         self.hardware = hardware
-        self.screens = screens
         self.frontmostPID = frontmostPID
     }
 
@@ -45,7 +47,7 @@ final class KnownTargetSources: Sendable {
         var elements: [String]?
         if let k = s.kept, let watcher,
            KeptRead.mayServe(k.stamp, log: watcher.log(), frontmost: watcher.frontmostPID(), nowMs: watcher.nowMs(),
-                             sameScreens: k.screens == screens(), inputAgoMs: Self.inputAgoMs(hardware)) {
+                             sameScreens: k.screens == s.screens, inputAgoMs: Self.inputAgoMs(hardware)) {
             elements = k.titles
         }
         let pid = frontmostPID()
@@ -59,6 +61,7 @@ final class KnownTargetSources: Sendable {
         state.withLock { $0.kept = kept }
     }
 
+    func setScreens(_ screens: [CGRect]) { state.withLock { $0.screens = screens } }
     func setRunning(_ names: [String]) { state.withLock { $0.running = names } }
     func setInstalled(_ names: [String]) { state.withLock { $0.installed = names } }
     func setMenus(_ titles: [String], pid: Int32) { state.withLock { $0.menus[pid] = titles } }

@@ -256,7 +256,7 @@ import NoHandsCore
         self.harness = harness
         let grammar = CommandGrammar(config: config.grammarConfig)
         self.mergeGrammar = OSAllocatedUnfairLock(initialState: grammar)
-        let known = KnownTargetSources(watcher: executor.watcher, hardware: executor.hardware, screens: { [ax] in ax.screenRectsCG() })
+        let known = KnownTargetSources(watcher: executor.watcher, hardware: executor.hardware, screens: ax.screenRectsCG())
         self.knownTargets = known
         executor.onKeptRead = { known.kept($0) }
         self.modeMachine = ModeMachine(grammar: grammar, attention: config.attentionGate, macros: config.macros)
@@ -282,13 +282,18 @@ import NoHandsCore
         pendingRunner?.packs = packs
     }
 
-    /// Keeps the app names current for the known-target close: the running apps now and at each launch or quit, and a
-    /// scan of the installed apps in the background at each start.
+    /// Keeps the known-target close's lists current: the screens now and when the displays change, the running apps now
+    /// and at each launch or quit, and a scan of the installed apps in the background at each start.
     private func watchApps() {
-        knownTargets.setRunning(KnownTargetSources.runningAppNames())
-        let known = knownTargets
+        let known = knownTargets, ax = self.ax
+        known.setScreens(ax.screenRectsCG())
+        known.setRunning(KnownTargetSources.runningAppNames())
         Task.detached { known.setInstalled(KnownTargetSources.installedAppNames()) }
         guard appWatchers.isEmpty else { return }
+        appWatchers.append(NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { known.setScreens(ax.screenRectsCG()) }
+        })
         let center = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
             appWatchers.append(center.addObserver(forName: name, object: nil, queue: .main) { note in
