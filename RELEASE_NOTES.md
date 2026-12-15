@@ -1,5 +1,11 @@
 # Release notes
 
+## 2026-12-15 Fix the flaky pipeline test and the review leftovers (NH-231) (#232)
+
+Merged 2026-12-15 09:16 UTC.
+
+A near miss of "stop" said while a task runs is no longer run as a new request when the task happens to end just before NoHands gets to it, and one stop shows one row. A task can no longer minimize or maximize a window unless your request says so (minimize or hide; zoom, maximize or full screen).
+
 ## 2026-12-15 use the audio to choose between commands and on-screen names (NH-219) (#226)
 
 Merged 2026-12-15 08:37 UTC.
