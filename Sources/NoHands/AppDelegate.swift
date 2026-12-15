@@ -21,6 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let harnessItem = NSMenuItem(title: "Harness: checking…", action: nil, keyEquivalent: "")
     private let claudeItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let claudeUsageItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    private let taskScreenshotsItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let checkClaudeItem = NSMenuItem(title: "Check Claude connection", action: #selector(checkClaude), keyEquivalent: "")
     private let loginItem = NSMenuItem(title: "Start at Login", action: #selector(loginItemClicked), keyEquivalent: "")
     private let statusBarItem = NSMenuItem(title: "Status Bar", action: nil, keyEquivalent: "")
@@ -157,7 +158,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         recentItem.submenu = recentMenu
         rebuildRecentMenu()
-        for item in [stateItem, configItem, NSMenuItem.separator(), transcriptItem, recentItem, viewLogsItem, localModelItem, harnessItem, claudeItem, claudeUsageItem, checkClaudeItem, NSMenuItem.separator(),
+        for item in [stateItem, configItem, NSMenuItem.separator(), transcriptItem, recentItem, viewLogsItem, localModelItem, harnessItem, claudeItem, claudeUsageItem, taskScreenshotsItem, checkClaudeItem, NSMenuItem.separator(),
                      pauseItem, retryItem, accessibilityItem, screenRecordingItem, micItem, NSMenuItem.separator(), loginItem, statusBarItem, speakItem, packsItem, backendItem, claudeKeyItem, openConfigItem,
                      NSMenuItem.separator(), quit] {
             menu.addItem(item)
@@ -193,7 +194,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         retryItem.isHidden = !state.showsRetry
         configItem.isHidden = !configInvalid
         accessibilityItem.isHidden = axGranted
-        screenRecordingItem.isHidden = !config.visionEnabled || Permissions.screenRecordingGranted()
+        screenRecordingItem.isHidden = !(config.visionEnabled || config.conversationScreenshotsEnabled) || Permissions.screenRecordingGranted()
         micItem.isHidden = !micDenied
         pauseItem.isHidden = pipeline == nil
         let isLocal = config.effectiveBackend == .local
@@ -232,6 +233,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let usageLine = config.effectiveBackend == .claude ? ClaudeUsageMeter.shared.total.menuLine : nil
         claudeUsageItem.title = usageLine ?? ""
         claudeUsageItem.isHidden = usageLine == nil
+        // Whether each conversation step sends a picture of the focused window (NH-206; `taskScreenshots`).
+        taskScreenshotsItem.title = "Task screenshots: " + (config.conversationScreenshotsEnabled ? "on" : "off")
+        taskScreenshotsItem.isHidden = config.effectiveBackend != .claude || config.taskLoop == .classic
         checkClaudeItem.action = claudeChecking || !ClaudeStatus.hasKey(config) ? nil : #selector(checkClaude)
     }
 
