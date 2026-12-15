@@ -5,7 +5,9 @@ public enum NumberWords {
         "zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
         "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13,
         "fourteen": 14, "fifteen": 15, "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19,
-        "to": 2, "too": 2, "for": 4,
+        // Homophones the recognizer writes for a number word, read only where a number is expected. Not "free",
+        // "tree" or "sicks": those are plausible names after "click", where a number wins.
+        "won": 1, "to": 2, "too": 2, "tu": 2, "for": 4, "fore": 4, "ate": 8,
     ]
     private static let tens: [String: Int] = [
         "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50,
@@ -13,7 +15,8 @@ public enum NumberWords {
     ]
 
     /// Parses a run of tokens as a cardinal number. Accepts digits ("42"), words ("forty two", "one hundred five"),
-    /// and in-slot homophones ("to"/"too" → 2, "for" → 4). Returns nil if the tokens are not a number.
+    /// and in-slot homophones ("won" → 1, "to"/"too"/"tu" → 2, "for"/"fore" → 4, "ate" → 8). Returns nil if the tokens
+    /// are not a number.
     public static func parse(_ tokens: [String]) -> Int? {
         if tokens.count == 1, !tokens[0].isEmpty, tokens[0].allSatisfy({ $0.isASCII && $0.isNumber }) {
             return Int(tokens[0])
@@ -57,8 +60,14 @@ public enum NumberWords {
         return total + rest
     }
 
+    /// A token that is a number on its own wherever it appears: digits or a number word, not a homophone ("to").
+    static func isNumeral(_ token: String) -> Bool {
+        token.contains(where: \.isNumber) || (tens[token] != nil) || token == "hundred"
+            || (units[token] != nil && !["won", "to", "too", "tu", "for", "fore", "ate"].contains(token))
+    }
+
     /// Longest prefix of `tokens` that parses as a number, with the remainder.
-    /// Homophones ("to", "too", "for") count as numbers, so ["to", "fit"] yields (2, ["fit"]).
+    /// Homophones ("to", "won", "ate" and the rest) count as numbers, so ["to", "fit"] yields (2, ["fit"]).
     /// Only call this where a number is expected, never on arbitrary text.
     public static func leadingNumber(in tokens: [String]) -> (value: Int, rest: [String])? {
         var n = tokens.count

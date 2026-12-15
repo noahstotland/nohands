@@ -12,15 +12,32 @@ public enum StopWords {
     private static let fillerTokens: Set<String> = [
         "um", "uh", "er", "oh", "no", "wait", "please", "ok", "okay", "now", "it", "that", "the", "task",
     ]
+    /// Words that may come before "stop" or "stopped" ("just stop", "hey stop").
+    private static let leadTokens: Set<String> = ["um", "uh", "er", "oh", "no", "wait", "please", "ok", "okay", "alright", "all", "right", "just", "hey", "so"]
+    /// Words that may follow "stop" or "stopped" in a stop ("stop doing that", "stop everything", "stop right now").
+    /// Any other word gives "stop" its own object ("stop dictating", "stop the music", "stop the timer").
+    private static let afterStopTokens: Set<String> = [
+        "doing", "that", "this", "it", "everything", "all", "right", "now", "there", "please", "the", "task", "stop",
+        "already", "immediately", "talking", "moving",
+    ]
+    private static let maxWordsAfterStop = 3
 
-    /// An exact stop phrase, or a phrase made only of stop words and fillers with at least one stop word
-    /// ("Stop, stop!", "no stop", "um stop"). "stop dictating" or "stop the music" are not stops.
+    /// An exact stop phrase; a phrase made only of stop words and fillers with at least one stop word ("Stop, stop!",
+    /// "no stop", "um stop"); "no no no"; or, after "just", "hey" and the like, "stop" or "stopped" and at most three of
+    /// `afterStopTokens` ("stop doing that", "stop everything", "stopped"). "stop dictating", "stop the music" and
+    /// "it stopped working" are not stops.
     public static func isStop(_ transcript: String) -> Bool {
         let phrase = CommandGrammar.normalize(transcript).joined(separator: " ")
         if phrases.contains(phrase) { return true }
         let tokens = phrase.replacingOccurrences(of: "never mind", with: "nevermind").split(separator: " ").map(String.init)
-        return tokens.contains(where: stopTokens.contains)
-            && tokens.allSatisfy { stopTokens.contains($0) || fillerTokens.contains($0) }
+        if tokens.contains(where: stopTokens.contains), tokens.allSatisfy({ stopTokens.contains($0) || fillerTokens.contains($0) }) {
+            return true
+        }
+        if tokens.count >= 3, tokens.allSatisfy({ $0 == "no" }) { return true }
+        let rest = tokens.drop(while: leadTokens.contains)
+        guard let first = rest.first, first == "stop" || first == "stopped" else { return false }
+        let after = rest.dropFirst()
+        return after.count <= maxWordsAfterStop && after.allSatisfy(afterStopTokens.contains)
     }
 }
 

@@ -24,6 +24,10 @@ public struct AppConfig: Codable, Equatable, Sendable {
     public var mergeWindowMs: Int = 500
     /// Same, when the transcript sounds unfinished ("click the", "open").
     public var mergeWindowUnfinishedMs: Int = 1500
+    /// Same, for a complete command that ends on a command word ("click", "hide", "find"). At most
+    /// `mergeWindowUnfinishedMs`. The app reads it once the pipeline passes it to `UtteranceMerger`; until then the
+    /// merger's own default (also 600) applies.
+    public var mergeWindowCompleteMs: Int = 600
     public var gridColumns: Int = 10
     public var gridRows: Int = 8
     public var moveStepPx: Int = 50
@@ -108,7 +112,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case anthropicAPIKey, intentModel, intentEffort, asrModelVersion, silenceMs, earlySilenceMs, mergeWindowMs, mergeWindowUnfinishedMs
+        case anthropicAPIKey, intentModel, intentEffort, asrModelVersion, silenceMs, earlySilenceMs, mergeWindowMs, mergeWindowUnfinishedMs, mergeWindowCompleteMs
         case gridColumns, gridRows, moveStepPx, scrollStepLines, pointerGlideMs, stopOnUserInput
         case intentBackend, localModel, ollamaURL
         case maxTaskSteps, maxMediaTaskSteps, llmDeadlineMs, settleMs, settleQuietMs, maxObservedElements
@@ -130,6 +134,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         d.earlySilenceMs = try c.decodeIfPresent(Int.self, forKey: .earlySilenceMs) ?? d.earlySilenceMs
         d.mergeWindowMs = try c.decodeIfPresent(Int.self, forKey: .mergeWindowMs) ?? d.mergeWindowMs
         d.mergeWindowUnfinishedMs = try c.decodeIfPresent(Int.self, forKey: .mergeWindowUnfinishedMs) ?? d.mergeWindowUnfinishedMs
+        d.mergeWindowCompleteMs = try c.decodeIfPresent(Int.self, forKey: .mergeWindowCompleteMs) ?? d.mergeWindowCompleteMs
         d.gridColumns = try c.decodeIfPresent(Int.self, forKey: .gridColumns) ?? d.gridColumns
         d.gridRows = try c.decodeIfPresent(Int.self, forKey: .gridRows) ?? d.gridRows
         d.moveStepPx = try c.decodeIfPresent(Int.self, forKey: .moveStepPx) ?? d.moveStepPx
@@ -197,6 +202,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         config.earlySilenceMs = min(max(config.earlySilenceMs, 0), 3000)
         config.mergeWindowMs = min(max(config.mergeWindowMs, 0), 5000)
         config.mergeWindowUnfinishedMs = min(max(config.mergeWindowUnfinishedMs, config.mergeWindowMs), 5000)
+        config.mergeWindowCompleteMs = min(max(config.mergeWindowCompleteMs, 0), config.mergeWindowUnfinishedMs)
         config.maxTaskSteps = min(max(config.maxTaskSteps, 1), 30)
         config.maxMediaTaskSteps = min(max(config.maxMediaTaskSteps, 1), 30)
         config.llmDeadlineMs = min(max(config.llmDeadlineMs, 2000), 60000)

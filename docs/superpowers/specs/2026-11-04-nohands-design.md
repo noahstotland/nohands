@@ -30,7 +30,7 @@ The menu bar shows `CMD` / `DICT` / `ZZZ`. The menu has Start at Login, Status B
 
 ## 5. Command grammar and dictation
 
-Input is lowercased and stripped of `.,!?`. In a number slot "to"/"too" mean 2 and "for" means 4.
+Input is tidied first (hesitations, a leading "okay"/"so"/"please" and a closing "please"/"thanks" dropped), then lowercased and stripped of `.,!?`; if that fails, a folded form (hyphens, accents, compound spellings) is tried, then in command mode a near miss of one phrase (NH-191, `docs/voice-commands.md`). In a number slot "won" means 1, "to"/"too"/"tu" mean 2, "for"/"fore" mean 4 and "ate" means 8.
 
 | Phrase | Action |
 |---|---|
@@ -71,7 +71,7 @@ The voice command table in `docs/voice-commands.md` is the user-facing list; the
 
 - **Grid:** 10×8 on the screen with the pointer, cells 1–80; zoomed cells are about 15×12 px.
 - **Labels:** numbered badges on actionable accessibility elements of the frontmost app: named ones plus untitled controls (buttons, pop-ups, checkboxes, radios, fields, sliders, links, tabs), each covering only its visible part (clipped to its window, scroll area and web page). Elements of a window behind the focused one that it wholly covers are dropped; floating panels never are. Depth limit 30, budget 150 ms and 2000 nodes (a browser, or any app that ships an Electron or Chromium framework: 600 ms and 5000, web area first, with `AXManualAccessibility` set). Deduplicated by frame, ordered menu bar, overlays (sheet, popover, open menu), focused window, other windows, then capped at 200.
-- **By name:** `click <name>` matches title, description or value: exact, then prefix, then contains.
+- **By name:** `click <name>` matches title, description or value: exact, then a near miss of one title (two close titles click neither; Send, Delete, Quit, Cancel and similar titles are never near-matched), then prefix, then contains (3 characters or more); a trailing `button`, `link`, `field`, `checkbox` or `icon` is dropped when nothing matched.
 - **Typing:** `CGEvent` Unicode events, at most 20 UTF-16 units per chunk, split on `Character` boundaries so emoji are never torn. No clipboard use.
 
 ## 7. LLM intent resolution
