@@ -25,7 +25,7 @@ This change fixes that at the text level, in pure Core code with table tests:
   - hesitations anywhere: `uh`, `um`, `umm`, `uhm`, `er`, `erm`, `ah`, `hmm`, `mm`;
   - a leading run of `okay`, `ok`, `please`, `so`, `now`, `just`, `alright`;
   - a trailing `please`, `thanks`, `thank you`.
-  After a leading `type` or `spell` nothing is touched (typed words are the user's, and `spell` must fail whole on a bad token). If tidying would leave nothing, the transcript is kept.
+  After a lead that takes the user's own words (`type`, `spell`, `select`, `delete`, `replace`, `go before`, `go after`, `find`, `search`, `menu`, `translate`, `rewrite`, `say`) only the leading run is dropped: typed words are the user's, `spell` must fail whole on a bad token, and `go after thanks` looks for "thanks". If tidying would leave nothing, the transcript is kept.
 - `fold(_ transcript: String) -> String`: the matching form of a tidy transcript: lowercased; diacritics folded (`é` to `e`); ASR punctuation (`.,!?;"`) dropped; a hyphen, en or em dash, or colon between two word characters becomes a space (`Right-click`, `page-down`, `Command-S`, `wi-fi`); then the compound table rewrites whole-word runs to the grammar's spelling: `fullscreen` to `full screen`, `screen shot` to `screenshot`, `back space` to `backspace`, `pageup`/`pagedown` to `page up`/`page down`, `doubleclick`/`rightclick` to `double click`/`right click`, `left click` to `click`, `un mute`/`un do`/`re do` to `unmute`/`undo`/`redo`, `spot light` to `spotlight`, `lockscreen` to `lock screen`, `nevermind` to `never mind`.
 
 ### 2. The grammar uses it (`CommandGrammar.swift`)
@@ -50,19 +50,20 @@ Rule changes inside the chain:
 
 `enum PhoneticKey`: a small in-house Metaphone-style encoder, no dependency. Per word: letters only; silent leads (`kn`, `gn`, `pn`, `wr`) lose their first letter; `ph` to F, `th` to T, `sh`/`ch`/`tch` and `j` and soft `g` to X, `ck`/`q`/hard `c`/`g`/`k` to K, `x` to KS; voicing and place pairs share a code (p/b P, t/d T, f/v F, s/z and soft c S, m/n N); `gh`, `h`, `w`, `y` and vowels drop, except a leading vowel (A); repeated codes inside a word collapse. A phrase key is its word keys joined with no separator, so a word-boundary shift (`scrolled own` / `scroll down`) gives the same key.
 
-`enum NearMatch`: `best(heard:among:) -> NearMatch.Result?` over candidates `(phrase, payload)`. For each candidate it computes `p`, the edit distance between phrase keys, and `e`, the edit distance between the letters with spaces removed. A candidate is close when:
+`enum NearMatch`: `best(heard:among:) -> NearMatch.Hit?` over candidates `(phrase, payload)`; each candidate's letters, key and word count are worked out once. For each candidate it computes `p`, the edit distance between phrase keys, and `e`, the edit distance between the letters with spaces removed. A candidate is close when:
 
 - its letters number at least 4 (no near match for `up`, `tab`, `cut`, `end`), and
-- `p == 0` and `e <= ceil(0.3 × letters)` (a homophone spelled differently: `rite click`), or `p <= 1` and `e <= 1` for 4 to 6 letters, `e <= 2` for 7 to 11, `e <= 3` for 12 or more, and
+- `p == 0`, the same number of words, letter counts at most one apart and `e <= ceil(0.3 × letters)` (a homophone spelled differently: `rite click`), or `p <= 1` and `e <= 1` for 4 to 6 letters, `e <= 2` for 7 to 11, `e <= 3` for 12 or more, and
 - the word counts differ by at most one.
 
-Score `3p + e`. The best close candidate wins only when every other close candidate with different actions scores at least 2 more (synonyms such as `reload` and `refresh` are not rivals). The result carries the phrase, its score and the runner-up's score, so a later ticket can feed it several recognizer alternatives and weigh a confidence.
+Score `3p + e`. The best close candidate wins only when every other close candidate with a different payload (here: different actions) scores at least 2 more (synonyms such as `reload` and `refresh` are not rivals). The result carries the phrase, its score and the runner-up's score, so a later ticket can feed it several recognizer alternatives and weigh a confidence.
 
-`CommandGrammar` calls it after both exact passes fail, on the folded tokens, with these candidates: every global table key, the fixed pattern phrases (`scroll up|down|left|right`, `move up|down|left|right`, `move to center`, `skip ahead|forward|back|backward`, `volume up|down`, `turn it up|down`, `scroll to top|bottom`, `first tab`, `last tab`, `list tabs`), and the frontmost app's pack phrases. It also tries a number-slot form: when the words after a one- or two-word head parse as a number, the head is matched against `click`, `double click`, `right click`, `triple click`, `middle click`, `move to`, `zoom`, `tab` (`clique twelve`, `klick 5`, `room 35`), and the corrected phrase runs through the rules.
+`CommandGrammar` calls it (`CommandGrammar+Near.swift`) after both exact passes fail, on the folded tokens, with these candidates: every global table key, the fixed pattern phrases (`scroll up|down|left|right`, `move up|down|left|right`, `move to center`, `skip ahead|forward|back|backward`, `volume up|down`, `turn it up|down`, `scroll to top|bottom`, `first tab`, `last tab`, `list tabs`), and the frontmost app's pack phrases (built-in packs worked out once). Destructive phrases stay in the set as rivals: when the closest phrase is one the rules below refuse, nothing runs, so `sent message` in Mail (closest to `send message`, which asks first) is not passed on to `sent messages`. A candidate that the heard words are the start of (`zoom` for `zoom in`) is dropped: the rest may still be coming. It also tries a number-slot form: when the words after a one- or two-word head parse as a number, the head is matched against `click`, `double click`, `right click`, `triple click`, `middle click`, `move to`, `zoom` (`klick 5`, `clik twelve`, `room 35`), and the corrected phrase runs through the rules.
 
 Never approximated:
 
-- a stop phrase (`StopWords.isStop`), and a transcript that ends on a dangling word (`UtteranceMerger.isUnfinished`), so a half-said `zoom …` does not become `zoom in`;
+- a stop phrase (`StopWords.isStop`), and a transcript that ends on a function word (`the`, `to`, `and`, … from `UtteranceMerger.functionWords`);
+- a whole-phrase match when the words hold a number (digits or a number word, not a homophone such as `to`): `volume up 11` is out of range, not `volume up`, and stays the model's;
 - a candidate that is destructive or hard to undo: any action `ShortcutGuard.blocked(_, goal: "")` refuses (command-W, command-Q, `close_app`, close or quit menu items); a phrase whose words name an irreversible verb (`IrreversibleGuard.namesVerb`: send, delete, remove, pay, …); a phrase with `close`, `quit`, `delete`, `remove`, `trash`, `clear`, `erase`, `empty`, `lock`, `kill`, `interrupt`, `archive`, `junk` or `mark`; any `Asks first` phrase (global or pack); actions that delete text or press Delete or Forward Delete, cut, lock the screen, empty the trash, close other tabs, change the mode, or hold the mouse button.
 
 Dictation never reaches it: `ModeMachine` only calls `match` in command mode, and dictation keeps its own exact checks.
@@ -72,7 +73,7 @@ Dictation never reaches it: `ModeMachine` only calls `match` in command mode, an
 `LabelAssigner.match(named:in:) -> NameMatch?` ranks visible elements by title (lowercased, diacritics folded, punctuation and a trailing `…` dropped):
 
 1. exact title (first in walk order wins, as today);
-2. near: `NearMatch` over the titles, same thresholds but `p <= 1` and `e <= 1` up to 8 letters (`sign in` never reaches `Sign up`); several elements with the same title count as one name. A title that names an irreversible verb or close/quit (`Send`, `Delete`, `Quit`) is never a near candidate;
+2. near: `NearMatch` over the titles, same thresholds but `p <= 1` and `e <= 1` up to 8 letters (`sign in` never reaches `Sign up`); several elements with the same title count as one name. A title that names an irreversible verb or a word of the grammar's hard-word list (close, quit, delete, clear, …: `Send`, `Delete`, `Quit`) is never a near candidate;
 3. prefix, then contains, only for a name of 3 or more characters (`click a` no longer clicks the first title with an `a`).
 
 If the name ends in a role word (`button`, `link`, `field`, `checkbox`, `icon`) and nothing matched, it is tried again without it (`click the send button` finds `Send`).
@@ -108,12 +109,14 @@ The pipeline already releases a stop alone and never merges it; nothing there ch
 - **Bare chords parse** (`command s`). The ticket asks for `command plus s` and `Command-S`; the press rule already accepts the same chords after `press`, so the bare form adds no new reach. Added to the voice command table.
 - **Approximate matching lives inside `match`,** not in a new call, so `ModeMachine` (not this ticket's file) and the merge buffer's completeness check get it unchanged. It is command mode only because only command mode calls `match`.
 - **Mode changes and `hold click` are never approximated.** A wrong mode or a held button turns every following command into typing or a drag, which is hard to undo by voice.
-- **The number-slot near match covers click, move to, zoom and tab only.** Those are the commands said most often with a number; names after `click` are not approximated in the head (the name lookup does its own near matching).
+- **The number-slot near match covers click, move to and zoom only** (`tab` has 3 letters, under the 4-letter floor). Those are the commands said most often with a number; names after `click` are not approximated in the head (the name lookup does its own near matching).
 - **Homophones `free`, `tree` and `sicks` are left out** of `NumberWords`: they are plausible element names after `click`, and a number wins over a name there.
 - **Short hold only on command words,** not every dangling word. `delete the` parses (filler table) and must not press Delete 600 ms into a pause. The ticket's "a complete command that ends in a dangling word" is read as the brief's list (`click`, `zoom`, `hide`, `find` and the like).
 - **The new key is not passed by the app yet.** The brief forbids editing `VoicePipeline.swift` and `NoHandsMac`; the merger's default (600 ms) applies in the app, and `mergeWindowCompleteMs` is read by `AppConfig` and takes effect once those two call sites pass it (a one-line change each, left to the streaming ticket). `docs/configuration.md` says so.
 - **Near names never reach an irreversible title.** "click sand" must not press Send; those titles need the exact name, a prefix or a number.
 - **An ambiguous near name fails in `TargetResolver` with a hint** instead of guessing, but `find(named:)` still lets prefix and contains try, so names that matched before keep matching.
+- **Destructive phrases are rivals, not just left out.** Leaving them out would pass a near miss of `close tab` or `send message` on to the next closest phrase; keeping them in and refusing when one is closest is safer and is what the destructive walk checks.
+- **A number blocks the whole-phrase near match.** Out-of-range counts (`volume up 11`, `skip ahead 601 seconds`) are pinned to go to the model; dropping the number to reach `volume up` would be wrong.
 - **`stop` + three words, not `cancel` + three words.** "cancel the subscription" during a task is more likely a new request than a stop.
 - **New stop exceptions** (`spoken`, `feedback`, `screen`, `recording`, `sharing`, …) beyond the ticket's three: phrases with an object that is not the task keep going to the grammar or the model.
 
@@ -121,9 +124,9 @@ The pipeline already releases a stop alone and never merges it; nothing there ch
 
 Table-driven, one test per rule (Swift Testing, `Tests/NoHandsCoreTests`):
 
-- `CommandGrammarTests`: canonical form (rows the old code got wrong: `Right-click.`, `Double-click.`, `Fullscreen.`, `Screen shot.`, `Back space.`, `Page-down.`, `Press Command-S.`, `command plus s`, `um, click save`, `okay go back please`); click phrasing (`click on save`, `click the save`, `click number five`, `click on 5`, `click on`); number homophones in a slot and not outside one; approximate matches by error class (voicing, place, vowel reduction, final-consonant loss, boundary shift, homophone) with their kind; approximate refusals (short phrases, ambiguity, stops, dangling ends, pattern-free long sentences); every documented phrase in the current tests keeps its action.
-- A destructive walk: for every destructive global phrase and every built-in pack `Asks first` phrase, every one-edit letter neighbour (deletion, substitution, insertion, transposition) is matched, and no approximate match carries a destructive action.
-- `PhoneticKeyTests` folded into the same table: pairs that must share a key and pairs that must not.
+- `CommandMatchingTests` (new): canonical form (rows the old code got wrong: `Right-click.`, `Double-click.`, `Fullscreen.`, `Screen shot.`, `Back space.`, `Page-down.`, `Press Command-S.`, `command plus s`, `um, click save`, `okay go back please`); click phrasing (`click on save`, `click the save`, `click number five`, `click on 5`, `click on`); number homophones in a slot and not outside one; approximate matches by error class (voicing, place, vowel reduction, final-consonant loss, boundary shift, homophone) with their kind; approximate refusals (short phrases, ambiguity, stops, dangling ends, pattern-free long sentences); every documented phrase in the current tests keeps its action.
+- A destructive walk: for every destructive global phrase and every built-in pack phrase that asks first or names close, quit, delete, trash, send, clear, empty, lock or interrupt, every one-edit neighbour (deletion, transposition, and a substitution or insertion of one letter of each sound class or a space) is matched, and no approximate match carries a destructive action or asks first.
+- In the same file: pairs that must share a sound key and pairs that must not; `NearMatch` needs one clear winner (ties, synonyms, short phrases).
 - `LabelAssignerTests`: the ranking table (exact, unique near, ambiguous near, irreversible title, short names, role word).
 - `TargetResolverTests`: an ambiguous near name fails with the hint.
 - `TaskGuardsTests`: the stop table, new stops and kept meanings.

@@ -165,7 +165,7 @@ A pack with any problem is rejected whole, and the error names the first rule br
 - More than 200 commands, 500 phrases in all, or 8 actions in one command; a command with no phrases or no actions.
 - A phrase over 60 characters or 8 words, empty once punctuation is stripped, or repeated (after lowercasing and dropping `. , ! ?`).
 - A control character in any text.
-- A **reserved phrase**: "stop" and the other stop phrases, and every phrase that changes mode or lets go of the mouse ("go to sleep", "wake up", "dictation mode", "stop dictating", "release click", "hide numbers", "cancel" and similar). Those belong to NoHands.
+- A **reserved phrase**: "stop" and the other stop phrases (any phrase that starts with "stop" and has at most three more words, unless "stop" has its own object as in "stop the music"), and every phrase that changes mode or lets go of the mouse ("go to sleep", "wake up", "dictation mode", "stop dictating", "release click", "hide numbers", "cancel" and similar). Those belong to NoHands.
 - A command with more than 2 key presses that have no command or option, because single keys add up to typed text. Control-letter chords count toward the 2; only command and option chords are exempt.
 - A return-like press after a `menu_item`, or after any chord containing command, in the same command: `return` or `space` with any modifiers (option-return too), control-m or control-j. It could press the button the item or shortcut opened.
 - An `open_app` or `open_url` that is not the last action, since focus leaves the pack's app.
