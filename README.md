@@ -19,6 +19,12 @@ mic → Silero VAD → Parakeet speech recognition (on-device)
 
 A deterministic grammar matches common commands in under a millisecond. Anything it does not understand runs as a task: the model looks at the frontmost app, picks a step, and repeats until done ([Tasks](docs/tasks.md)). Saying "stop" always halts the task. "show numbers" labels clickable elements and "grid" overlays a numbered grid, so you can click anything by number.
 
+## Download
+
+Not a developer? Download the disk image from the [latest release](https://github.com/noahstotland/nohands/releases/latest), drag NoHands into Applications and open it. A Setup Assistant walks you through permissions and the optional AI model, with no Terminal needed. Step by step: [Install NoHands](docs/installing.md).
+
+The rest of this page is for building from source.
+
 ## Requirements
 
 - Apple Silicon Mac, macOS 14 or later
@@ -26,7 +32,7 @@ A deterministic grammar matches common commands in under a millisecond. Anything
 - Microphone and Accessibility permissions (plus Screen Recording for task screenshots with Claude, `taskScreenshots`, or `visionFallback`)
 - Optional, for natural-language commands: an Anthropic API key, or a local model through [Ollama](https://ollama.com) (no key, about 2-5 GB of free RAM)
 
-## Install and first run
+## Build and first run
 
 ```bash
 scripts/bundle.sh && open build/NoHands.app
@@ -35,6 +41,8 @@ scripts/bundle.sh && open build/NoHands.app
 The first time, it asks whether to set up Ollama and the local model for natural-language commands. Press Enter to accept, and it runs `scripts/setup-local-model.sh` after the build (2-5 GB). It asks once per Mac and doesn't ask if the model is already there. `--local-model` or `--no-local-model` answers without asking.
 
 Build from an up-to-date `main`. The first build downloads and compiles [FluidAudio](https://github.com/FluidInference/FluidAudio), and the speech models download on first use. NoHands is a menu-bar app with no Dock icon. The menu bar shows `CMD`, `DICT` or `ZZZ` for the mode.
+
+A fresh install opens the **Setup Assistant** (also under **Setup Assistant…** in the menu). It asks for each permission below with an explanation, sets up Claude or the local model, and starts listening when you click **Start Using NoHands**. Without it:
 
 1. **Microphone:** macOS asks at start. If you say no, the menu shows "Microphone denied" with an item that opens Settings.
 2. **Accessibility:** enable NoHands under System Settings > Privacy & Security > Accessibility. A red "Grant Accessibility…" item shows until you do.
@@ -87,7 +95,9 @@ The full list of what is sent is in [Privacy](docs/privacy.md).
 ## More docs
 
 - [Voice commands](docs/voice-commands.md): every phrase
+- [Install NoHands](docs/installing.md): the download and Setup Assistant, for non-developers
 - [Using NoHands](docs/using-nohands.md): panels, permissions, signing, logs
+- [Releasing](docs/releasing.md): build, sign and notarize the disk image
 - [Configuration](docs/configuration.md): config keys and the local model
 - [App packs](docs/app-packs.md): add voice commands for more apps from a pack file or a signed pack registry, and publish your own registry
 - [Tasks](docs/tasks.md): how multi-step requests run, guards, the agent-desktop harness

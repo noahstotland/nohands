@@ -59,6 +59,7 @@ A missing `Tracker` row or a `TODO(...)` value means `linear`. Operations and ad
 - Build and run: `scripts/bundle.sh && open build/NoHands.app` (needs Microphone and Accessibility permissions on first run; see `README.md`).
 - Intent fixtures: `.build/debug/nohands-cli eval scripts/intent-eval.json` and `scripts/intent-eval-disfluent.json`. Never edit fixture expectations to make a test pass; fix the prompt or the grammar.
 - Local model setup: `scripts/setup-local-model.sh`.
+- Download for users: `scripts/make-installer.sh` writes `build/NoHands-<version>.dmg`. Sign and notarize with `DEVELOPER_ID` and `NOTARY_PROFILE` (see `docs/releasing.md`).
 
 ## Repo invariants
 
@@ -115,7 +116,7 @@ Read by the documenter subagent ([documenter.md](~/.collective-wisdom/docs/agent
 
 ## Environments and deploy
 
-No hosted environments. The app runs locally from `scripts/bundle.sh` and is distributed by hand (no release pipeline yet); Noah Stotland builds and installs it.
+No hosted environments. Developers run the app from `scripts/bundle.sh`. Users get the disk image from `scripts/make-installer.sh`, uploaded to a GitHub release by hand (`docs/releasing.md`); there is no automated release pipeline.
 
 ## Models
 
