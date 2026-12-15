@@ -19,10 +19,20 @@ public enum TaskOutcome: Equatable, Sendable {
 }
 
 /// Drives one spoken goal to completion: observe → resolve one step → act → settle → repeat.
-/// Guards: step cap (`maxTaskSteps`), repeat detection, `cancel()`.
+/// Guards: step cap (`maxTaskSteps`), repeat and alternation detection, `cancel()`. A `done` that came with actions is
+/// confirmed on the next screen (`confirmDone`), a reply that does not decode is not run, and a transient model failure
+/// is retried (`RetryPolicy`).
 @MainActor public final class TaskRunner {
     static let stepLimit = "step limit reached"
     static let repeating = "repeating the same action"
+    static let alternating = "going back and forth between two actions"
+    /// The row while a failed model call waits to be asked again (NH-194).
+    nonisolated static let retrying = "model busy, trying again"
+    /// A reply that was not run: the step's failure, which the model reads in History.
+    static let badReply = "reply not run: "
+    static let cutOff = "reply cut off at the token limit"
+    /// Bad replies in a row that end the task.
+    static let maxBadReplies = 2
     static let notPlaying = "not playing yet"
     static let pollInterval = 250
     static let minSettleMs = 300
@@ -79,6 +89,12 @@ public enum TaskOutcome: Equatable, Sendable {
     private let sleep: @Sendable (Duration) async -> Void
     /// Measures observation time (injected so tests are deterministic).
     private let now: @Sendable () -> ContinuousClock.Instant
+    /// The jitter of a retry wait, in 0..<1 (injected so tests are deterministic).
+    private let random: @Sendable () -> Double
+    /// Time spent reading the screen since the current settle began, for the step's `StepTiming`.
+    private var observedMs = 0
+    /// Whether the `done` the task is ending on may save a route (`DoneCheck`).
+    private var routeAllowed = false
 
     /// Which browser tabs and windows are the user's and which the task opened; one per task.
     private var ledger = TabLedger()
@@ -110,6 +126,8 @@ public enum TaskOutcome: Equatable, Sendable {
     public private(set) var stepsRun = 0
     /// Each step's settle wait in ms, in the order `onStep` reported them, for the current (or last) `run`.
     public private(set) var settleTimes: [Int] = []
+    /// Where each executed step's time went, in the same order, for the current (or last) `run`. Each is also logged.
+    public private(set) var stepTimings: [StepTiming] = []
     /// The in-flight resolve or execute; `cancel()` cancels it so an HTTP request or `wait` aborts.
     private var inFlight: Task<Void, Never>?
     /// Diagnostics hook (the CLI prints steps with it; the app leaves it nil). Called after each executed step with
@@ -138,6 +156,7 @@ public enum TaskOutcome: Equatable, Sendable {
                 observer: ScreenObserver, overlay: any OverlayPresenting,
                 sleep: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) },
                 now: @escaping @Sendable () -> ContinuousClock.Instant = { .now },
+                random: @escaping @Sendable () -> Double = { Double.random(in: 0..<1) },
                 harness: (any DesktopHarness)? = nil,
                 screenshots: (any ScreenshotProviding)? = nil,
                 routes: (any RouteStoring)? = nil) {
@@ -151,6 +170,7 @@ public enum TaskOutcome: Equatable, Sendable {
         self.overlay = overlay
         self.sleep = sleep
         self.now = now
+        self.random = random
     }
 
     /// Stops the running task at the next check (before a resolve or execute) and aborts the in-flight one.
@@ -187,6 +207,8 @@ public enum TaskOutcome: Equatable, Sendable {
         stepsRun = 0
         readText = false
         settleTimes = []
+        stepTimings = []
+        routeAllowed = false
         // A goal about playing media gets a longer budget: stream sites throw overlays and pop-unders first.
         let maxSteps = max(1, MediaGoal.matches(context) ? config.maxMediaTaskSteps : config.maxTaskSteps)
         trail = TaskTrail(maxSteps: maxSteps)
@@ -199,6 +221,9 @@ public enum TaskOutcome: Equatable, Sendable {
         lastSeen = nil
         var repeats = RepeatDetector(limit: 3)
         var askedAgainForMedia = false
+        var badReplies = 0
+        /// A step that said `done` with actions, waiting for the next reply to confirm it: its intent and readings.
+        var claimed: (intent: String, readings: [String])?
         // Observe once. Settle first only when that walk just exposed a Chromium page tree (it fills in ~0.5 s
         // later); otherwise the screen is already what the user sees and the model is asked at once.
         _ = observer.didJustExpose()   // clear a flag left over from a walk after the previous task's last step
@@ -211,8 +236,7 @@ public enum TaskOutcome: Equatable, Sendable {
         if taskHarness == .agentDesktop, config.agentDesktopTrace, let harness {
             sessionID = await harness.startSession(name: "nohands-\(Int(Date().timeIntervalSince1970))")
         }
-        var settleStart = ContinuousClock.now
-        pendingSurfaces = harness?.takeOpenSurfaces() ?? []
+        var settleStart = beginSettle()
         var first = await observeTimed(mode: mode)
         if taskHarness == .agentDesktop, !first.fromHarness {
             taskHarness = .native
@@ -240,8 +264,15 @@ public enum TaskOutcome: Equatable, Sendable {
             if isCancelled { return await finish(.stopped) }
         }
 
-        for n in 1...maxSteps {
+        var n = 0
+        steps: while true {
+            n += 1
+            // A `done` claimed on the last step still gets its one confirm call.
+            if n > maxSteps && claimed == nil { break }
             if isCancelled { return await finish(.stopped) }
+            let observeMs = observedMs
+            var modelMs = 0
+            var actMs = 0
             var planned: IntentStep?
             if engine != nil {
                 // A failed step (the executor, a guard, "not playing yet") ends the plan; the model sees that failure.
@@ -259,12 +290,13 @@ public enum TaskOutcome: Equatable, Sendable {
                 }
             }
             lastSeen = observation
-            var request = StepRequest(goal: goal, step: n, maxSteps: maxSteps, history: history, observation: observation,
-                                      earlier: earlier, pastRoute: lastMatched)
+            var request = StepRequest(goal: goal, step: min(n, maxSteps), maxSteps: maxSteps, history: history,
+                                      observation: observation, earlier: earlier, pastRoute: lastMatched)
             var step: IntentStep
             if let planned {
                 step = planned
             } else {
+                let asked = now()
                 // A picture of the focused window, only where the accessibility tree has just failed the model.
                 if screenshots != nil,
                    VisionTrigger.wantsPicture(lastFailure: history.last?.failure, lastActions: history.last?.actions ?? []) {
@@ -273,9 +305,23 @@ public enum TaskOutcome: Equatable, Sendable {
                 }
                 while true {
                     setPhase(.thinking)
-                    switch await resolveCancellable(request) {
+                    switch await resolveCancellable(request, step: n) {
                     case .step(let s): step = s
                     case .end(let outcome): return await finish(isCancelled ? .stopped : outcome)
+                    case .rejected(let intent, let reason):
+                        // Nothing of the reply runs; the model reads why on the next step, on the same screen.
+                        badReplies += 1
+                        if badReplies >= Self.maxBadReplies { return await finish(.failed(PipelineText.didntCatch)) }
+                        if n >= maxSteps { return await finish(.stuck(Self.stepLimit)) }
+                        let failure = Self.badReply + reason
+                        let shown = Self.clipped(intent.isEmpty ? "step \(n)" : intent, to: Self.questionLimit)
+                        PipelineLog.info("task: step \(n) reply not run (\(reason))")
+                        onStatus?(.running("step \(n) · \(shown) ✗ \(failure)"))
+                        trail.begin(number: n, intent: shown)
+                        trail.end(number: n, failure: failure)
+                        onTrail?(trail)
+                        record(StepRecord(intent: intent, actions: [], failure: failure))
+                        continue steps
                     }
                     // Stuck without a picture: look once and ask again at the same step (nothing ran, so no step is used).
                     guard step.status == .stuck, request.vision == nil, screenshots != nil, observation.surface == nil else { break }
@@ -284,7 +330,15 @@ public enum TaskOutcome: Equatable, Sendable {
                     if case .unavailable(let why) = picture { return await finish(.stuck("\(step.intent) (\(why))")) }
                     request.vision = picture
                 }
+                badReplies = 0
+                modelMs = Self.ms(asked.duration(to: now()))
             }
+            // The reply right after a claimed `done`: `done` with no actions confirms it; anything else refutes it and
+            // runs as an ordinary step. On the extra call past the cap only a confirmation ends well.
+            let confirming = claimed
+            claimed = nil
+            let confirms = step.status == .done && step.actions.isEmpty
+            if n > maxSteps, !confirms { return await finish(.stuck(Self.stepLimit)) }
             // A typed web address is opened instead, before anything records the step: History, repeat detection and
             // the task-tab mark all see the `open_url` that runs.
             step.actions = TypedAddressGuard.rewrite(step.actions, goal: goal)
@@ -312,15 +366,16 @@ public enum TaskOutcome: Equatable, Sendable {
                 onTrail?(trail)
                 record(StepRecord(intent: question, actions: [], userAnswer: String(said.prefix(Self.answerLimit))))
                 if n < maxSteps {
-                    settleStart = ContinuousClock.now
-                    pendingSurfaces = harness?.takeOpenSurfaces() ?? []
+                    settleStart = beginSettle()
                     (observation, labels) = await settle(mode: mode)
                     if !isCancelled { await annotateTabs(&observation) }
                     settled = settleStart.duration(to: .now)
                 }
                 continue
             case .continue, .done:
-                if repeats.record(step.actions) { return await finish(.stuck(Self.repeating)) }
+                if let loop = repeats.record(step.actions) {
+                    return await finish(.stuck(loop == .same ? Self.repeating : Self.alternating))
+                }
             }
 
             if isCancelled { return await finish(.stopped) }
@@ -335,6 +390,8 @@ public enum TaskOutcome: Equatable, Sendable {
             // A click by name is pointed at the element list the model read (list-dependent, so not in History).
             // The name each label has on this screen, for a saved route (the numbers mean nothing on a later screen).
             let titles = routes == nil ? [:] : labels.mapValues(\.title)
+            // What each label the step uses is called on this screen, for History.
+            let targets = Self.targets(step.actions, labels: labels, overlay: overlay.state)
             var actions = ElementNames.bind(step.actions, labels: labels, menuBarTitles: observation.menuBarTitles, goal: goal)
             var pointFailure: String?
             if case .image(let shot)? = request.vision, ScreenshotGeometry.holdsPoint(actions) {
@@ -396,7 +453,9 @@ public enum TaskOutcome: Equatable, Sendable {
                     if actions.contains(where: \.readsText) { readText = true }
                     // Each press reads the live title of what it lands on and refuses a guarded one nobody confirmed.
                     executor.pressGuard = PressGuard(goal: goal, confirmed: confirmed)
+                    let acting = now()
                     failure = await executeCancellable(actions, labels: runLabels, tabs: observation.tabs)
+                    actMs = Self.ms(acting.duration(to: now()))
                     executor.pressGuard = nil
                     // Only a step that ran clean left the task's page in front; a failed one may not have navigated.
                     if failure == nil, step.actions.contains(where: Self.navigates) { markTaskTab = true }
@@ -414,7 +473,10 @@ public enum TaskOutcome: Equatable, Sendable {
                 trail.phase = .reading   // the settle and the next look at the screen
                 onTrail?(trail)
             }
-            settleTimes.append(Int(settled / .milliseconds(1)))
+            settleTimes.append(Self.ms(settled))
+            let timing = StepTiming(observeMs: observeMs, modelMs: modelMs, actMs: actMs, settleMs: Self.ms(settled))
+            stepTimings.append(timing)
+            PipelineLog.info("task: step \(n) \(timing.line)")
             onStep?(n, step, settled, failure)
             if let failure, failure != ActionExecutor.cancelled { onStatus?(.running("step \(n) · \(step.intent) ✗ \(failure)")) }
             if isCancelled { return await finish(.stopped) }
@@ -422,33 +484,49 @@ public enum TaskOutcome: Equatable, Sendable {
             // (repeat detection above covers both `continue` and `done`, so a stubborn failing batch ends as stuck).
             let readings = executor.takeReadings()
             let found = executor.takeFound()
+            let acted = observation
             if step.status == .done && failure == nil {
-                let finished = TaskOutcome.done(step.intent)
-                let hud = readings.first.map { "\(step.intent) — \($0.prefix(80))" }
+                let verdict = DoneCheck.verdict(actions: step.actions, confirmEnabled: config.confirmDone)
+                if verdict == .confirm {
+                    // Said done with actions: read the screen they left and ask once more before believing it.
+                    record(StepRecord(intent: step.intent, actions: step.actions, targets: targets, claimedDone: true), names: titles)
+                    claimed = (step.intent, readings)
+                    settleStart = beginSettle()
+                    (observation, labels) = await settle(mode: mode, readings: readings, after: step.actions, found: found)
+                    if !isCancelled { await annotateTabs(&observation) }
+                    settled = settleStart.duration(to: .now)
+                    markScreenChange(from: acted, to: observation)
+                    continue steps
+                }
+                routeAllowed = verdict == .accept(saveRoute: true)
+                // A confirmation ends on the claimed step's words and what it read.
+                let intent = confirms ? confirming?.intent ?? step.intent : step.intent
+                let shownReadings = readings.isEmpty ? confirming?.readings ?? [] : readings
+                let finished = TaskOutcome.done(intent)
+                let hud = shownReadings.first.map { "\(intent) — \($0.prefix(80))" }
                 // The kept history ends with this step, so a follow-up sees what was clicked last.
-                let doneRecord = StepRecord(intent: step.intent, actions: step.actions)
+                let doneRecord = StepRecord(intent: step.intent, actions: step.actions, targets: targets)
                 guard MediaSignal.wantsPlayback(goal: playbackGoal) else { record(doneRecord, names: titles); return await finish(finished, hud: hud) }
                 // A goal to play something is done when it plays, not when the page loaded: look once more at the
                 // screen after this step's actions. A visible Play button sends the model round once more.
-                settleStart = ContinuousClock.now
-                pendingSurfaces = harness?.takeOpenSurfaces() ?? []
+                settleStart = beginSettle()
                 (observation, labels) = await settle(mode: mode, readings: readings, found: found)
                 settled = settleStart.duration(to: .now)
                 lastSeen = observation
                 if isCancelled { return await finish(.stopped) }
                 guard observation.media == .paused else { record(doneRecord, names: titles); return await finish(finished, hud: hud) }
-                record(StepRecord(intent: step.intent, actions: step.actions, failure: Self.notPlaying), names: titles)
-                if askedAgainForMedia || n == maxSteps { return await finish(.stuck(Self.notPlaying)) }
+                record(StepRecord(intent: step.intent, actions: step.actions, failure: Self.notPlaying, targets: targets), names: titles)
+                if askedAgainForMedia || n >= maxSteps { return await finish(.stuck(Self.notPlaying)) }
                 askedAgainForMedia = true
                 continue
             }
-            record(StepRecord(intent: step.intent, actions: step.actions, failure: failure), names: titles)
+            record(StepRecord(intent: step.intent, actions: step.actions, failure: failure, targets: targets), names: titles)
             if n < maxSteps {
-                settleStart = ContinuousClock.now
-                pendingSurfaces = harness?.takeOpenSurfaces() ?? []
+                settleStart = beginSettle()
                 (observation, labels) = await settle(mode: mode, readings: readings, after: step.actions, found: found)
                 if !isCancelled { await annotateTabs(&observation) }
                 settled = settleStart.duration(to: .now)
+                markScreenChange(from: acted, to: observation)
             }
         }
         return await finish(.stuck(Self.stepLimit))
@@ -457,6 +535,14 @@ public enum TaskOutcome: Equatable, Sendable {
     /// Whether every label number `actions` use still has the same title and role on `fresh` as on `old`. A grid cell
     /// (`numbered` while a grid is shown) names a place, not a label.
     static func sameLabels(_ actions: [Action], old: [Int: UIElementInfo], fresh: [Int: UIElementInfo], overlay: OverlayState) -> Bool {
+        labelNumbers(actions, overlay: overlay).allSatisfy { n in
+            guard let a = old[n], let b = fresh[n] else { return old[n] == nil && fresh[n] == nil }
+            return a.title == b.title && a.role == b.role
+        }
+    }
+
+    /// The label numbers `actions` use. A grid cell (`numbered` while a grid is shown) names a place, not a label.
+    static func labelNumbers(_ actions: [Action], overlay: OverlayState) -> Set<Int> {
         var used = Set<Int>()
         func add(_ n: Int) { used.insert(n) }
         func target(_ t: MoveTarget) {
@@ -479,10 +565,36 @@ public enum TaskOutcome: Equatable, Sendable {
             default: break
             }
         }
-        return used.allSatisfy { n in
-            guard let a = old[n], let b = fresh[n] else { return old[n] == nil && fresh[n] == nil }
-            return a.title == b.title && a.role == b.role
+        return used
+    }
+
+    /// The title and role on this screen of each label `actions` use, for History (NH-194).
+    static func targets(_ actions: [Action], labels: [Int: UIElementInfo], overlay: OverlayState) -> [Int: TargetName] {
+        var names: [Int: TargetName] = [:]
+        for n in labelNumbers(actions, overlay: overlay) {
+            if let e = labels[n] { names[n] = TargetName(title: e.title, role: e.role) }
         }
+        return names
+    }
+
+    /// Records on the last History step whether the screen it left differs from the one it acted on.
+    private func markScreenChange(from acted: ScreenObservation, to now: ScreenObservation) {
+        guard !isCancelled, let last = history.indices.last else { return }
+        history[last].screenChanged = !Settle.same(acted, now)
+    }
+
+    /// Starts timing a settle: clears the observation time and takes the overlays the last step left open.
+    private func beginSettle() -> ContinuousClock.Instant {
+        observedMs = 0
+        pendingSurfaces = harness?.takeOpenSurfaces() ?? []
+        return ContinuousClock.now
+    }
+
+    nonisolated static func ms(_ d: Duration) -> Int { Int(d / .milliseconds(1)) }
+
+    /// The model call's own deadline, which sizes the retry budget.
+    private var callDeadline: Duration {
+        .milliseconds(config.effectiveBackend == .local ? config.localLlmDeadlineMs : config.llmDeadlineMs)
     }
 
     /// Adds a step to `history`; `names` are the label titles on its screen (see `stepNames`).
@@ -653,7 +765,9 @@ public enum TaskOutcome: Equatable, Sendable {
             await observer.observe(mode: mode, overlay: state, screens: screens, harnessKind: kind, readings: readings,
                                    surfaces: surfaces, limit: limit, found: found)
         }.value
-        return ((r.observation, r.labels), Int(start.duration(to: now()) / .milliseconds(1)), r.fromHarness)
+        let ms = Self.ms(start.duration(to: now()))
+        observedMs += ms
+        return ((r.observation, r.labels), ms, r.fromHarness)
     }
 
     /// The picture for this step, or why there is none; announces which on the prompt's row first.
@@ -733,24 +847,46 @@ public enum TaskOutcome: Equatable, Sendable {
         wait.resume(returning: reply)
     }
 
-    private enum Resolved { case step(IntentStep), end(TaskOutcome) }
+    private enum Resolved { case step(IntentStep), end(TaskOutcome), rejected(intent: String, reason: String) }
 
-    private func resolveCancellable(_ request: StepRequest) async -> Resolved {
+    /// Asks the model for step `n`. A transient failure is asked again after the `RetryPolicy` wait, which `cancel()`
+    /// cuts short; a reply that must not run comes back as `rejected`; anything else ends the task.
+    private func resolveCancellable(_ request: StepRequest, step n: Int) async -> Resolved {
         let resolver = self.resolver
-        var result: Resolved = .end(.stopped)
-        await runCancellable {
-            do {
-                result = .step(try await resolver.resolve(request))
-            } catch let error as IntentError {
-                if case .cancelled = error { result = .end(.stopped) }
-                else { result = .end(.failed(PipelineText.hud(for: error) ?? "error")) }
-            } catch is CancellationError {
-                result = .end(.stopped)
-            } catch {
-                result = .end(.failed("error"))
+        let started = now()
+        var retry = 0
+        while true {
+            var result: Result<IntentStep, any Error> = .failure(CancellationError())
+            await runCancellable {
+                do { result = .success(try await resolver.resolve(request)) } catch { result = .failure(error) }
             }
+            if isCancelled { return .end(.stopped) }
+            let error: IntentError
+            switch result {
+            case .success(let step): return .step(step)
+            case .failure(let e as IntentError): error = e
+            case .failure(is CancellationError): return .end(.stopped)
+            case .failure: return .end(.failed("error"))
+            }
+            switch error {
+            case .cancelled: return .end(.stopped)
+            case .decode(.rejected(let intent, let reason)): return .rejected(intent: intent, reason: reason)
+            case .decode(.truncated): return .rejected(intent: "", reason: Self.cutOff)
+            default: break
+            }
+            retry += 1
+            let failure = error.retryFailure
+            let retryAfter = await resolver.takeRetryAfter()
+            guard let wait = RetryPolicy.delay(for: failure, retry: retry, retryAfter: retryAfter,
+                                               elapsed: started.duration(to: now()), deadline: callDeadline, jitter: random()) else {
+                return .end(.failed(PipelineText.hud(for: error) ?? "error"))
+            }
+            PipelineLog.info("task: step \(n) retry \(retry) after \(Self.ms(wait))ms (\(failure.label))")
+            onStatus?(.running("step \(n) · \(Self.retrying)"))
+            let sleep = self.sleep
+            await runCancellable { await sleep(wait) }
+            if isCancelled { return .end(.stopped) }
         }
-        return result
     }
 
     private func executeCancellable(_ actions: [Action], labels: [Int: UIElementInfo], tabs: TabListing?) async -> String? {
@@ -818,7 +954,7 @@ public enum TaskOutcome: Equatable, Sendable {
         observer.resetBrowserTokens()
         planLimit = nil
         lastTask = Self.earlierTask(goal: runGoal, history: history, outcome: outcome, seen: lastSeen)
-        if case .done = outcome { saveRoute() }
+        if case .done = outcome, routeAllowed { saveRoute() }
         if case .stuck(let why) = outcome { trail.ending = why == Self.stepLimit ? .stepCap : .stuck }
         trail.phase = nil
         onTrail?(trail)
