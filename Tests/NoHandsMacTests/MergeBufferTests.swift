@@ -304,8 +304,10 @@ private func makeWithPolicy(_ sink: Sink, complete: Int) -> MergeBuffer {
         ("go back", false, false, true),                       // the middle wait, as before
     ]
     for (text, ended, atPause, atEarly) in table {
-        let b = makeWithPolicy(Sink(), complete: 100)
+        let sink = Sink()
+        let b = makeWithPolicy(sink, complete: 300)
         #expect(await b.pauseTranscript(text, trace: LatencyTrace(), endOfTurn: ended) == atPause, "\(text) \(ended) pause")
+        #expect(sink.out.isEmpty || text == "go back", "\(text)")   // closed on the model alone: still held, never at once
         let c = makeWithPolicy(Sink(), complete: 100)
         #expect(await c.earlyTranscript(text, trace: LatencyTrace(), endOfTurn: ended) == atEarly, "\(text) \(ended) early")
     }

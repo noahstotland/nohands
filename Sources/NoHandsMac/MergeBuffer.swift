@@ -85,10 +85,15 @@ actor MergeBuffer {
 
     private func accept(_ text: String, trace: LatencyTrace, upTo limit: EndpointWait, endOfTurn ended: Bool) -> Bool {
         guard mode != .sleep else { return false }
+        var heldOpen = false
         if !(mode == .command && gate.isStop(text)) {
-            guard pending == nil, wait(text, mode) <= limit || (ended && endOfTurn(text, mode)) else { return false }
+            let wait = wait(text, mode)
+            guard pending == nil, wait <= limit || (ended && endOfTurn(text, mode)) else { return false }
+            // Closed on the model alone, a command that would have waited the full silence keeps a hold, so speech
+            // that goes on can still join it ("type hello … world"); a request for the model has its merge window.
+            heldOpen = wait == .long && isComplete(text, mode)
         }
-        transcript(text, trace: trace, early: true)
+        transcript(text, trace: trace, early: true, heldOpen: heldOpen)
         return true
     }
 
@@ -113,7 +118,8 @@ actor MergeBuffer {
 
     /// `early`: closed at a pause or the early close rather than the full silence (the hold of an optional
     /// continuation then covers the silence the speaker no longer gets).
-    func transcript(_ text: String, trace: LatencyTrace, early: Bool = false) {
+    /// `heldOpen`: closed on the end-of-utterance model alone; held at least `completeWindowMs`.
+    func transcript(_ text: String, trace: LatencyTrace, early: Bool = false, heldOpen: Bool = false) {
         speechActive = false
         partialShown = false   // the words take over the row: released, or held and shown below
         // A stop phrase or a dictation command is never merged: it must reach the pipeline on its own, at once.
@@ -141,7 +147,8 @@ actor MergeBuffer {
         var next = Pending(transcript: text, trace: trace)
         if let p = pending { next.transcript = UtteranceMerger.merge(p.transcript, text) }
         pending = next
-        let hold = holdDuration(for: next.transcript, early: early)
+        var hold = holdDuration(for: next.transcript, early: early)
+        if heldOpen { hold = max(hold, .milliseconds(merger.completeWindowMs)) }
         if hold == .zero { flush(); return }
         // Stray speech is held (it may still be the start of "computer …") but shown nowhere.
         if !(gated && gate.check(next.transcript) == .notAddressed) { onHold(next.transcript) }
