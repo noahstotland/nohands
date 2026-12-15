@@ -74,14 +74,14 @@ actor MergeBuffer {
     /// Text from the early pass, heard after the VAD's early silence while the utterance is still open. Accepted
     /// (released through `transcript`) when it can be acted on now: a stop phrase in command mode, or, with nothing
     /// pending, words the policy lets close at the middle wait or sooner. `endOfTurn`: the end-of-utterance model heard
-    /// the speaker finish, so words its rule allows are accepted whatever the wait (NH-228). Anything else returns false
-    /// and the full pass decides.
+    /// the speaker finish, so words its rule allows are accepted whatever the wait, unless a task runs (NH-228). Anything
+    /// else returns false and the full pass decides.
     func earlyTranscript(_ text: String, trace: LatencyTrace, endOfTurn: Bool = false) -> Bool {
         accept(text, trace: trace, upTo: .middle, endOfTurn: endOfTurn)
     }
 
     /// Text decoded at the short pause. Accepted only for a stop phrase, words the policy lets close at the short wait,
-    /// or, with `endOfTurn`, words the end-of-utterance rule allows (command mode, nothing pending); released at once
+    /// or, with `endOfTurn`, words the end-of-utterance rule allows (command mode, nothing pending, no task); released at once
     /// unless they take an optional continuation.
     func pauseTranscript(_ text: String, trace: LatencyTrace, endOfTurn: Bool = false) -> Bool {
         guard mode == .command else { return false }
@@ -93,7 +93,8 @@ actor MergeBuffer {
         var heldOpen = false
         if !(mode == .command && gate.isStop(text, busy: busy)) {
             let wait = wait(text, mode)
-            guard pending == nil, wait <= limit || (ended && endOfTurn(text, mode)) else { return false }
+            // Never while a task runs: it may be waiting for these words as its answer or its yes.
+            guard pending == nil, wait <= limit || (ended && !busy && endOfTurn(text, mode)) else { return false }
             // Closed on the model alone, a command that would have waited the full silence keeps a hold, so speech
             // that goes on can still join it ("type hello … world"); a request for the model has its merge window.
             heldOpen = wait == .long && isComplete(text, mode)

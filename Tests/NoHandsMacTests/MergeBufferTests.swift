@@ -300,20 +300,23 @@ private func makeWithPolicy(_ sink: Sink, complete: Int) -> MergeBuffer {
     #expect(alone.out == ["right click"])
 }
 
-@Test func theEndOfTurnSignalReleasesATaskRequestButNeverADestructiveCommand() async {
-    // (words, the model heard the end, accepted at the short pause, accepted at the early close)
-    let table: [(String, Bool, Bool, Bool)] = [
-        ("make it bigger", false, false, false), ("make it bigger", true, true, true),
-        ("type hello world", false, false, false), ("type hello world", true, true, true),
-        ("close tab", true, false, false), ("empty trash", true, false, false),
-        ("go back", false, false, true),                       // the middle wait, as before
+@Test func theEndOfTurnSignalReleasesATaskRequestButNeverADestructiveCommandOrAnAnswer() async {
+    // (words, the model heard the end, a task runs, accepted at the short pause, accepted at the early close)
+    let table: [(String, Bool, Bool, Bool, Bool)] = [
+        ("make it bigger", false, false, false, false), ("make it bigger", true, false, true, true),
+        ("type hello world", false, false, false, false), ("type hello world", true, false, true, true),
+        ("close tab", true, false, false, false), ("empty trash", true, false, false, false),
+        ("go back", false, false, false, true),                // the middle wait, as before
+        ("make it bigger", true, true, false, false),          // a running task may be waiting for these words
     ]
-    for (text, ended, atPause, atEarly) in table {
+    for (text, ended, busy, atPause, atEarly) in table {
         let sink = Sink()
         let b = makeWithPolicy(sink, complete: 300)
+        await b.set(busy: busy)
         #expect(await b.pauseTranscript(text, trace: LatencyTrace(), endOfTurn: ended) == atPause, "\(text) \(ended) pause")
         #expect(sink.out.isEmpty || text == "go back", "\(text)")   // closed on the model alone: still held, never at once
         let c = makeWithPolicy(Sink(), complete: 100)
+        await c.set(busy: busy)
         #expect(await c.earlyTranscript(text, trace: LatencyTrace(), endOfTurn: ended) == atEarly, "\(text) \(ended) early")
     }
 }

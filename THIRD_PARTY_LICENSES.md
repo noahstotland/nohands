@@ -37,7 +37,6 @@ All licence facts below were checked against the upstream pages on 2026-11-08 (C
 
 4. **CAM++.** The FluidInference Core ML page has the tag `license:other` ("campplus-upstream") and says only that the upstream licence applies, linking the FunASR repo, which holds both an MIT code licence and a separate model licence. The upstream weights are tagged Apache-2.0 on Hugging Face (`funasr/campplus`) and on ModelScope ("Apache License 2.0"), and neither card links the FunASR model licence, so NoHands treats the model as Apache-2.0. Checked 2026-12-15.
 5. **Parakeet CTC 110M.** The FluidInference Core ML page has the tag `cc-by-4.0`, but its body says the conversion is "released under the Apache 2.0 License, same as the original NVIDIA model". NVIDIA's page (`nvidia/parakeet-tdt_ctc-110m`) and its tag say CC-BY-4.0, so NoHands treats it as CC-BY-4.0, as for Parakeet v3. Checked 2026-12-15.
-
 6. **Parakeet realtime EOU 120M.** Both the FluidInference Core ML page and NVIDIA's page are tagged `nvidia-open-model-license`; NVIDIA's card says the model "is ready for commercial/non-commercial use". The licence (Section 3) allows reproducing and distributing the model and derivatives, with a copy of the agreement and a notice that it is "Licensed by NVIDIA Corporation under the NVIDIA Open Model License", and ends the rights of anyone who sues over the model or bypasses its guardrails. NoHands only downloads it at run time through FluidAudio and redistributes nothing. Checked 2026-12-15.
 
 ## FluidAudio licence

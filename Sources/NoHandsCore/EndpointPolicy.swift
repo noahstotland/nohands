@@ -170,8 +170,9 @@ public struct EndpointPolicy: Sendable {
     /// on, a phrase ending on a function word or starting with "spell", a near miss, a destructive or asking-first
     /// command, anything the speaker check guards (a Return, a send chord, emptying the Trash), or words that name a
     /// guarded verb or a hard word, parsed or not ("click send", "send bob a message …", "quit slack"), also in a
-    /// macro's steps, or a spoken yes ("yes", "do it"): what they lead to cannot be taken back. Every other grammar command, a macro name, and a phrase
-    /// the grammar does not parse (a task request) may close.
+    /// macro's steps, or a spoken yes ("yes", "do it"): what they lead to cannot be taken back. Every other grammar
+    /// command, a macro name, and a phrase the grammar does not parse (a task request) may close. The merge buffer also
+    /// refuses it while a task runs, which may be waiting for these words.
     public func closesOnEndOfTurn(_ transcript: String, mode: Mode, frontmost: String? = nil,
                                   textFocused: () -> Bool = { false }) -> Bool {
         guard mode == .command, !attention.isStop(transcript), let phrase = addressed(transcript) else { return false }

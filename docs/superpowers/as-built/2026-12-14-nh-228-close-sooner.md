@@ -45,7 +45,10 @@
   guards (a Return, a send chord, emptying the Trash), a macro with such a step, and a spoken yes ("yes", "do it":
   it may be the answer that lets a held send go ahead; security review pass 3). On the bench "delete the
   old files" and "send a message to the team saying I'm running late" went back to the full wait (one more slow
-  command, 46 → 47).
+  command, 46 → 47). The merge buffer also refuses the end-of-utterance close while busy (a task runs, or NoHands
+  is speaking or spoke under a second ago): a task or a held phrase may be waiting for these words as its answer
+  (security review pass 4). Busy is a wider test than "an answer is awaited", but it is the flag the merge buffer
+  already holds, and a task's other speech (steering, a stop) loses nothing it needs. The bench never sets busy.
 - **The audio loop waits at most 300 ms for the model** (`BoundedDetector`, security review passes 1 and 2, code
   review pass 6): a later answer, or waits that run more than 300 ms past the audio fed (a model slower than real
   time), count as "not ended" and that utterance waits by silence, so a stuck or slow model never holds up partials or
