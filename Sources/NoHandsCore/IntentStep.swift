@@ -73,8 +73,16 @@ public struct StepRecord: Equatable, Sendable {
     /// Set only by the task loop on a step where the model asked a question (`intent` is the question): what the user
     /// said back. The request builder alone writes the `User answered:` marker, so no model text can carry it.
     public var userAnswer: String?
-    public init(intent: String, actions: [Action], failure: String? = nil, userAnswer: String? = nil) {
+    /// The title and role of each label number the step used, on its screen, so History names them (NH-194).
+    public var targets: [Int: TargetName]
+    /// Whether the screen after the step's settle differed from the one it acted on; nil when no settle ran.
+    public var screenChanged: Bool?
+    /// The model said `done` on this step and the task is asking it once more to confirm (NH-194).
+    public var claimedDone: Bool
+    public init(intent: String, actions: [Action], failure: String? = nil, userAnswer: String? = nil,
+                targets: [Int: TargetName] = [:], screenChanged: Bool? = nil, claimedDone: Bool = false) {
         self.intent = intent; self.actions = actions; self.failure = failure; self.userAnswer = userAnswer
+        self.targets = targets; self.screenChanged = screenChanged; self.claimedDone = claimedDone
     }
 }
 
