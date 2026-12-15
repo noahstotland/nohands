@@ -1,0 +1,94 @@
+import Foundation
+
+/// How long to wait after speech stops before acting on what was heard.
+/// `short`: the short pause (`shortPauseMs`); `middle`: today's early close (`earlySilenceMs`); `long`: the VAD's full
+/// silence (`silenceMs`) and then the merge window.
+public enum EndpointWait: Int, Comparable, Sendable {
+    case short, middle, long
+    public static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
+}
+
+/// Decides the wait from the words heard so far, the mode and the grammar. Pure: the pipeline asks it at each pause.
+public struct EndpointPolicy: Sendable {
+    private let grammar: CommandGrammar
+    private let attention: AttentionGate
+    private let macros: Macros
+
+    public init(grammar: CommandGrammar, attention: AttentionGate = .off, macros: Macros = Macros()) {
+        self.grammar = grammar
+        self.attention = attention
+        self.macros = macros
+    }
+
+    /// The wait for `transcript` in `mode`. `textFocused` is asked only when it changes what the grammar makes of the
+    /// words (an edit that names words in the field).
+    public func wait(for transcript: String, mode: Mode, frontmost: String? = nil,
+                     textFocused: () -> Bool = { false }) -> EndpointWait {
+        switch mode {
+        case .sleep: return .long
+        // Only the dictation commands may close early, and never on the short pause: a pause in a sentence that
+        // starts "command mode" must not switch modes and send the rest of the sentence to the model.
+        case .dictation: return ModeMachine.isDictationCommand(transcript, attention: attention) ? .middle : .long
+        case .command: break
+        }
+        if attention.isStop(transcript) { return .short }
+        var phrase = transcript
+        switch attention.check(transcript) {
+        case .off: break
+        case .addressed(let rest): phrase = rest
+        case .wordOnly, .notAddressed: return .long
+        }
+        if UtteranceMerger.isUnfinished(phrase) { return .long }
+        let plain = grammar.match(phrase, frontmost: frontmost)
+        let ifFocused = grammar.match(phrase, frontmost: frontmost, textFocused: true)
+        let hit = plain == ifFocused || !textFocused() ? plain : ifFocused
+        guard let hit else { return macros.match(phrase) != nil ? .middle : .long }
+        let actions = hit.actions
+        if hit.confirm != nil || actions.contains(where: Self.isDestructive) { return .long }
+        if actions.carriesSpokenText || CommandGrammar.opensRewrite(phrase) { return .long }
+        if actions.allSatisfy(Self.isEasyToUndo), !extends(phrase, frontmost: frontmost) { return .short }
+        return .middle
+    }
+
+    /// Scrolling, moving the pointer by a step or to a number, showing or hiding numbers and the grid, switching mode:
+    /// a wrong one is undone by saying the opposite.
+    public static func isEasyToUndo(_ action: Action) -> Bool {
+        switch action {
+        case .scroll, .showLabels, .showGrid, .zoomGrid, .hideOverlay, .setMode: return true
+        case .moveCursor(let target):
+            if case .element = target { return false }
+            return true
+        default: return false
+        }
+    }
+
+    /// Closing a tab, window or app, deleting, locking the screen: these always take the full wait.
+    public static func isDestructive(_ action: Action) -> Bool {
+        switch action {
+        case .closeTab, .closeWindow, .closeOtherTabs, .closeApp, .clearField: return true
+        case .pressKey(let chord):
+            if chord.key == .delete || chord.key == .forwardDelete { return true }
+            return chord.modifiers.contains(.command) && (chord.key == .w || chord.key == .q)
+        case .editText(let edit, _):
+            switch edit {
+            case .delete, .deletePhrase: return true
+            default: return false
+            }
+        case .system(let command): return command == .lockScreen
+        default: return false
+        }
+    }
+
+    /// True when a longer command starts with these words: a global or front-app pack phrase that begins with them and
+    /// has more, or the words followed by a number still parsing ("scroll down" + "five").
+    public func extends(_ phrase: String, frontmost: String? = nil) -> Bool {
+        let words = CommandGrammar.normalize(phrase)
+        guard !words.isEmpty else { return false }
+        let lead = words.joined(separator: " ") + " "
+        if CommandGrammar.exact.keys.contains(where: { $0.hasPrefix(lead) }) { return true }
+        if let frontmost, let pack = grammar.packs.phrases(for: frontmost), pack.keys.contains(where: { $0.hasPrefix(lead) }) {
+            return true
+        }
+        return grammar.match(phrase + " five", frontmost: frontmost) != nil
+    }
+}

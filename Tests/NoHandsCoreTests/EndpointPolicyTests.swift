@@ -1,0 +1,40 @@
+import Testing
+@testable import NoHandsCore
+
+@Test func endpointWaitFollowsWhatWasSaid() {
+    // (partial transcript, mode, attention word, expected wait)
+    let table: [(String, Mode, String, EndpointWait)] = [
+        ("show numbers", .command, "", .short),              // easy to undo, nothing longer starts with it
+        ("hide numbers", .command, "", .short),
+        ("show grid", .command, "", .short),
+        ("dictation mode", .command, "", .short),             // switching mode is undone by switching back
+        ("scroll down five", .command, "", .short),
+        ("stop", .command, "", .short),
+        ("Stop.", .command, "", .short),
+        ("scroll down", .command, "", .middle),               // "scroll down five" may follow
+        ("move left", .command, "", .middle),
+        ("click five", .command, "", .middle),                 // a click is not easy to undo
+        ("go back", .command, "", .middle),
+        ("new tab", .command, "", .middle),
+        ("close tab", .command, "", .long),                    // destructive
+        ("press delete", .command, "", .long),
+        ("empty trash", .command, "", .long),                  // asks first
+        ("type hello", .command, "", .long),                   // the words may go on
+        ("open safari", .command, "", .long),
+        ("click", .command, "", .long),                        // dangling word
+        ("make it bigger", .command, "", .long),               // a task request
+        ("stop dictating", .dictation, "", .middle),           // dictation commands: never the short pause
+        ("scratch that", .dictation, "", .middle),
+        ("show numbers", .dictation, "", .long),               // dictated words
+        ("stop", .dictation, "", .long),                       // typed in dictation
+        ("show numbers", .sleep, "", .long),
+        ("computer show numbers", .command, "computer", .short),
+        ("show numbers", .command, "computer", .long),          // not addressed
+        ("computer", .command, "computer", .long),
+        ("stop", .command, "computer", .short),                 // a stop is never gated
+    ]
+    for (text, mode, word, expected) in table {
+        let policy = EndpointPolicy(grammar: CommandGrammar(), attention: AttentionGate(configured: word))
+        #expect(policy.wait(for: text, mode: mode) == expected, "\(text) \(mode) \(word)")
+    }
+}

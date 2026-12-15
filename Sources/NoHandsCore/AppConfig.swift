@@ -65,6 +65,12 @@ public struct AppConfig: Codable, Equatable, Sendable {
     /// Turn on the system's voice processing (echo cancellation) on the microphone, so audio the Mac's own
     /// speakers play is removed before VAD and ASR. Capture goes on without it if macOS refuses.
     public var echoCancellation: Bool = true
+    /// Decode the words while the user speaks: the HUD shows them, a stop phrase halts a running task at once, and an
+    /// easy-to-undo command acts after `shortPauseMs`. False goes back to waiting for the silence before decoding.
+    public var partialTranscripts: Bool = true
+    /// The pause (ms) after which a complete, easy-to-undo command (scroll, move the pointer, show numbers, switch mode)
+    /// acts. 0 turns it off. Measured in 16 ms steps from the audio level; ignored when `partialTranscripts` is false.
+    public var shortPauseMs: Int = 200
     /// What NoHands says out loud: `off`, `outcomes` (a task's finish line) or `all` (also questions and readings).
     /// Unlike the other keys it takes effect without a restart when the menu or a voice phrase changes it.
     public var speakFeedback: SpeakLevel = .off
@@ -105,6 +111,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         case desktopHarness, agentDesktopPath, agentDesktopTimeoutMs, agentDesktopSnapshotMs, agentDesktopHeadedFallback, agentDesktopTrace
         case echoCancellation, speakFeedback, attentionWord, visionFallback, vocabulary, macros, followUpWindowMs, routeMemory, commandLog
         case packRegistryURL, packRegistryKey
+        case partialTranscripts, shortPauseMs
     }
 
     public init(from decoder: Decoder) throws {
@@ -153,6 +160,8 @@ public struct AppConfig: Codable, Equatable, Sendable {
         // Lenient: a value that is not a bool keeps the default.
         d.routeMemory = (try? c.decodeIfPresent(Bool.self, forKey: .routeMemory)) ?? d.routeMemory
         d.commandLog = (try? c.decodeIfPresent(Bool.self, forKey: .commandLog)) ?? d.commandLog
+        d.partialTranscripts = (try? c.decodeIfPresent(Bool.self, forKey: .partialTranscripts)) ?? d.partialTranscripts
+        d.shortPauseMs = (try? c.decodeIfPresent(Int.self, forKey: .shortPauseMs)) ?? d.shortPauseMs
         // Lenient: a `vocabulary` that is not a list is ignored and counted as one skipped entry; each bad entry is skipped inside `Vocabulary`.
         if c.contains(.vocabulary) {
             d.vocabulary = (try? c.decode(Vocabulary.self, forKey: .vocabulary)) ?? Vocabulary(skipped: 1)
@@ -190,6 +199,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         config.followUpWindowMs = min(max(config.followUpWindowMs, 0), 120000)
         config.agentDesktopTimeoutMs = min(max(config.agentDesktopTimeoutMs, 1000), 60000)
         config.agentDesktopSnapshotMs = min(max(config.agentDesktopSnapshotMs, 500), 10000)
+        config.shortPauseMs = min(max(config.shortPauseMs, 0), 1000)
         config.anthropicKeySource = (config.anthropicAPIKey ?? "").isEmpty ? nil : .file
         config.attentionWord = AttentionGate(configured: config.attentionWord).words.joined(separator: " ")
         if !AppConfig.efforts.contains(config.intentEffort) { config.intentEffort = AppConfig().intentEffort }

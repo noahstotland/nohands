@@ -18,7 +18,7 @@ public struct GrammarMatch: Equatable, Sendable {
 
 public struct CommandGrammar: Sendable {
     private let config: GrammarConfig
-    private let packs: PackSet
+    let packs: PackSet
 
     public init(config: GrammarConfig = GrammarConfig(), packs: PackSet = .builtIns) {
         self.config = config
@@ -34,7 +34,7 @@ public struct CommandGrammar: Sendable {
         return stripped.split(whereSeparator: { $0.isWhitespace }).map(String.init)
     }
 
-    private static let exact: [String: [Action]] = {
+    static let exact: [String: [Action]] = {
         func chord(_ k: Key, _ m: Set<Modifier> = []) -> [Action] { [.pressKey(KeyChord(k, m))] }
         return [
             "start dictating": [.setMode(.dictation)],
