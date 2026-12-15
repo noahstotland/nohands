@@ -24,6 +24,10 @@ import Testing
             ("ab", 0, 0, nil),
             ("é", 0, 0, nil),
             ("\u{F700}", 0, 0, nil),                                         // a glyph-only shortcut
+            ("F", 0, 28, nil),                                               // fn⌃F (Window > Fill): fn can't be kept
+            ("F", 0, 24, nil),                                               // fn F (full screen), not a bare f
+            ("F", 0, 16, nil),                                               // fn⌘F
+            ("F", 0, 64, nil),                                               // a bit this code doesn't know
         ]
         for row in table {
             #expect(MenuShortcut.chord(char: row.char, virtualKey: row.vk, modifiers: row.mods) == row.expected,
