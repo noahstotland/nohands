@@ -1,8 +1,9 @@
 # NH-200: Settle the screen from Accessibility notifications instead of polling
 
 **Date:** 2026-12-14
-**Status:** Approved
+**Status:** Shipped
 **Ticket:** [NH-200](https://github.com/noahstotland/nohands/issues/200)
+**Shipped:** in PR #201, as specified
 
 ## Goal
 
