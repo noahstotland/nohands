@@ -46,6 +46,9 @@ public enum EndpointReplay {
         /// When a stop partial would have stopped a running task: the audio time of the pass that heard it, minus
         /// `trueEnd`, plus its decode time, in ms. nil when no partial was a stop (or partials are off).
         public var fastStopMs: Double? = nil
+        /// The file was cut off (NH-228): a close was acted on before the true end of speech, or more than one utterance
+        /// was released, so the speaker's words were split.
+        public var cutOff = false
     }
 
     /// `early` covers the short-pause close too: both close the utterance before the VAD's full silence.
@@ -72,9 +75,12 @@ public enum EndpointReplay {
     /// `samples` are 16 kHz mono; trailing silence is appended here so the full speechEnd can fire. `mode` is the merge
     /// buffer's. `realTime` false feeds the audio as fast as it is processed (endpoint times stay in audio time; the merge
     /// window then never runs out inside a file). `trueEnd` (seconds) replaces the RMS estimate of the end of speech.
+    /// `frontmost` is the front app's bundle ID, for pack phrases. `endOfTurn`: the end-of-utterance model, fed as the
+    /// app feeds it (NH-228); reset here before the file.
     public static func run(samples original: [Float], config: AppConfig, transcriber: any Transcribing,
                            mode: Mode = .command, realTime: Bool = true, trueEnd knownEnd: Double? = nil,
-                           known: KnownTargets = .none) async throws -> Report {
+                           known: KnownTargets = .none, frontmost: String? = nil,
+                           endOfTurn: (any EndOfTurnDetecting)? = nil) async throws -> Report {
         var samples = original
         var trueEnd = 0
         var w = 0
@@ -95,9 +101,12 @@ public enum EndpointReplay {
             merger: UtteranceMerger(windowMs: config.mergeWindowMs, unfinishedWindowMs: config.mergeWindowUnfinishedMs,
                                     completeWindowMs: config.mergeWindowCompleteMs),
             gate: attention,
-            isComplete: { VoicePipeline.isComplete($0, mode: $1, grammar: grammar, attention: attention) },
-            wait: { policy.wait(for: $0, mode: $1, known: known) },
-            heldForSafety: { policy.isHeldForSafety($0, mode: $1) },
+            isComplete: { VoicePipeline.isComplete($0, mode: $1, grammar: grammar, macros: config.macros, attention: attention,
+                                                   frontmost: frontmost) },
+            wait: { policy.wait(for: $0, mode: $1, frontmost: frontmost, known: known) },
+            heldForSafety: { policy.isHeldForSafety($0, mode: $1, frontmost: frontmost) },
+            optional: { policy.takesOptionalContinuation($0, mode: $1, frontmost: frontmost) },
+            endOfTurn: { policy.closesOnEndOfTurn($0, mode: $1, frontmost: frontmost) },
             onHold: { _ in },
             emit: { text, _ in log.withLock { $0.append(.emit(text, at: .now)) } })
         await merge.set(mode: mode)
@@ -113,6 +122,8 @@ public enum EndpointReplay {
 
         var front = SpeechFrontEnd(vad: vad, merge: merge, partials: config.partialTranscripts, shortPauseMs: config.shortPauseMs,
                                    cadence: cadence)
+        await endOfTurn?.reset()
+        var turns = EndOfTurnFeed(detector: config.partialTranscripts ? endOfTurn : nil)
         let piece = config.partialTranscripts ? 1024 : SpeechFrontEnd.vadChunk
         // Every pass over an open segment (partial, pause, early), by its sample count: where in the audio it was asked for.
         var openPasses: [(kind: VoicePipeline.ASRJob.Kind, id: Int, samples: Int, chunkEnd: Double)] = []
@@ -127,7 +138,8 @@ public enum EndpointReplay {
             // The piece "arrives" when its audio has been spoken, as from the microphone.
             let due = start + .milliseconds(Int(chunkEnd * 1000))
             if realTime, due > .now { try await Task.sleep(until: due, clock: .continuous) }
-            let step = await front.feed(chunk)
+            var step = await front.feed(chunk)
+            step.jobs = await turns.tag(step.jobs)
             if let segment = step.closed {
                 fullSegment = segment
                 fullChunkEnd = chunkEnd
@@ -179,7 +191,7 @@ public enum EndpointReplay {
             guard pass.kind != .partial else { continue }
             // A held command's words are released at the full close with no new decode, so its release also follows
             // the early pass: it was not taken there.
-            let heldForSafety = pass.kind == .early && policy.isHeldForSafety(text, mode: mode)
+            let heldForSafety = pass.kind == .early && policy.isHeldForSafety(text, mode: mode, frontmost: frontmost)
             let took: Bool
             if let next, case .emit = next, !heldForSafety { took = true } else { took = false }
             if earlyText == nil || (took && !accepted) { earlyText = text }
@@ -255,6 +267,7 @@ public enum EndpointReplay {
         report.asrTotalMs = asrTotal
         report.audioSeconds = Double(original.count) / 16000
         report.fastStopMs = fastStop
+        report.cutOff = emitted.count > 1 || closes.contains { $0.kind == .early && $0.chunkEnd < trueEndSec }
         return report
     }
 }

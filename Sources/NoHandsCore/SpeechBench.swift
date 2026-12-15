@@ -270,6 +270,12 @@ public struct SpeechResult: Codable, Equatable, Sendable {
     /// All recognizer compute for the file, and its audio length, for the real-time factor.
     public var asrTotalMs: Double
     public var audioSeconds: Double
+    /// The utterance was cut off (NH-228): a close acted on before the true end of speech, or the words released in
+    /// more than one piece.
+    public var cutOff = false
+    /// When the end-of-utterance model, fed this file alone, first marked the end, from the true end of speech (negative:
+    /// before it). nil when the model did not run or never marked it.
+    public var endOfTurnMs: Double?
 
     public init(file: String, text: String, expect: SpeechExpect, family: String, voice: String, rate: Int?, snr: Int?,
                 heard: String, outcome: String, verdict: SpeechVerdict, toModel: Bool, wordErrors: Int, words: Int,
@@ -310,6 +316,9 @@ public struct SpeechTally: Codable, Equatable, Sendable {
     /// End of speech to action, over files where something was released.
     public var totalP50Ms: Double?
     public var totalP95Ms: Double?
+    /// Files cut off (`SpeechResult.cutOff`), and correct commands whose endpoint was 1000 ms or more (NH-228).
+    public var cutOffs: Int
+    public var slowCommands: Int
 
     public init(_ results: [SpeechResult]) {
         func rate(_ n: Int, _ d: Int) -> Double? { d == 0 ? nil : Double(n) / Double(d) }
@@ -332,11 +341,37 @@ public struct SpeechTally: Codable, Equatable, Sendable {
         let totals = results.compactMap(\.totalMs)
         totalP50Ms = LatencyStats.percentile(totals, 50)
         totalP95Ms = LatencyStats.percentile(totals, 95)
+        cutOffs = scoredResults.filter(\.cutOff).count
+        slowCommands = commandResults.filter { $0.verdict == .correct && ($0.endpointMs ?? 0) >= 1000 }.count
     }
 
     /// One tally per distinct key, in key order.
     public static func grouped(_ results: [SpeechResult], by key: (SpeechResult) -> String) -> [(key: String, tally: SpeechTally)] {
         Dictionary(grouping: results, by: key).map { ($0.key, SpeechTally($0.value)) }.sorted { $0.key < $1.key }
+    }
+}
+
+/// The end-of-utterance model beside the silence rule, for one group of files (NH-228): how many it marked, how many
+/// of those before the true end of speech (a cut-off, had the app acted on it), and the time it would save when it
+/// marked the end after the speech, against the measured close, never closing before `floorMs` (the short pause).
+public struct EndOfTurnRow: Equatable, Sendable {
+    public var key: String
+    public var files: Int
+    public var marked: Int
+    public var early: Int
+    public var savedP50Ms: Double?
+    public var savedP95Ms: Double?
+
+    public static func grouped(_ results: [SpeechResult], by key: (SpeechResult) -> String, floorMs: Double) -> [EndOfTurnRow] {
+        Dictionary(grouping: results.filter { $0.verdict != .invalid }, by: key).map { key, group in
+            let marked = group.compactMap { r in r.endOfTurnMs.map { (r, $0) } }
+            let saved = marked.compactMap { r, at -> Double? in
+                guard at >= 0, let close = r.endpointMs else { return nil }
+                return max(0, close - max(at, floorMs))
+            }
+            return EndOfTurnRow(key: key, files: group.count, marked: marked.count, early: marked.filter { $0.1 < 0 }.count,
+                                savedP50Ms: LatencyStats.percentile(saved, 50), savedP95Ms: LatencyStats.percentile(saved, 95))
+        }.sorted { $0.key < $1.key }
     }
 }
 
