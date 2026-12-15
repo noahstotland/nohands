@@ -116,6 +116,7 @@ public struct ClaudeRequestBuilder: Sendable {
             if let v = e.value, !v.isEmpty { s += " = \"\(sanitize(v, limit: valueLimit))\"" }
             s += "\n"
         }
+        if let note = o.truncationNote { s += note + "\n" }
         if !o.readings.isEmpty {
             s += "Read:\n"
             for r in o.readings {
