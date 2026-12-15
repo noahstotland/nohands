@@ -40,6 +40,7 @@ Optional file `~/.config/nohands/config.json`; every key may be omitted. Changes
 | `followUpWindowMs` | `30000` | 0 to 120000; `0` turns follow-ups off |
 | `confirmDone` | `true` | `false` ends a task as soon as the model says `done` in the same step as actions, without the extra look at the screen; such a task saves no route; see [Tasks](tasks.md#multi-step-tasks) |
 | `routeMemory` | `true` | `false` stops saving and using routes for finished tasks (an existing `routes.json` is left as is); see [Tasks](tasks.md#multi-step-tasks) |
+| `routeReplay` | `true` | `false` never replays a saved route without the model (routes are still saved and hinted); needs `routeMemory`; see [Tasks](tasks.md#multi-step-tasks) |
 | `commandLog` | `true` | `false` records no new commands; entries already in the log stay until you choose Clear Log. The menu's Recent commands > Keep Command Log changes it live and saves it here; see [Privacy](privacy.md) |
 | `vocabulary` | `[]` | up to 200 entries; see Vocabulary |
 | `macros` | `{}` | up to 50 macros of 20 steps; see Macros |
