@@ -53,6 +53,8 @@ public enum TaskOutcome: Equatable, Sendable {
     private let resolver: any IntentResolving
     private let executor: ActionExecutor
     private let observer: ScreenObserver
+    /// The front app's bundle ID for the shortcut guard (NH-210); tests may pin it.
+    var frontmostBundleID: @MainActor () -> String? = { FrontmostApp.shared.bundleID }
     private let overlay: any OverlayPresenting
     /// Takes the vision fallback's picture; nil (flag off, local backend) means no step ever gets one.
     private let screenshots: (any ScreenshotProviding)?
@@ -435,7 +437,8 @@ public enum TaskOutcome: Equatable, Sendable {
                 var confirmed = Set<String>()
                 var changed = false
                 let pointer = executor.input.currentMouseLocation()
-                if let verb = IrreversibleGuard.held(actions, labels: labels, goal: goal, overlay: overlay.state, cursor: pointer) {
+                if let verb = IrreversibleGuard.held(actions, labels: labels, goal: goal, overlay: overlay.state, cursor: pointer,
+                                                         app: frontmostBundleID()) {
                     onStatus?(.running("step \(n) · say yes to \(verb)"))
                     onPrompt?(.confirm(verb: verb))
                     let reply = await awaitAnswer(.confirm, timeout: Self.answerTimeout)
@@ -448,7 +451,8 @@ public enum TaskOutcome: Equatable, Sendable {
                     let fresh = await observeTimed(mode: mode).result.labels
                     if isCancelled { return await finish(.stopped) }
                     // Only the verbs just confirmed may be on the new screen's buttons; a new one is asked about next step.
-                    let again = IrreversibleGuard.held(actions, labels: fresh, goal: goal, overlay: overlay.state, cursor: pointer)
+                    let again = IrreversibleGuard.held(actions, labels: fresh, goal: goal, overlay: overlay.state, cursor: pointer,
+                                                        app: frontmostBundleID())
                     let asked = Set((again ?? "").components(separatedBy: " and ")).subtracting([""])
                     if Self.sameLabels(actions, old: labels, fresh: fresh, overlay: overlay.state), asked.isSubset(of: confirmed) {
                         runLabels = fresh
