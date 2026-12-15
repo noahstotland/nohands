@@ -84,7 +84,8 @@ public struct EndpointPolicy: Sendable {
         }
     }
 
-    /// Closing a tab, window or app (also from a menu item), deleting, locking the screen: these always take the full wait.
+    /// Closing a tab, window or app, deleting, locking the screen: these always take the full wait. (A menu item, such as
+    /// a pack's "File > Close Window", already waits `long`: it carries spoken text.)
     public static func isDestructive(_ action: Action) -> Bool {
         switch action {
         case .closeTab, .closeWindow, .closeOtherTabs, .closeApp, .clearField: return true
@@ -97,8 +98,6 @@ public struct EndpointPolicy: Sendable {
             default: return false
             }
         case .system(let command): return command == .lockScreen
-        case .menuItem(let title, _):   // "File > Close Window", "Quit Safari"; not "Reopen Closed Tab"
-            return !Set(title.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)).isDisjoint(with: ["close", "quit"])
         default: return false
         }
     }

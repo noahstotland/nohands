@@ -15,7 +15,9 @@
   the voiced end instead was tried and made accuracy worse (79.8%), so it was reverted.
 - **The instant stop is stricter than the spec's rule.** Outside a pause the whole newest partial must be stable
   (the last two partials agree on all of it), not only its stable words: `StopWords` treats "the" as filler, so
-  "stop the", the start of "stop the music", is a stop phrase and would have stopped a task.
+  "stop the", the start of "stop the music", is a stop phrase and would have stopped a task. At a pause the whole
+  partial still decides, so "stop the" followed by a 200 ms hesitation stops a task, as it did before at the 350 ms
+  early close.
 - **With no task, a stop partial only cuts NoHands' speech.** The spec had it take over the row and absorb the stop
   utterance. As shipped the utterance still runs as usual when it ends, so "cancel" said over speech still hides the
   numbers and closes a file list.
@@ -26,8 +28,8 @@
   shows its words when it ends, and a stop said in it takes the normal path.
 - **`partialTranscripts: false` also keeps early passes out of the HUD and the instant stop**, so it is the old
   endpointing plus the policy and the new queues.
-- **A menu item titled close or quit is destructive** (`EndpointPolicy.isDestructive`): the Finder pack's "close
-  window" and "menu quit …" wait `long` like the key and action forms.
+- **A close or quit through a menu item** (the Finder pack's "close window", "menu quit …") is not in
+  `isDestructive`; it already waits `long` because a menu item carries spoken text.
 - **The number probe in `EndpointPolicy.extends` counts only continuations that carry no spoken text.** "go to
   sleep five" parses as opening a site, which would have made "go to sleep" wait `middle`. Number words that
   combine also count: "scroll up five five" reads as 55, so "scroll up five" waits `middle` (the bench shows it

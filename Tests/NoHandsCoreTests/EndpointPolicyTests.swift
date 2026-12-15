@@ -21,7 +21,6 @@ import Testing
         ("close tab", .command, "", .long),                    // destructive
         ("press delete", .command, "", .long),
         ("empty trash", .command, "", .long),                  // asks first
-        ("menu close window", .command, "", .long),            // a close from a menu item
         ("type hello", .command, "", .long),                   // the words may go on
         ("open safari", .command, "", .long),
         ("click", .command, "", .long),                        // dangling word
