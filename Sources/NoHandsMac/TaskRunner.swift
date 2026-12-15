@@ -528,11 +528,14 @@ public enum TaskOutcome: Equatable, Sendable {
     /// an app the goal did not ask to close or quit. A blocked batch runs nothing and comes back as a failure so the
     /// model can react. With a picture, a point is in the picture's pixels: it is mapped to the screen, and nothing
     /// runs if it is outside the picture or the photographed window has since moved. A click by name is pointed at the
-    /// element list the model read. `pointsNeedPicture`: a point is only ever in a picture's pixels, so without one it
-    /// is refused instead of being read as a raw screen point.
+    /// element list the model read, when `bindNames` (the step's first action, or the conversation turn's first call).
+    /// `pointsNeedPicture`: a point is only ever in a picture's pixels, so without one it is refused instead of being
+    /// read as a raw screen point. A press at a point is hit-tested before anything runs (`PointClickGuard`): a window or
+    /// tab control the goal did not ask for refuses the batch, and a guarded title joins the spoken yes.
     func act(_ stepActions: [Action], n: Int, intent: String, goal: String, mode: Mode, labels: [Int: UIElementInfo],
-             observation: ScreenObservation, picture: VisionInput?, pointsNeedPicture: Bool) async -> ActResult {
-        var actions = ElementNames.bind(stepActions, labels: labels, menuBarTitles: observation.menuBarTitles, goal: goal)
+             observation: ScreenObservation, picture: VisionInput?, pointsNeedPicture: Bool, bindNames: Bool = true) async -> ActResult {
+        var actions = bindNames ? ElementNames.bind(stepActions, labels: labels, menuBarTitles: observation.menuBarTitles, goal: goal)
+            : stepActions
         var pointFailure: String?
         if case .image(let shot)? = picture, ScreenshotGeometry.holdsPoint(actions) {
             switch ScreenshotGeometry.mapPoints(actions, shot: shot) {
@@ -560,8 +563,10 @@ public enum TaskOutcome: Equatable, Sendable {
         var runLabels = labels
         var confirmed = Set<String>()
         let pointer = executor.input.currentMouseLocation()
-        if let verb = IrreversibleGuard.held(actions, labels: labels, goal: goal, overlay: overlay.state, cursor: pointer,
-                                                 app: frontmostBundleID()) {
+        let points = pointVerdict(actions, labels: labels, goal: goal, pointer: pointer)
+        if case .refuse(let why) = points { return .acted(failure: why, ms: 0) }
+        if let verb = Self.joined(IrreversibleGuard.held(actions, labels: labels, goal: goal, overlay: overlay.state, cursor: pointer,
+                                                         app: frontmostBundleID()), points) {
             onStatus?(.running("step \(n) · say yes to \(verb)"))
             onPrompt?(.confirm(verb: verb))
             let reply = await awaitAnswer(.confirm, timeout: Self.answerTimeout)
@@ -574,8 +579,10 @@ public enum TaskOutcome: Equatable, Sendable {
             let fresh = await observeTimed(mode: mode).result.labels
             if isCancelled { return .end(.stopped, hud: nil) }
             // Only the verbs just confirmed may be on the new screen's buttons; a new one is asked about next step.
-            let again = IrreversibleGuard.held(actions, labels: fresh, goal: goal, overlay: overlay.state, cursor: pointer,
-                                                app: frontmostBundleID())
+            let freshPoints = pointVerdict(actions, labels: fresh, goal: goal, pointer: pointer)
+            if case .refuse = freshPoints { return .acted(failure: ActionExecutor.elementChanged, ms: 0) }
+            let again = Self.joined(IrreversibleGuard.held(actions, labels: fresh, goal: goal, overlay: overlay.state, cursor: pointer,
+                                                           app: frontmostBundleID()), freshPoints)
             let asked = Set((again ?? "").components(separatedBy: " and ")).subtracting([""])
             guard Self.sameLabels(actions, old: labels, fresh: fresh, overlay: overlay.state), asked.isSubset(of: confirmed) else {
                 return .acted(failure: ActionExecutor.elementChanged, ms: 0)
@@ -598,6 +605,22 @@ public enum TaskOutcome: Equatable, Sendable {
         // `look`) changed nothing.
         if !stepActions.isEmpty && !stepActions.allSatisfy({ $0 == .look }) && shown != .none && overlay.state == shown { overlay.hide() }
         return .acted(failure: failure, ms: ms)
+    }
+
+    /// The point-click rule on the batch's presses at points (`IrreversibleGuard.pressPoints`), hit-tested now.
+    func pointVerdict(_ actions: [Action], labels: [Int: UIElementInfo], goal: String, pointer: CGPoint?) -> PointClickGuard.Verdict {
+        let points = IrreversibleGuard.pressPoints(actions, labels: labels, overlay: overlay.state, cursor: pointer)
+        guard !points.isEmpty else { return .run }
+        return PointClickGuard.verdict(points.map { executor.ax.hitTest(at: $0) }, goal: goal, pointLike: true)
+    }
+
+    /// The verbs to say yes to: the guard's, then the point rule's asks, without repeats; nil when neither asks.
+    static func joined(_ held: String?, _ points: PointClickGuard.Verdict) -> String? {
+        var verbs = (held ?? "").components(separatedBy: " and ").filter { !$0.isEmpty }
+        if case .ask(let more) = points {
+            for verb in more.components(separatedBy: " and ") where !verbs.contains(verb) { verbs.append(verb) }
+        }
+        return verbs.isEmpty ? nil : verbs.joined(separator: " and ")
     }
 
     /// Whether every label number `actions` use still has the same title and role on `fresh` as on `old`. A grid cell

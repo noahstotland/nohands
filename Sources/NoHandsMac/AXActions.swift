@@ -57,6 +57,40 @@ extension AXQuery {
         return title != nil && title == info.title ? (el, full) : nil
     }
 
+    /// What a press at `point` lands on, in the app that owns the window there (`HitOwner`, from the window server's
+    /// list) and, when that is not the frontmost app, in the frontmost app too (a click-through overlay can own the
+    /// window while the click reaches the app below), owner first (NH-217). Each element read gets the walk's own
+    /// timeout (`readTimeout`). Never the system-wide element: a timeout set there changes the default for every element.
+    public func hitTest(at point: CGPoint) -> [PointHit] {
+        guard let front = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return [.unreadable] }
+        let owner = HitOwner.pid(at: point, windows: Self.onScreenWindows(), own: getpid(), frontmost: front)
+        return (owner == front ? [front] : [owner, front]).map { Self.hit(at: point, inApp: $0) }
+    }
+
+    /// The element at `point` in app `pid` and its parents, as `PointClickGuard` reads them; unreadable when the hit
+    /// test fails.
+    private static func hit(at point: CGPoint, inApp pid: pid_t) -> PointHit {
+        let appEl = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(appEl, readTimeout)
+        var found: AXUIElement?
+        guard AXUIElementCopyElementAtPosition(appEl, Float(point.x), Float(point.y), &found) == .success, var element = found else {
+            return .unreadable
+        }
+        var chain: [HitNode] = []
+        while chain.count < PointClickGuard.chainDepth {
+            AXUIElementSetMessagingTimeout(element, readTimeout)
+            guard let role = string(element, kAXRoleAttribute) else { break }
+            chain.append(HitNode(role: role, subrole: string(element, kAXSubroleAttribute), title: string(element, kAXTitleAttribute),
+                                 description: string(element, kAXDescriptionAttribute),
+                                 value: role == "AXStaticText" ? string(element, kAXValueAttribute) : nil))
+            // Nothing above a window or web area names the press or holds a tab.
+            if PointClickGuard.containerRoles.contains(role) { break }
+            guard let parent = self.element(element, kAXParentAttribute) else { break }
+            element = parent
+        }
+        return chain.isEmpty ? .unreadable : .element(PointClickGuard.element(from: chain))
+    }
+
     private func hit(at point: CGPoint, target: AXUIElement) -> ElementRecheck.Hit {
         let system = AXUIElementCreateSystemWide()
         AXUIElementSetMessagingTimeout(system, 0.1)

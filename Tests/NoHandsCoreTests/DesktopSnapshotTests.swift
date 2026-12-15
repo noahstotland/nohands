@@ -56,3 +56,21 @@ func fixture(_ name: String) -> [String: Any] {
     #expect(snap(apple + [el("", [])]).isClosedSurface)                                    // unlisted nodes don't count
     #expect(!snap([]).isClosedSurface)                                                     // nothing to judge
 }
+
+@Test func aPasswordFieldIsMarkedSecureAndKeepsNoValue() {
+    func node(_ role: String, subrole: String? = nil) -> [String: Any] {
+        var n: [String: Any] = ["ref_id": "@s:e1", "role": role, "value": "hunter2", "states": ["focused"]]
+        n["subrole"] = subrole
+        return n
+    }
+    // (node, marked secure)
+    let table: [([String: Any], Bool)] = [
+        (node("securetextfield"), true), (node("secure_text_field"), true), (node("AXSecureTextField"), true),
+        (node("textfield", subrole: "AXSecureTextField"), true), (node("password_field"), true), (node("textfield"), false),
+    ]
+    for (n, secure) in table {
+        let e = DesktopSnapshot.parse(["tree": n])!.elements[0]
+        #expect(e.states == (secure ? ["focused", "secure"] : ["focused"]) && (e.value == nil) == secure, "\(n)")
+        #expect(DesktopSnapshot.listable(e), "\(n)")   // listed with no name, so a focused one withholds the picture
+    }
+}

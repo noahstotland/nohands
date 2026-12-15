@@ -20,11 +20,11 @@ extension ActionSummary {
 
     static func described(_ action: Action, targets: [Int: TargetName]) -> String {
         func quoted(_ s: String) -> String {
-            "\"" + ClaudeRequestBuilder.unmarked(ClaudeRequestBuilder.sanitize(s.replacingOccurrences(of: "\"", with: "'"), limit: targetLimit)) + "\""
+            "\"" + ClaudeRequestBuilder.screenText(s, limit: targetLimit) + "\""
         }
         func label(_ n: Int) -> String {
             guard let t = targets[n], !t.title.isEmpty else { return "label \(n)" }
-            var role = ClaudeRequestBuilder.unmarked(ClaudeRequestBuilder.sanitize(t.role, limit: 20)).lowercased()
+            var role = ClaudeRequestBuilder.screenText(t.role, limit: 20).lowercased()
             if role.hasPrefix("ax") { role.removeFirst(2) }
             return quoted(t.title) + (role.isEmpty ? "" : " \(role)")
         }

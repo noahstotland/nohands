@@ -144,23 +144,6 @@ public final class AXQuery: WalkReporting, @unchecked Sendable {
             || Self.string(element, kAXSubroleAttribute) == "AXSearchField"
     }
 
-    /// Roles whose title never names a control to press: climbing stops here.
-    private static let containerRoles: Set<String> = ["AXWindow", "AXApplication", "AXSheet", "AXWebArea", "AXDrawer", "AXScrollArea"]
-
-    private static let pressRoles: Set<String> = ["AXButton", "AXPopUpButton", "AXMenuButton", "AXLink", "AXMenuItem", "AXCheckBox", "AXRadioButton"]
-
-    /// Hit-tests the app that owns the window under `point` (`HitOwner`, from the window server's list), and the
-    /// frontmost app when that hit test fails (the menu bar belongs to the window server). Never the system-wide
-    /// element: a timeout set there changes the default for every element.
-    public func elementTitle(at point: CGPoint) -> String? {
-        guard let front = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return nil }
-        let owner = HitOwner.pid(at: point, windows: Self.onScreenWindows(), own: getpid(), frontmost: front)
-        for pid in owner == front ? [front] : [owner, front] {
-            if let hit = Self.title(at: point, inApp: pid) { return hit }
-        }
-        return nil
-    }
-
     /// On-screen windows front to back, as the window server lists them (owner and bounds need no permission).
     static func onScreenWindows() -> [WindowEntry] {
         let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
@@ -170,31 +153,6 @@ public final class AXQuery: WalkReporting, @unchecked Sendable {
                   let bounds = CGRect(dictionaryRepresentation: b as CFDictionary) else { return nil }
             return WindowEntry(pid: pid, bounds: bounds, alpha: (w[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1)
         }
-    }
-
-    /// The press title at `point` in app `pid`: nil when the hit test failed, `.some(nil)` when it hit nothing titled.
-    private static func title(at point: CGPoint, inApp pid: pid_t) -> String?? {
-        let appEl = AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(appEl, readTimeout)
-        var hit: AXUIElement?
-        guard AXUIElementCopyElementAtPosition(appEl, Float(point.x), Float(point.y), &hit) == .success, var element = hit else { return nil }
-        // The first title seen is kept as a fallback; a button, link or menu item above it names the press better
-        // (an icon or label inside "Send" must not hide it).
-        var first: String?
-        for _ in 0..<4 {
-            AXUIElementSetMessagingTimeout(element, 0.05)
-            let role = string(element, kAXRoleAttribute) ?? ""
-            if containerRoles.contains(role) { break }
-            let title = string(element, kAXTitleAttribute) ?? string(element, kAXDescriptionAttribute)
-                ?? (role == "AXStaticText" ? string(element, kAXValueAttribute) : nil)
-            if let title {
-                if pressRoles.contains(role) { return .some(title) }
-                first = first ?? title
-            }
-            guard let parent = self.element(element, kAXParentAttribute) else { break }
-            element = parent
-        }
-        return .some(first)
     }
 
     public func focusedElementTitle() -> String? {
