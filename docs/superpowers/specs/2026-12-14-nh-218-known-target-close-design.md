@@ -1,7 +1,8 @@
 # NH-218: Close commands on known targets; restore fast text deletions; wire the short hold
 
 **Date:** 2026-12-14
-**Status:** Approved
+**Status:** Shipped
+**Shipped:** in PR #224, as specified
 **Ticket:** [NH-218](https://github.com/noahstotland/nohands/issues/218)
 
 ## Goal
