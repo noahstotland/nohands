@@ -1,17 +1,23 @@
 import Foundation
 import NoHandsCore
 import NoHandsMac
+import os
 
-// `speech-bench <dir> [--real-time] [--json <file>] [--user-config] [--partials on|off] [--verbose]`: replays every file
+// `speech-bench <dir> [--real-time] [--json <file>] [--user-config] [--partials on|off] [--scoring on|off|shadow]
+// [--margins <transcript>,<runner-up>] [--scores <file>] [--verbose]`: replays every file
 // of a corpus folder through the app's speech path (VAD, partial transcripts and the short pause, early close,
 // recognizer, vocabulary, merge window, stop check, mode machine, grammar), scores it against the manifest and prints
-// the tables. `--partials` overrides `partialTranscripts` (off is the path from before partial transcripts). Executes
-// nothing and calls no model.
+// the tables. `--partials` overrides `partialTranscripts` (off is the path from before partial transcripts).
+// `--scoring` overrides `acousticScoring` (NH-219; `shadow` scores every eligible file but never replaces its transcript)
+// and `--margins` its margins; each file is scored with its manifest `screenNames` as the screen and app names and a
+// task running (so stop phrases compete), and `--scores` writes each scored file's best candidates as JSON lines for
+// calibration. Executes nothing and calls no model.
 
 func speechBench(_ args: [String]) async -> Int32 {
     guard let dir = args.first else { usage() }
     var realTime = false, userConfig = false, verbose = false
     var partials: Bool?
+    var scoring: String?, margins: AcousticMargins?, scoresPath: String?
     var jsonPath = (dir as NSString).appendingPathComponent("speech-bench.json")
     var rest = Array(args.dropFirst())
     while let flag = rest.first {
@@ -25,6 +31,16 @@ func speechBench(_ args: [String]) async -> Int32 {
             guard let value = rest.first, value == "on" || value == "off" else { usage() }
             rest.removeFirst()
             partials = value == "on"
+        case "--scoring":
+            guard let value = rest.first, ["on", "off", "shadow"].contains(value) else { usage() }
+            rest.removeFirst()
+            scoring = value
+        case "--margins":
+            let parts = (rest.first ?? "").split(separator: ",").compactMap { Double($0) }
+            guard parts.count == 2 else { usage() }
+            rest.removeFirst()
+            margins = AcousticMargins(transcript: parts[0], runnerUp: parts[1])
+        case "--scores": guard !rest.isEmpty else { usage() }; scoresPath = rest.removeFirst()
         default: usage()
         }
     }
@@ -40,6 +56,9 @@ func speechBench(_ args: [String]) async -> Int32 {
     }
     config.attentionWord = ""   // the corpus does not start with the attention word
     if let partials { config.partialTranscripts = partials }
+    let scoringMode = scoring ?? (config.acousticScoring ? "on" : "off")
+    var acousticMargins = margins ?? config.acousticMargins
+    if scoringMode == "shadow" { acousticMargins.transcript = .infinity }   // scored, never accepted
     let grammar = CommandGrammar(config: config.grammarConfig)
     for warning in phraseMismatches(entries.map(\.phrase), grammar: grammar, macros: config.macros) {
         print("invalid: \(sanitized(warning))")
@@ -51,8 +70,22 @@ func speechBench(_ args: [String]) async -> Int32 {
         asr = try await ParakeetTranscriber(version: config.asrModelVersion)
         for _ in 0..<2 { _ = try await asr.transcribe([Float](repeating: 0, count: 16_000)) }   // the first two runs are cold
     } catch { fail("speech-bench: can't load the speech model: \(error)") }
+    let clip = OSAllocatedUnfairLock(initialState: AcousticContext())
+    let records = OSAllocatedUnfairLock<[AcousticRecord]>(initialState: [])
+    var rescore: (@Sendable (String, [Float]) async -> String)?
+    if scoringMode != "off" {
+        let rescorer = AcousticRescorer(margins: acousticMargins, grammar: { grammar }, macros: config.macros,
+                                        keepScores: scoresPath != nil, context: { clip.withLock { $0 } })
+        guard await rescorer.load() else { fail("speech-bench: can't load the acoustic scoring model") }
+        rescore = { text, audio in
+            let (out, record) = await rescorer.rescore(text, audio: audio)
+            if let record { records.withLock { $0.append(record) } }
+            return out
+        }
+    }
+    var dump: [String] = []
     print("files=\(entries.count) asr=\(config.asrModelVersion) silenceMs=\(config.silenceMs) earlySilenceMs=\(config.earlySilenceMs) "
-          + "mergeWindowMs=\(config.mergeWindowMs) partials=\(config.partialTranscripts ? "on" : "off") shortPauseMs=\(config.shortPauseMs) mode=\(realTime ? "real-time" : "fast") config=\(userConfig ? "user" : "defaults") "
+          + "mergeWindowMs=\(config.mergeWindowMs) scoring=\(scoringMode) margins=\(acousticMargins.transcript),\(acousticMargins.runnerUp) partials=\(config.partialTranscripts ? "on" : "off") shortPauseMs=\(config.shortPauseMs) mode=\(realTime ? "real-time" : "fast") config=\(userConfig ? "user" : "defaults") "
           + "load=\(ms(t0.duration(to: .now)))ms")
 
     let started = ContinuousClock.now
@@ -72,13 +105,21 @@ func speechBench(_ args: [String]) async -> Int32 {
             // A manifest names files by plain name in its own folder: no paths, no hidden or parent entries.
             guard !entry.file.contains("/"), !entry.file.hasPrefix(".") else { throw NotInFolder() }
             let samples = try loadSamples16k(path: path)
+            let names = entry.screenNames ?? []
+            clip.withLock { $0 = AcousticContext(mode: mode, frontmost: entry.app, screenNames: names, appNames: names, taskRunning: true) }
+            records.withLock { $0 = [] }
             report = try await EndpointReplay.run(samples: samples, config: config, transcriber: asr, mode: mode,
-                                                  realTime: realTime, trueEnd: entry.speechEnd)
+                                                  realTime: realTime, trueEnd: entry.speechEnd, rescore: rescore)
             heard = report?.emitted ?? []
             if entry.expect == .stop, let ms = report?.fastStopMs { fastStops.append(ms) }
         } catch {
             print("\(sanitized(entry.file)): can't replay (\(sanitized(error.localizedDescription))); not scored")
             replayFailed = true
+        }
+        let scored = records.withLock { $0 }
+        if scoresPath != nil {
+            let reference = outcomes([entry.text])
+            dump += scored.map { calibrationLine(entry, $0) { SpeechBench.verdict(expect: entry.expect, reference: reference, heard: outcomes([$0])) } }
         }
         let got = outcomes(heard)
         let verdict = replayFailed
@@ -96,7 +137,8 @@ func speechBench(_ args: [String]) async -> Int32 {
             verdict: verdict, toModel: got.contains(.model),
             wordErrors: replayFailed ? 0 : wer.errors, words: replayFailed ? 0 : wer.words,   // not heard, not scored
             endpointMs: report?.speechEndLagMs, asrMs: report?.asrMs, holdMs: report?.holdMs, totalMs: total,
-            asrTotalMs: report?.asrTotalMs ?? 0, audioSeconds: report?.audioSeconds ?? 0)
+            asrTotalMs: report?.asrTotalMs ?? 0, audioSeconds: report?.audioSeconds ?? 0,
+            acoustic: scored.last?.verdict.reason, acousticMs: scored.isEmpty ? nil : scored.map(\.ms).reduce(0, +))
         results.append(result)
         if verbose || verdict != .correct {
             print("\(verdict.rawValue.uppercased()) \(sanitized(entry.file)) said \"\(sanitized(entry.text))\" heard \"\(sanitized(heardText))\""
@@ -123,6 +165,21 @@ func speechBench(_ args: [String]) async -> Int32 {
     let stopFiles = entries.filter { $0.expect == .stop }.count
     print("fast stop (task running) p50=\(p(LatencyStats.percentile(fastStops, 50))) p95=\(p(LatencyStats.percentile(fastStops, 95))) "
           + "on \(fastStops.count)/\(stopFiles) stop files")
+    if scoringMode != "off" {
+        let times = results.compactMap(\.acousticMs)
+        let replaced = results.filter { $0.acoustic == .accepted }.count
+        print("acoustic scoring: scored \(times.count)/\(results.count) files, replaced \(replaced); time per scored file "
+              + "p50=\(p(LatencyStats.percentile(times, 50))) p95=\(p(LatencyStats.percentile(times, 95))), "
+              + String(format: "%.1f ms per file overall", times.reduce(0, +) / Double(max(results.count, 1))))
+        let reasons = Dictionary(grouping: results.compactMap(\.acoustic), by: \.self).map { "\($0.key.rawValue)=\($0.value.count)" }
+        print("acoustic reasons: \(reasons.sorted().joined(separator: " "))")
+    }
+    if let scoresPath {
+        do { try (dump.joined(separator: "\n") + "\n").write(toFile: scoresPath, atomically: true, encoding: .utf8) } catch {
+            fail("speech-bench: can't write \(scoresPath): \(error.localizedDescription)")
+        }
+        print("wrote \(dump.count) scored files to \(scoresPath)")
+    }
     print("ran \(results.count) files in \(ms(started.duration(to: .now)) / 1000)s")
 
     do {
@@ -154,4 +211,22 @@ private func printTable(_ title: String, rows: [(key: String, tally: SpeechTally
               + LatencyStats.format(t.totalP95Ms))
     }
     print("")
+}
+
+/// One scored file for calibration: its transcript's score and its best candidates' (by raw score, and with a large
+/// token bonus), each with the verdict the file would get if it were acted on. JSON, one line.
+private func calibrationLine(_ entry: SpeechCorpusEntry, _ r: AcousticRecord, verdict: (String) -> SpeechVerdict) -> String {
+    let scored = r.scored ?? []
+    let byRaw = scored.sorted { $0.score.raw > $1.score.raw }.prefix(40)
+    let byBonus = scored.sorted { $0.score.raw + 8 * Double($0.score.tokens) > $1.score.raw + 8 * Double($1.score.tokens) }.prefix(40)
+    var seen: Set<String> = []
+    let top = (byRaw + byBonus).filter { seen.insert($0.candidate.text).inserted && $0.score.raw.isFinite }
+    let line: [String: Any] = [
+        "file": entry.file, "expect": entry.expect.rawValue, "said": entry.text, "heard": r.heard, "frames": r.frames,
+        "transcript": [r.transcriptScore.raw.isFinite ? r.transcriptScore.raw : -1e9, r.transcriptScore.tokens],
+        "candidates": top.map { [$0.candidate.text, $0.score.raw, $0.score.tokens, $0.candidate.refused, $0.candidate.source.rawValue,
+                                 $0.candidate.outcome, verdict($0.candidate.text).rawValue] as [Any] },
+    ]
+    let data = (try? JSONSerialization.data(withJSONObject: line, options: [.sortedKeys])) ?? Data()
+    return String(decoding: data, as: UTF8.self)
 }
