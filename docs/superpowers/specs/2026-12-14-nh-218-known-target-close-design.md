@@ -28,20 +28,21 @@ This change:
 
 1. **`NoHandsCore/KnownTargets.swift`** (new):
    - `KnownTargets` (`Sendable`): four optional sets of names, `elements` (visible element titles), `apps` (running
-     and installed app names), `menus` (menu item titles, with and without their menu's title in front) and `tabs` (the
+     and installed app names), `menus` (the titles of menu items a spoken `menu` command can press: items at every level that have no submenu, as `MenuMatch.firstMatch` picks its candidates; `KnownTargets.menuNames(_ entries:)`) and `tabs` (the
      front browser window's tab titles). `nil` means the set is not at hand. `KnownTargets.none` has none.
    - `KnownTargets.Names` (`Codable`): the same four lists as raw names, for the bench manifest;
      `KnownTargets(_ names:)`.
    - `KnownTargets.key(_ name:) -> String`: the form names are compared in, the one the click resolver already uses
      (`LabelAssigner.comparable`: lowercase, diacritics folded, every run of characters that are not letters or digits a
-     word break, so "Save As…" is "save as"), after a curly apostrophe is made straight.
+     word break, so "Save As…" is "save as").
    - `KnownTargets.named(_ actions:) -> (Family, String)?`: the family and spoken name of a command that names one
      thing: `click <name>` (any button and count) is `element`, `open <app>` is `app`, a spoken `menu <words>` (not a
      pack's exact menu step) is `menu`, `switch to the <name> tab` is `tab`. Anything else is nil (typing, search,
      sites, files, dictation).
    - `closes(_ actions:) -> Bool`: true only when the command names one thing, that family's set is at hand, the
-     name has no hard word (`CommandGrammar.hardWords`: close, quit, delete, send, empty, lock, …) and names no guarded
-     verb (`IrreversibleGuard.namesVerb`), and: for elements, apps and menus, the name's key is in the set and no other
+     name is not one a near miss may never reach (`LabelAssigner.nearRefused`: a hard word from
+     `CommandGrammar.hardWords` such as close, quit, delete, send, empty or lock, a guarded verb, or a title that can't be
+     taken back such as Don't Save, Discard, Revert or Log out), and: for elements, apps and menus, the name's key is in the set and no other
      key starts with the name's key followed by a space (exact keys only: no prefix, near or contains match); for a tab,
      `TabMatch.best` finds an open tab, as the executor will (the word "tab" already ended the name, and spoken tab names
      are usually the start of a page title, so the prefix rule does not apply).
@@ -71,11 +72,13 @@ This change:
      installed apps (one scan of the same folders and Info.plist names `AXQuery.lookupApp` searches, in a detached task
      at `start()`). `apps` is nil until the installed scan is done, so a running-only list never closes "open safari"
      while Safari Technology Preview is installed.
-   - **Menus and tabs**: the front app's menu titles from `MenuShortcutReader.read(pid:)`, read in a detached task
+   - **Menus and tabs**: the front app's menu items at every level (`KnownTargetSources.menuEntries`, a breadth-first
+     walk like `AXMenuReader`'s with a 2 s and 1500-item budget; a walk cut short gives no list), read in a detached task
      after a spoken menu command ran in that app, and the front browser window's tab titles (`browserWindows()`), read
      the same way after a tab command; kept per pid (dropped when the app quits). The first menu or tab command in an
      app waits as today; later ones in it may close early. The executor reads the menu or the tab strip again when it
-     acts, so an old list can only change when a command closes, never what it does.
+     acts. A list gone stale (an item added since) can still close a name that a new item now extends; the executor
+     then picks the item it would pick for those words.
    - `current() -> KnownTargets`.
 5. **`VoicePipeline`**:
    - The merge window's `wait` closure passes `known: knownTargets.current()`.
@@ -119,9 +122,10 @@ This change:
   ("the youtube tab" for "YouTube - …"), so the elements' prefix rule would never close one. The tab family closes
   when `TabMatch` (equal title, title starting with the words, title holding every word; no fuzzy guess) finds a tab in
   the titles read after the last tab command in that browser.
-- **A name with a hard word or a guarded verb never closes early**, even when known and unique ("click send", "menu
-  empty trash", "click close"): the ticket keeps close, quit, lock, send and empty on the full wait, and these words
-  are the grammar's own list for the same purpose (NH-191's near-miss rules).
+- **A name a near miss may never reach never closes early**, even when known and unique ("click send", "menu
+  empty trash", "click close", "click don't save"): the ticket keeps close, quit, lock, send and empty on the full wait,
+  and `LabelAssigner.nearRefused` is the resolver's own list for the same purpose (hard words, guarded verbs, and titles
+  that can't be taken back).
 - **Several elements with the same title count as one name.** The name is complete either way; which one is clicked
   is the resolver's job, as today.
 - **Element names come only from the executor's kept read, judged by NH-204's `KeptRead.mayServe` when the pause
@@ -132,9 +136,10 @@ This change:
   Without the scan, `apps` is nil and "open …" waits as today.
 - **Menu and tab titles are read after a menu or tab command, not on every app switch.** A walk on each activation
   costs Accessibility calls into every app the user touches; reading after a command costs one walk where the user
-  already uses menus or tabs. Menus use `MenuShortcutReader` (one level in, 2 s and 1500-item budget), tabs the
-  executor's own tab read (1.5 s budget), both in a detached task. The lists are not aged: the executor reads again
-  when it acts, so a stale list can only make a command close at the middle wait and then fail or find the same tab.
+  already uses menus or tabs. Menus are walked at every level, as the `menu` command searches them (2 s and 1500-item
+  budget), tabs use the executor's own tab read (1.5 s budget), both in a detached task. The lists are not aged: the
+  executor reads again when it acts, so a stale list cannot press an item the words do not name, though a menu item
+  added since the read can make a shorter name close early and the executor then presses the shorter item.
 - **Text deletions return to `middle` in command mode only.** In dictation, "scratch that" and "delete word" waited
   the full silence before NH-205 too (NH-205 as-built), and they stay there. "Delete the last sentence" and
   "delete line" join the four deletions the ticket names: the same undo reverses them, and before NH-205 they closed

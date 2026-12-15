@@ -43,10 +43,15 @@ public struct KnownTargets: Sendable, Equatable {
     public init(_ names: Names) { self.init(elements: names.elements, apps: names.apps, menus: names.menus, tabs: names.tabs) }
 
     /// The form names are compared in: the click resolver's (`LabelAssigner.comparable`: lowercase, diacritics folded,
-    /// every run of characters that are not letters or digits a word break, so "Save As…" is "save as"), with a curly
-    /// apostrophe made straight first.
+    /// every run of characters that are not letters or digits a word break, so "Save As…" is "save as").
     public static func key(_ name: String) -> String {
-        LabelAssigner.comparable(name.replacingOccurrences(of: "’", with: "'")).joined(separator: " ")
+        LabelAssigner.comparable(name).joined(separator: " ")
+    }
+
+    /// The menu names a spoken `menu <words>` can press, from a walk of every menu level: the titles of items without
+    /// a submenu, lookalike titles left out (`MenuMatch.firstMatch`'s candidates).
+    public static func menuNames(_ entries: [MenuEntry]) -> [String] {
+        entries.filter { !$0.hasSubmenu && !MenuMatch.isLookalike($0.title) }.map(\.title)
     }
 
     /// The family and spoken name of a command that names one thing: `click <name>` (any button, any count),
@@ -65,15 +70,15 @@ public struct KnownTargets: Sendable, Equatable {
 
     /// True when `actions` name one thing that is one whole known name: its family's set is at hand, the name's key is
     /// in it and no other key starts with the name's key and a space (a tab: `TabMatch` finds an open tab), and the name
-    /// has no hard word (close, quit, delete, send, empty, lock, …) and names no guarded verb. Elements, apps and menus
+    /// is not one a near miss may never reach (`LabelAssigner.nearRefused`: a hard word such as close, quit, delete, send,
+    /// empty or lock, a guarded verb, or a title that can't be taken back such as Don't Save or Discard). Elements, apps and menus
     /// need the exact key: a prefix or near match never closes early. A tab needs only what the executor will find
     /// (`TabMatch`: no fuzzy guess), since the word "tab" already ended the name.
     public func closes(_ actions: [Action]) -> Bool {
         guard let (family, name) = Self.named(actions) else { return false }
         let key = Self.key(name)
         let words = key.split(separator: " ").map(String.init)
-        guard !words.isEmpty, CommandGrammar.hardWords.isDisjoint(with: words), !IrreversibleGuard.namesVerb(words)
-        else { return false }
+        guard !words.isEmpty, !LabelAssigner.nearRefused(key) else { return false }
         let set: Set<String>?
         switch family {
         case .element: set = elements

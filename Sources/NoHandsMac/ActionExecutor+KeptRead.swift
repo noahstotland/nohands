@@ -21,15 +21,19 @@ struct CheckedClick {
 
 /// `show numbers` and `click <name>` answer from the kept read when nothing can have changed since (NH-204).
 extension ActionExecutor {
-    /// The elements for `show numbers` and `click <name>`: the kept read when `KeptRead.mayServe` holds, else a fresh
-    /// walk (which is kept in turn). `kept` says which one it was.
-    func lookupElements() async -> (elements: [UIElementInfo], kept: Bool) {
-        // The user's own last key press, click or scroll (nil without a reader: the CLI, tests). An unreadable clock
-        // (NaN) counts as input just now: read again.
-        let inputAgoMs = hardware.map { h in
+    /// Milliseconds since the user's own last key press, click or scroll (nil without a reader: the CLI, tests). An
+    /// unreadable clock (NaN) counts as input just now: read again. The endpoint's known targets read it too (NH-218).
+    nonisolated static func inputAgoMs(_ hardware: (any HardwareInputReading)?) -> Int? {
+        hardware.map { h in
             InputKind.allCases.map { h.secondsSince($0) }.map { $0.isNaN ? 0 : $0.isFinite ? Int(min(max($0, 0), 1e6) * 1000) : Int.max }
                 .min() ?? Int.max
         }
+    }
+
+    /// The elements for `show numbers` and `click <name>`: the kept read when `KeptRead.mayServe` holds, else a fresh
+    /// walk (which is kept in turn). `kept` says which one it was.
+    func lookupElements() async -> (elements: [UIElementInfo], kept: Bool) {
+        let inputAgoMs = Self.inputAgoMs(hardware)
         if let watcher, let k = keptRead,
            KeptRead.mayServe(k.stamp, log: watcher.log(), frontmost: watcher.frontmostPID(), nowMs: watcher.nowMs(),
                              sameScreens: k.screens == ax.screenRectsCG(), inputAgoMs: inputAgoMs) {

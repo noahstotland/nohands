@@ -9,9 +9,10 @@ import NoHandsCore
 /// - elements: the executor's kept read (NH-204), served only while `KeptRead.mayServe` holds at that moment;
 /// - apps: running apps (kept current from launch and quit notices) plus one scan of the installed apps; none until the
 ///   scan is done, so a running-only list never closes "open safari" while Safari Technology Preview is installed;
-/// - menus and tabs: the front app's menu titles and the front browser window's tab titles, read after a menu or tab
-///   command ran in that app, kept until it quits. The executor reads again when it acts, so an old list only changes
-///   when a command closes, never what it does.
+/// - menus and tabs: the front app's menu item names (every level, as the `menu` command searches them) and the front
+///   browser window's tab titles, read after a menu or tab command ran in that app, kept until it quits. The executor
+///   reads again when it acts. A list that has gone stale (an item added since) can still close a name that a new item
+///   now extends; the executor then picks the item it would have picked for those words.
 final class KnownTargetSources: Sendable {
     private struct Kept: Sendable {
         var titles: [String]
@@ -31,15 +32,14 @@ final class KnownTargetSources: Sendable {
     private let state: OSAllocatedUnfairLock<State>
     private let watcher: (any ScreenWatching)?
     private let hardware: (any HardwareInputReading)?
-    private let frontmostPID: @Sendable () -> Int32?
 
-    init(watcher: (any ScreenWatching)?, hardware: (any HardwareInputReading)?, screens: [CGRect],
-         frontmostPID: @escaping @Sendable () -> Int32? = { NSWorkspace.shared.frontmostApplication?.processIdentifier }) {
+    init(watcher: (any ScreenWatching)?, hardware: (any HardwareInputReading)?, screens: [CGRect]) {
         self.state = OSAllocatedUnfairLock(initialState: State(screens: screens))
         self.watcher = watcher
         self.hardware = hardware
-        self.frontmostPID = frontmostPID
     }
+
+    private func frontmostPID() -> Int32? { watcher?.frontmostPID() }
 
     /// The names at hand now.
     func current() -> KnownTargets {
@@ -47,7 +47,7 @@ final class KnownTargetSources: Sendable {
         var elements: [String]?
         if let k = s.kept, let watcher,
            KeptRead.mayServe(k.stamp, log: watcher.log(), frontmost: watcher.frontmostPID(), nowMs: watcher.nowMs(),
-                             sameScreens: k.screens == s.screens, inputAgoMs: Self.inputAgoMs(hardware)) {
+                             sameScreens: k.screens == s.screens, inputAgoMs: ActionExecutor.inputAgoMs(hardware)) {
             elements = k.titles
         }
         let pid = frontmostPID()
@@ -64,11 +64,10 @@ final class KnownTargetSources: Sendable {
     func setScreens(_ screens: [CGRect]) { state.withLock { $0.screens = screens } }
     func setRunning(_ names: [String]) { state.withLock { $0.running = names } }
     func setInstalled(_ names: [String]) { state.withLock { $0.installed = names } }
-    func setMenus(_ titles: [String], pid: Int32) { state.withLock { $0.menus[pid] = titles } }
     func setTabs(_ titles: [String], pid: Int32) { state.withLock { $0.tabs[pid] = titles } }
     func appQuit(pid: Int32) { state.withLock { $0.menus[pid] = nil; $0.tabs[pid] = nil } }
 
-    /// After `actions` ran: a spoken menu command reads the front app's menu titles again, a tab command the front
+    /// After `actions` ran: a spoken menu command reads the front app's menu names again, a tab command the front
     /// browser window's tab titles, in the background.
     func refresh(after actions: [Action], ax: any ElementProviding) {
         let menu = actions.contains { if case .menuItem(_, exact: false) = $0 { true } else { false } }
@@ -80,8 +79,12 @@ final class KnownTargetSources: Sendable {
         }
         guard menu || tab, let pid = frontmostPID() else { return }
         Task.detached { [self] in
-            if menu, let read = try? MenuShortcutReader.read(pid: pid) {
-                setMenus(read.entries.flatMap { [$0.title, ($0.path + [$0.title]).joined(separator: " ")] }, pid: pid)
+            if menu {
+                let app = AXUIElementCreateApplication(pid)
+                AXUIElementSetMessagingTimeout(app, 0.25)
+                let entries = AXQuery.element(app, kAXMenuBarAttribute).flatMap { Self.menuEntries(menuBar: AXMenuNode($0)) }
+                // A read cut short is no list: a name it missed could be longer than the one spoken.
+                state.withLock { $0.menus[pid] = entries.map(KnownTargets.menuNames) }
             }
             if tab, let read = ax.browserWindows(), let window = read.windows.first(where: \.front) ?? read.windows.first,
                frontmostPID() == pid {
@@ -90,13 +93,30 @@ final class KnownTargetSources: Sendable {
         }
     }
 
-    /// Milliseconds since the user's own last key press, click or scroll (as `ActionExecutor.lookupElements` reads it);
-    /// an unreadable clock counts as input just now. nil without a reader.
-    static func inputAgoMs(_ hardware: (any HardwareInputReading)?) -> Int? {
-        hardware.map { h in
-            InputKind.allCases.map { h.secondsSince($0) }.map { $0.isNaN ? 0 : $0.isFinite ? Int(min(max($0, 0), 1e6) * 1000) : Int.max }
-                .min() ?? Int.max
+    /// Every item of every menu below the bar, breadth first as `AXMenuReader` walks, the Apple menu left out; nil when
+    /// the time or item budget cut the walk short.
+    static func menuEntries(menuBar: some MenuNode, budget: Duration = .seconds(2),
+                            now: () -> ContinuousClock.Instant = { .now }) -> [MenuEntry]? {
+        let deadline = now().advanced(by: budget)
+        var queue: [(menu: any MenuNode, path: [String])] = []
+        for top in menuBar.children.dropFirst() {
+            guard let title = top.title else { continue }
+            queue += top.children.map { ($0, [title]) }
         }
+        var out: [MenuEntry] = []
+        var next = 0
+        while next < queue.count {
+            let (menu, path) = queue[next]
+            next += 1
+            for item in menu.children {
+                guard out.count < AXMenuReader.maxItems, now() < deadline else { return nil }
+                guard let title = item.title else { continue }   // a separator
+                let subs = item.children
+                out.append(MenuEntry(title: title, path: path, enabled: item.enabled, hasSubmenu: !subs.isEmpty))
+                queue += subs.map { ($0, path + [title]) }
+            }
+        }
+        return out
     }
 
     /// The names of the regular apps running now.

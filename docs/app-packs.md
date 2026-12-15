@@ -157,7 +157,7 @@ Some commands are **forced** to ask, whatever the file says:
 
 `"confirm": false` on a forced command rejects the pack: `confirm false on an irreversible command (it names send, delete or another guarded verb, or holds the actions of one that does)`. A forced command with no `confirm` key is stored as asking, so a pack you installed earlier keeps loading and gains the yes. You can set `true` on any other command. A key chord that sends or deletes behind a phrase with none of these words, in an app with no built-in pack, cannot be told apart from any other chord, so it does not ask unless you mark it. The `pack add`, `pack install` and `pack update` summaries and the Browse alert show `(asks first)` on each such phrase, and an update's changes list `phrase "x" now asks first` or `no longer asks first`.
 
-In a task, when the model drives the app, the shortcut guard ([Tasks](tasks.md)) holds the chords that send or delete whatever a pack says: a pack cannot free one. A built-in pack's ask-first command that is a single chord with command or control, behind a phrase naming a guarded verb, adds that chord to the guard in the pack's apps. Installed packs do not add chords yet.
+In a task, when the model drives the app, the shortcut guard ([Tasks](tasks.md)) holds the chords that send or delete whatever a pack says: a pack cannot free one. A built-in pack's ask-first command that is a single chord with command or control, behind a phrase naming a guarded verb, adds that chord to the guard in the pack's apps. An installed pack's ask-first command adds its chord the same way.
 
 ### Limits and rejections
 
