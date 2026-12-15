@@ -121,7 +121,9 @@ scripts/setup-local-model.sh            # picks a model by RAM
 scripts/setup-local-model.sh qwen2.5:3b-instruct   # or name one
 ```
 
-Installs Ollama with Homebrew if needed, starts it, pulls the model, smoke tests; safe to re-run. The menu can also download the model. Ollama from brew starts at login (`brew services`).
+Installs Ollama with Homebrew if needed, starts it, pulls the model and smoke tests it. Safe to re-run. `--check` installs nothing and exits 0 only if Ollama is running and has the model.
+
+On first install `scripts/bundle.sh` asks `Set up Ollama and the local model after the build? [Y/n]` and runs this script after building if the answer is yes (the default). It asks only from a terminal, once per Mac (the answer is kept in `~/.config/nohands/local-model-offered`), and never when the model is already there. `--local-model` runs the setup without asking; `--no-local-model` skips it. A failed setup leaves the app built and asks again on the next run. The menu can also download the model. Ollama from brew starts at login (`brew services`).
 
 - **Default model:** `qwen2.5:7b-instruct` with 12 GB of RAM or more, else `qwen2.5:3b-instruct` (free RAM about 5 GB and 2 GB).
 - **Backend:** `intentBackend` is `auto` (Claude when a key is set, else local), `claude`, `local` or `off`; the rewrite commands use the same backend and say `rewrite is off` when it is `off`. The menu's **Model: …** item switches Claude and local with no restart; the Claude row is greyed out until a key is in effect. `auto` and `off` are file-only. Details: `docs/superpowers/specs/2026-11-09-nh-116-backend-toggle-design.md`.
