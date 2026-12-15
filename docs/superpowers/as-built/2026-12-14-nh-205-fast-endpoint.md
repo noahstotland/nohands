@@ -37,58 +37,78 @@
 - **`runASR` takes a `PipelineQueue<ASRJob>`**, not `some AsyncSequence`: `AsyncSequence.Failure` needs macOS 15
   and the package targets macOS 14.
 - **`EndpointReplay` times a held command at the full close**, the time it acts, not at the early close.
-- **Small edits outside the owned files:** `CommandGrammar.packs` and `CommandGrammar.exact` are no longer
-  private (the same change NH-191 makes), for the `extends` check; `Sources/nohands-cli/main.swift` gains
-  `[--partials on|off]` in the usage line.
+- **Small edit outside the owned files:** `Sources/nohands-cli/main.swift` gains `[--partials on|off]` in the usage
+  line. (The `extends` check reads `CommandGrammar.packs` and `CommandGrammar.exact`, which NH-191 made internal.)
+- **On NH-191's API, a near miss never closes on the short pause.** NH-191 landed during this work. A command its
+  approximate pass matched (`GrammarMatch.kind == .approximate`, such as "hide grit" for "hide grid") waits
+  `middle` at most, so more audio can still correct the word.
 
 ## Bench
 
-`scripts/make-speech-corpus.sh` (470 synthetic files), then `nohands-cli speech-bench` with the default config on
-`main` at c9486db and on this branch at 31df734, same corpus, same machine, `--mode fast`. Other agents' builds ran on this
-Mac during both runs, so wall-clock figures (total, recognizer) are noisy; the endpoint figures are audio time and
-compare first.
+`scripts/make-speech-corpus.sh` (470 synthetic files), then `nohands-cli speech-bench` with the default config,
+`--mode fast`, on `main` at c541fa4 (NH-191 included) and on this branch at 1bbe037 (that `main` merged in). Same
+corpus, same machine, run one after the other. Other agents' builds ran on this Mac during the runs, so
+wall-clock figures (to action, recognizer) are noisy. The endpoint figures are audio time, so compare those
+first.
 
-**Short-command set** (46 files: every stop file and every command whose correct action is only easy to undo:
+**Short-command set** (46 files: every stop file, plus every command whose correct action is only easy to undo:
 scroll, show numbers or grid, pointer moves, mode switches; ms from end of speech):
 
 | Build | Files | Accuracy | False accepts | Endpoint p50 | Endpoint p95 | To action p50 | To action p95 |
 |---|---|---|---|---|---|---|---|
-| main c9486db | 46 | 89.1% | 0 | 536 | 1339 | 573 | 1866 |
-| this branch, partials on | 46 | 89.1% | 0 | 444 | 1319 | 474 | 1867 |
-| this branch, partials off¹ | 46 | 89.1% | 0 | 526 | 1319 | 556 | 1867 |
+| main c541fa4 | 46 | 89.1% | 0 | 536 | 1339 | 581 | 1839 |
+| this branch, partials on | 46 | 89.1% | 0 | 444 | 1319 | 477 | 1832 |
+| this branch, partials off | 46 | 89.1% | 0 | 526 | 1319 | 555 | 1830 |
 
-¹ Run at 3c76597, before the code review fixes; those change nothing in how an utterance closes with partials off.
+21 of the 46 files act more than 100 ms sooner, and none act later. Examples, ms to action, before → after (two
+voices each):
 
-21 of the 46 files act more than 100 ms sooner, none later. Examples (two voices each, ms to action, before →
-after): "show numbers" 493 → 290 and 488 → 166, "scroll down ten" 541 → 282 and 582 → 258, "move to twelve" 409 →
-278 and 324 → 130, "stop it" 504 → 248 and 564 → 244. On the other files the early close still comes first ("stop"
-alone, "scroll up five").
+- "show numbers": 489 → 166 and 484 → 290
+- "scroll down ten": 584 → 270 and 539 → 293
+- "move to twelve": 323 → 140 and 408 → 287
+- "stop it": 582 → 245 and 521 → 248
+- "go to sleep": 544 → 228
+
+On the other files the early close still comes first. Examples are "stop" alone, "scroll up five" and "wake up",
+which waits `long` because it is said in sleep mode.
 
 **Whole corpus:**
 
 | Set | Files | Before: accuracy | FA | endpoint p50 | total p50 | total p95 | After: accuracy | FA | endpoint p50 | total p50 | total p95 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| all | 470 | 80.6% | 6 | 1158 | 1633 | 1994 | 80.6% | 6 | 1164 | 1634 | 1992 |
-| command | 314 | 76.1% | 0 | 1104 | 1186 | 2640 | 76.1% | 0 | 1104 | 1204 | 2637 |
-| stop | 18 | 72.2% | 0 | 556 | 590 | 1841 | 72.2% | 0 | 534 | 562 | 1839 |
-| dictation | 30 | 83.3% | 0 | 1196 | 1739 | 1979 | 83.3% | 0 | 1196 | 1727 | 1970 |
-| model | 40 | 100.0% | 0 | 1252 | 1788 | 1918 | 100.0% | 0 | 1252 | 1788 | 1918 |
-| nothing | 68 | 91.2% | 6 | 1206 | 1735 | 1885 | 91.2% | 6 | 1206 | 1732 | 1890 |
-| family: overlay | 14 | 92.9% | 0 | 524 | 554 | 2831 | 92.9% | 0 | 480 | 510 | 2832 |
-| family: mode | 8 | 75.0% | 0 | 856 | 1137 | 1793 | 75.0% | 0 | 1180 | 1487 | 1795 |
-| family: scroll and find | 12 | 91.7% | 0 | 548 | 581 | 1351 | 91.7% | 0 | 510 | 540 | 1348 |
-| family: app and window | 20 | 70.0% | 0 | 536 | 566 | 1879 | 70.0% | 0 | 616 | 652 | 1888 |
-| family: text edit | 20 | 95.0% | 0 | 456 | 486 | 1852 | 95.0% | 0 | 518 | 556 | 1868 |
+| all | 470 | 82.1% | 7 | 1152 | 1631 | 1931 | 82.1% | 7 | 1156 | 1629 | 1930 |
+| command | 314 | 78.7% | 0 | 1098 | 1165 | 1926 | 78.7% | 0 | 1102 | 1180 | 1929 |
+| stop | 18 | 72.2% | 0 | 556 | 602 | 1850 | 72.2% | 0 | 534 | 562 | 1843 |
+| dictation | 30 | 83.3% | 0 | 1196 | 1752 | 1987 | 83.3% | 0 | 1196 | 1734 | 1969 |
+| model | 40 | 100.0% | 0 | 1252 | 1792 | 1920 | 100.0% | 0 | 1252 | 1791 | 1919 |
+| nothing | 68 | 89.7% | 7 | 1204 | 1741 | 1891 | 89.7% | 7 | 1204 | 1726 | 1885 |
+| family: overlay | 14 | 92.9% | 0 | 524 | 555 | 2663 | 92.9% | 0 | 480 | 515 | 2670 |
+| family: mode | 8 | 75.0% | 0 | 856 | 1141 | 1802 | 75.0% | 0 | 1180 | 1495 | 1796 |
+| family: scroll and find | 12 | 91.7% | 0 | 548 | 582 | 1351 | 91.7% | 0 | 510 | 548 | 1359 |
+| family: app and window | 20 | 70.0% | 0 | 516 | 549 | 1880 | 70.0% | 0 | 552 | 596 | 1885 |
+| family: text edit | 20 | 95.0% | 0 | 456 | 489 | 1858 | 95.0% | 0 | 518 | 557 | 1869 |
 
-0 verdict changes across the 470 files. Accuracy and false accepts are the same.
+No file's verdict changed across the 470 files. Accuracy and false accepts are the same as on `main`.
 
-- **Slower on purpose:** destructive and confirm commands now wait `long`: "close window" 506 → 1244, "empty the
-  trash" 581 → 1316, "delete the last sentence" 455 → 1192, "close the other tabs" 418 → 1156, "backspace" 325 →
-  1064, "lock screen" 543 → 1280, "delete that" 546 → 1284. That is the mode and app-and-window rise above.
-- **Dictation commands close at `middle`**, where they used to wait `long` in command mode: "command mode" 1213 →
-  445, "stop dictating" 1400 → 622, "delete word" 1134 → 365, "scratch that" 1253 → 484.
-- **Fast stop (task running):** p50 108 ms, p95 894 ms after the end of speech, on 14 of the 18 stop files (on the
-  other four no partial was a stop phrase). With `--partials off` there is no instant stop; the stop
-  file p50 is 566 ms through the normal path.
-- Recognizer real-time factor 0.098 with partials on (each clip is decoded several times), 0.015 off; the
-  recognizer p50 per final pass is 30 ms either way.
+- **Slower on purpose.** Destructive and confirm commands now wait `long`, which adds about 730 ms. Examples:
+  - "close window": 509 → 1244
+  - "empty the trash": 593 → 1316
+  - "delete the last sentence": 458 → 1192
+  - "close the other tabs": 395 → 1120
+  - "backspace": 327 → 1064
+  - "lock screen": 544 → 1280
+  - "delete that": 549 → 1284
+
+  These account for the mode, app-and-window and text-edit rises in the table above.
+- **Dictation commands close at `middle`.** Before, they waited `long` in command mode. Examples:
+  - "command mode": 1224 → 446
+  - "stop dictating": 1393 → 621
+  - "delete word": 1138 → 370
+  - "scratch that": 1257 → 491
+- **Fast stop (task running):** p50 108 ms and p95 892 ms after the end of speech, on 14 of the 18 stop files. On
+  the other four, no partial was a stop phrase. With `--partials off` there is no instant stop, and the stop files'
+  p50 is 565 ms through the normal path.
+- **Recognizer:** with partials on, the real-time factor is 0.104, because each clip is decoded several times. With
+  partials off it is 0.015. The recognizer p50 per final pass is 30 to 36 ms either way.
+- An earlier run against `main` at c9486db, before NH-191, gave the same picture: 80.6% accuracy and 6/68 false
+  accepts on both builds, and the short-command set's to-action p50 went from 573 to 474 ms.
