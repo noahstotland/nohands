@@ -1,5 +1,11 @@
 # Release notes
 
+## 2026-12-15 Close commands on known targets; restore fast text deletions; wire the short hold (NH-218) (#224)
+
+Merged 2026-12-15 06:45 UTC.
+
+NoHands acts sooner on commands that name something it can see or knows about ("click save", "open notes", "menu bookmark this tab", "switch to the youtube tab"): it no longer waits a full second of silence when the name can only mean one thing. "Backspace", "delete that" and "delete the last sentence" are quick again in command mode. When you take over during a macro, NoHands now says you took over.
+
 ## 2026-12-15 Apply the press check to labelled window buttons and click fallbacks (NH-222) (#225)
 
 Merged 2026-12-15 06:32 UTC.
