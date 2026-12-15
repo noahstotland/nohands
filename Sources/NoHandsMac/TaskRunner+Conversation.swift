@@ -94,12 +94,13 @@ extension TaskRunner {
         var results: [ToolResult]?
         var note: String?
         var content: [OrderedJSON] {
-            results.map { ConversationTurns.results($0, request: request, note: note) } ?? ConversationTurns.first(request)
+            results.map { ConversationTurns.results($0, request: request, note: note) } ?? ConversationTurns.first(request, note: note)
         }
         var hasPicture: Bool { if case .image? = request.vision { true } else { false } }
     }
 
-    private enum Streamed { case reply(TurnEnd, ms: Int), end(TaskOutcome, hud: String?), fallBack }
+    /// `interrupted`: the reply was cut off on purpose (a correction that starts with a negation, a takeover).
+    private enum Streamed { case reply(TurnEnd, ms: Int), end(TaskOutcome, hud: String?), fallBack, interrupted }
 
     /// Runs the task as one conversation with tools (NH-206). Each turn's tool calls run as they arrive, through the
     /// same guards as the classic loop (`act`); each turn ends with one result per call and the fresh screen. A request
@@ -110,10 +111,17 @@ extension TaskRunner {
                          maxSteps: Int, playbackGoal: String, observation first: ScreenObservation,
                          labels firstLabels: [Int: UIElementInfo], settled firstSettle: Duration,
                          startStep: Int = 0) async -> ConversationEnd {
+        inConversation = true
+        defer { inConversation = false; streaming = false }
+        // The guards read the goal plus the words the user added while the task ran (NH-227).
+        var goal = goal
         var observation = first, labels = firstLabels, settled = firstSettle
         let builder = ConversationRequestBuilder(model: config.intentModel, effort: config.intentEffort, harness: taskHarness)
         var convo = Conversation()
-        var picture = await conversationPicture(observation)
+        // Early start's picture, when the first screen is the one it photographed.
+        var picture = startStep == 0 ? earlyPicture : nil
+        earlyPicture = nil
+        if picture == nil { picture = await conversationPicture(observation) }
         if isCancelled { return .ended(await finish(.stopped)) }
         var pending = PendingTurn(request: StepRequest(goal: goal, step: startStep + 1, maxSteps: maxSteps, history: history, observation: observation,
                                                        vision: picture, earlier: earlier, pastRoute: lastMatched))
@@ -122,11 +130,48 @@ extension TaskRunner {
         var askedAgainForMedia = false
         var claimed: Claim?
         var n = startStep
+        /// Notes for the next turn (a cut-off reply, a resume), and whether its screen must be read again first.
+        var notes: [String] = []
+        var refresh = false
         while true {
             n += 1
             // A `done` claimed on the last step still gets its one confirm turn.
             if n > maxSteps && claimed == nil { return .ended(await finish(.stuck(Self.stepLimit))) }
             if isCancelled { return .ended(await finish(.stopped)) }
+            // The turn boundary (NH-227): a takeover pauses here; the user's words go into the turn about to be sent.
+            if pauseRequested {
+                pauseRequested = false
+                guard await waitToResume(n: n) else {
+                    return .ended(await finish(.stopped, hud: isCancelled ? nil : UserTakeover.tookOver))
+                }
+                notes.append(ConversationTurns.resumed)
+                refresh = true
+            }
+            if refresh {
+                refresh = false
+                let start = beginSettle()
+                var fresh = await observeTimed(mode: mode).result
+                if isCancelled { return .ended(await finish(.stopped)) }
+                await annotateTabs(&fresh.observation)
+                (observation, labels) = fresh
+                settled = start.duration(to: .now)
+                lastSeen = observation
+                picture = await conversationPicture(observation)
+                if isCancelled { return .ended(await finish(.stopped)) }
+                pending.request.observation = observation
+                pending.request.vision = picture
+            }
+            if !steered.isEmpty {
+                let words = steered
+                steered = []
+                goal = ([goal] + words).joined(separator: ". ")   // each its own clause for the guards' negation rule
+                notes.append(ConversationTurns.userWords(words))
+                onStatus?(.running("step \(n) · \(Self.heardCorrection)"))
+            }
+            if !notes.isEmpty {
+                pending.note = ([pending.note].compactMap { $0 } + notes).joined(separator: "\n")
+                notes = []
+            }
             let observeMs = observedMs
             setPhase(.thinking)
             let confirming = claimed
@@ -139,6 +184,24 @@ extension TaskRunner {
             case .end(let outcome, let hud): return .ended(await finish(outcome, hud: hud))
             case .fallBack:
                 return await handBack(turn, n: n, goal: goal, mode: mode, names: labels)
+            case .interrupted:
+                // Nothing of the cut-off reply is kept; the next turn says which of its calls ran, on a fresh screen.
+                interrupting = false
+                claimed = confirming
+                refresh = true
+                if turn.acted {
+                    let failure = turn.failure == ActionExecutor.cancelled ? Self.cutOffByUser : turn.failure ?? Self.cutOffByUser
+                    record(StepRecord(intent: ActionSummary.described(turn.ran, targets: turn.targets), actions: turn.ran,
+                                      failure: failure, targets: turn.targets), names: routes == nil ? [:] : labels.mapValues(\.title))
+                    stepsRun = n
+                    if turn.begun { trail.end(number: n, failure: failure); onTrail?(trail) }
+                    notes.append(Self.cutOffNote(turn))
+                    // A results turn takes the next step number; the first turn stays step 1 (it carries the request).
+                    if pending.results != nil { pending.request.step = n + 1 }
+                } else {
+                    n -= 1
+                }
+                continue
             case .reply(let end, let ms):
                 reply = end
                 picture = pending.request.vision   // without the picture when the API refused it
@@ -204,9 +267,8 @@ extension TaskRunner {
                 // An empty reply cannot go into the history (the API refuses an empty assistant turn): the same turn
                 // goes again with the nudge.
                 if reply.content.isEmpty {
-                    pending.note = ConversationTurns.nudge
                     // A results turn takes the new step number; the first turn stays as it was (step 1 carries the request).
-                    if pending.results != nil { pending.request.step = n + 1 }
+                    if pending.results != nil { pending.note = ConversationTurns.nudge; pending.request.step = n + 1 }
                     continue
                 }
                 convo.commit(reply: reply.content)
@@ -309,6 +371,23 @@ extension TaskRunner {
 
     static func isDone(_ terminal: ConversationTurn.Terminal?) -> Bool { if case .done? = terminal { true } else { false } }
 
+    /// The next turn's word on a reply the user cut off after some of its calls ran.
+    static func cutOffNote(_ turn: ConversationTurn) -> String {
+        "Your last reply was cut off because the user spoke, and is not kept. Of its calls, these ran: "
+            + turn.order.compactMap { turn.results[$0]?.text }.joined(separator: "; ")
+    }
+
+    /// Pauses after a takeover until the user says a resume phrase (true); any other words, a stop or
+    /// `takeoverPauseSeconds` of silence end the task (false).
+    private func waitToResume(n: Int) async -> Bool {
+        onStatus?(.running("step \(n) · \(Self.pausedLine)"))
+        let reply = await awaitAnswer(.resume, timeout: .seconds(config.takeoverPauseSeconds))
+        guard !isCancelled, let reply, TaskPause.isResume(reply, attention: config.attentionGate) else { return false }
+        PipelineLog.info("task: step \(n) resumed after a takeover")
+        onResume?()
+        return true
+    }
+
     /// Calls from an attempt the API declined mid-reply ran but are not in the history: the next turn says what
     /// became of them, as text.
     static func voidedNote(_ reply: TurnEnd, _ turn: ConversationTurn) -> String? {
@@ -325,6 +404,8 @@ extension TaskRunner {
                             goal: String, mode: Mode) async -> Streamed {
         var retry = 0
         var droppedPicture = false
+        streaming = true
+        defer { streaming = false }
         while true {
             convo.setPending(pending.content)
             let body = builder.body(convo)
@@ -345,12 +426,13 @@ extension TaskRunner {
                             case .switched: turn.switchModels()
                             }
                         }
-                        if self.isCancelled || turn.ended != nil { break reading }
+                        if self.isCancelled || turn.ended != nil || self.interrupting { break reading }
                     }
                 } catch {
                     thrown = error
                 }
             }
+            if interrupting { return .interrupted }
             if isCancelled { return .end(.stopped, hud: nil) }
             if let ended = turn.ended { return .end(ended.outcome, hud: ended.hud) }
             if let end { return .reply(end, ms: Self.ms(turn.started.duration(to: now()))) }
@@ -392,6 +474,7 @@ extension TaskRunner {
             onStatus?(.running("step \(turn.n) · \(Self.retrying)"))
             let sleep = self.sleep
             await runCancellable { await sleep(wait) }
+            if interrupting { return .interrupted }
             if isCancelled { return .end(.stopped, hud: nil) }
             turn.order = []; turn.results = [:]; turn.held = []; turn.valid = 0; turn.failure = nil; turn.addresses = TypedAddressGuard.Batch()
             turn.terminal = nil; turn.stopped = false

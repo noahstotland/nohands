@@ -6,7 +6,10 @@ import NoHandsCore
 
 /// A Claude backend whose conversation turns are scripted streams; `resolve` is the classic loop's one step.
 private actor ScriptedClaude: IntentResolving, ConversationTransport {
-    enum Reply { case calls([(name: String, input: String)], stop: String = "tool_use"), raw([String]), http(Int, String), hang }
+    enum Reply {
+        case calls([(name: String, input: String)], stop: String = "tool_use"), raw([String]), http(Int, String), hang
+        case late([(name: String, input: String)])   // the calls, a moment after the request
+    }
     private var replies: [Reply]
     private(set) var bodies: [String] = []
     private(set) var resolved = 0
@@ -29,6 +32,9 @@ private actor ScriptedClaude: IntentResolving, ConversationTransport {
             case .raw(let lines): for l in lines { c.yield(l) }; c.finish()
             case .http(let status, let body): c.finish(throwing: IntentError.http(status, body))
             case .hang: c.yield(#"data: {"type":"message_start","message":{"usage":{"input_tokens":1}}}"#)   // never ends
+            case .late(let calls):
+                let lines = Self.sse(calls, turn: turn, stop: "tool_use")
+                Task { try? await Task.sleep(for: .milliseconds(300)); for l in lines { c.yield(l) }; c.finish() }
             }
         }
     }
@@ -51,7 +57,8 @@ private actor ScriptedClaude: IntentResolving, ConversationTransport {
 
 @MainActor private func runner(_ claude: ScriptedClaude, input: FakeInput, ledger: ConversationLedger = ConversationLedger(),
                                shots: FakeScreenshots? = FakeScreenshots(), confirmDone: Bool = false, maxSteps: Int = 12,
-                               ax: FakeElements = FakeElements(), routes: FakeRouteStore? = nil) -> TaskRunner {
+                               ax: FakeElements = FakeElements(), routes: FakeRouteStore? = nil,
+                               sleep: @escaping @Sendable (Duration) async -> Void = { _ in }) -> TaskRunner {
     let overlay = FakeOverlay(), audio = FakeAudio(), clock = FakeClock()
     ax.front = "Safari"
     ax.elements = [UIElementInfo(id: 1, frame: CGRect(x: 100, y: 40, width: 80, height: 30), title: "Reload", role: "AXButton")]
@@ -64,7 +71,7 @@ private actor ScriptedClaude: IntentResolving, ConversationTransport {
     let executor = ActionExecutor(input: input, ax: ax, overlay: overlay, config: config, frontTimeout: .milliseconds(100), audio: audio)
     let r = TaskRunner(config: config, resolver: claude, executor: executor,
                        observer: ScreenObserver(ax: ax, maxElements: config.maxObservedElements, audio: audio),
-                       overlay: overlay, sleep: { _ in }, now: { clock.now() }, random: { 0 }, screenshots: shots, routes: routes)
+                       overlay: overlay, sleep: sleep, now: { clock.now() }, random: { 0 }, screenshots: shots, routes: routes)
     r.conversationLedger = ledger
     return r
 }
@@ -222,5 +229,63 @@ private let done = (name: "done", input: #"{"summary":"Typed both"}"#)
         #expect(await runner(claude, input: input, ax: ax).run(goal: goal, mode: .command) == .done("Typed both"), "\(goal)")
         #expect(input.calls.filter { $0.hasPrefix("click") } == clicked, "\(goal)")
         #expect((await claude.bodies)[1].contains("blocked: the click lands on a window's close button") == clicked.isEmpty, "\(goal)")
+    }
+}
+
+/// Waits (up to 5 s) until `ready` holds.
+@MainActor private func until(_ ready: @MainActor () async -> Bool) async {
+    for _ in 0..<500 where !(await ready()) { try? await Task.sleep(for: .milliseconds(10)) }
+}
+
+@MainActor @Test func wordsSaidWhileATaskRunsReachItsNextTurnAndItsGuards() async {
+    let point = (name: "act", input: #"{"kind":"click","target_kind":"point","x":10,"y":10}"#)
+    // (words said during step two, cut it off, replies, what was clicked)
+    let table: [(String?, Bool, [ScriptedClaude.Reply], [String])] = [
+        (nil, false, [.calls([typeA]), .late([typeA]), .calls([point]), .calls([done])], []),
+        // A correction at step two changes step three: the guard reads the request with the user's words.
+        ("close this window", false, [.calls([typeA]), .late([typeA]), .calls([point]), .calls([done])], ["click:120,120"]),
+        // A negation cuts off step two's reply; it is asked again with the words, and nothing of it ran.
+        ("No, close this window.", true, [.calls([typeA]), .hang, .calls([point]), .calls([done])], ["click:120,120"]),
+    ]
+    for (words, cut, replies, clicked) in table {
+        let claude = ScriptedClaude(replies)
+        let input = FakeInput(), ax = FakeElements()
+        ax.hits = [.element(HitElement(role: "AXButton", subrole: "AXCloseButton"))]
+        let r = runner(claude, input: input, ax: ax)
+        let task = Task { await r.run(goal: "type alpha", mode: .command) }
+        await until { await claude.bodies.count == 2 }
+        if let words { #expect(r.acceptsSteering); r.steer(words, cancelStep: cut) }
+        #expect(await task.value == .done("Typed both"), "\(words ?? "-")")
+        let bodies = await claude.bodies
+        #expect(input.calls.filter { $0.hasPrefix("click") } == clicked, "\(words ?? "-")")
+        #expect(input.calls.filter { $0.hasPrefix("type:") }.count == (cut ? 1 : 2), "\(words ?? "-")")
+        #expect(!bodies[1].contains("The user said while you worked"))
+        #expect(bodies[2].contains("The user said while you worked") == (words != nil), "\(words ?? "-")")
+    }
+}
+
+@MainActor @Test func aTakeoverPausesTheTaskAndContinueResumesItOnAFreshScreen() async {
+    // (what the user says while it is paused, outcome, turns sent)
+    let table: [(String, TaskOutcome, Int)] = [
+        ("continue", .done("Typed both"), 3),
+        ("open the mail app", .stopped, 2),
+    ]
+    for (said, outcome, turns) in table {
+        let claude = ScriptedClaude([.calls([typeA]), .hang, .calls([done])])
+        let ax = FakeElements()
+        // The 60 s pause timeout must not fire here; other waits pass at once.
+        let r = runner(claude, input: FakeInput(), ax: ax, sleep: { d in
+            if d >= .seconds(30) { try? await Task.sleep(for: .seconds(3600)) }
+        })
+        let task = Task { await r.run(goal: "type alpha", mode: .command) }
+        await until { await claude.bodies.count == 2 }
+        #expect(r.takeOver(), "\(said)")
+        await until { r.awaitedAnswer == .resume }
+        ax.elements = [UIElementInfo(id: 1, frame: CGRect(x: 100, y: 40, width: 80, height: 30), title: "Freshly moved", role: "AXButton")]
+        r.answer(said)
+        #expect(await task.value == outcome, "\(said)")
+        let bodies = await claude.bodies
+        #expect(bodies.count == turns, "\(said)")
+        if turns == 3 { #expect(bodies[2].contains(ConversationTurns.resumed) && bodies[2].contains("Freshly moved")) }
     }
 }

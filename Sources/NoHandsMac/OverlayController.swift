@@ -321,7 +321,7 @@ public final class OverlayController {
 
     // MARK: Helpers
 
-    private static var primaryHeight: CGFloat { NSScreen.screens.first?.frame.height ?? 0 }
+    static var primaryHeight: CGFloat { NSScreen.screens.first?.frame.height ?? 0 }
 
     private static func allScreensCG() -> [CGRect] {
         let h = primaryHeight
