@@ -87,6 +87,9 @@ public struct AppConfig: Codable, Equatable, Sendable {
     /// Remember the steps of tasks that ended `done` and hint them to the model when a similar goal comes in (NH-46).
     /// Off, nothing is matched or saved and an existing routes file is left as it is.
     public var routeMemory: Bool = true
+    /// Replay a saved route that matches the goal without asking the model, checking each step (NH-213). Off, routes are
+    /// still saved and hinted. Needs `routeMemory`.
+    public var routeReplay: Bool = true
     /// When the model says `done` in the same step as actions, run them, read the screen again and ask once more
     /// before the task ends (NH-194). Off, such a `done` ends the task at once and saves no route.
     public var confirmDone: Bool = true
@@ -118,7 +121,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         case maxTaskSteps, maxMediaTaskSteps, llmDeadlineMs, settleMs, settleQuietMs, maxObservedElements
         case localLlmDeadlineMs, localMaxObservedElements
         case desktopHarness, agentDesktopPath, agentDesktopTimeoutMs, agentDesktopSnapshotMs, agentDesktopHeadedFallback, agentDesktopTrace
-        case echoCancellation, speakFeedback, attentionWord, visionFallback, vocabulary, macros, followUpWindowMs, routeMemory, commandLog
+        case echoCancellation, speakFeedback, attentionWord, visionFallback, vocabulary, macros, followUpWindowMs, routeMemory, routeReplay, commandLog
         case confirmDone, taskLoop, taskScreenshots
         case packRegistryURL, packRegistryKey
     }
@@ -170,6 +173,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         d.packRegistryKey = try c.decodeIfPresent(String.self, forKey: .packRegistryKey)
         // Lenient: a value that is not a bool keeps the default.
         d.routeMemory = (try? c.decodeIfPresent(Bool.self, forKey: .routeMemory)) ?? d.routeMemory
+        d.routeReplay = (try? c.decodeIfPresent(Bool.self, forKey: .routeReplay)) ?? d.routeReplay
         d.commandLog = (try? c.decodeIfPresent(Bool.self, forKey: .commandLog)) ?? d.commandLog
         d.confirmDone = (try? c.decodeIfPresent(Bool.self, forKey: .confirmDone)) ?? d.confirmDone
         d.taskScreenshots = (try? c.decodeIfPresent(Bool.self, forKey: .taskScreenshots)) ?? d.taskScreenshots

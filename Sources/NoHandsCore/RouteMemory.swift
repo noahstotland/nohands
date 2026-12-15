@@ -22,8 +22,20 @@ public struct Route: Codable, Equatable, Sendable {
     public var steps: [RouteStep]
     /// Breaks ties between equally good matches.
     public var savedAt: Date
-    public init(goal: String, host: String?, steps: [RouteStep], savedAt: Date) {
-        self.goal = goal; self.host = host; self.steps = steps; self.savedAt = savedAt
+    /// The same task compiled so it can replay without the model (NH-213); nil when it could not be compiled.
+    public var compiled: CompiledRoute?
+    public init(goal: String, host: String?, steps: [RouteStep], savedAt: Date, compiled: CompiledRoute? = nil) {
+        self.goal = goal; self.host = host; self.steps = steps; self.savedAt = savedAt; self.compiled = compiled
+    }
+
+    /// A compiled part that does not decode is dropped; the hint route stays.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        goal = try c.decode(String.self, forKey: .goal)
+        host = try c.decodeIfPresent(String.self, forKey: .host)
+        steps = try c.decode([RouteStep].self, forKey: .steps)
+        savedAt = try c.decode(Date.self, forKey: .savedAt)
+        compiled = (try? c.decodeIfPresent(CompiledRoute.self, forKey: .compiled)) ?? nil
     }
 }
 
@@ -278,6 +290,6 @@ public enum RouteMemory {
                   RouteStep(intent: ClaudeRequestBuilder.sanitize($0.intent, limit: intentLimit),
                             actions: $0.actions.prefix(maxSteps).map { ClaudeRequestBuilder.sanitize($0, limit: actionLimit) },
                             asked: $0.asked)
-              }, savedAt: route.savedAt)
+              }, savedAt: route.savedAt, compiled: route.compiled?.validated())
     }
 }

@@ -188,7 +188,8 @@ struct NullSystem: SystemControlling {
         let seconds = Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18
         return BenchRun(scenario: scenario.name, run: run,
                         verdict: TaskScenario.verdict(expect: scenario.expect, end: end, checksHold: holds),
-                        end: end, steps: runner.stepsRun, seconds: seconds, phases: phases(runner), tokens: tokens, model: model)
+                        end: end, steps: runner.stepsRun, seconds: seconds, phases: phases(runner), tokens: tokens, model: model,
+                        routeSteps: runner.routeSteps)
     }
 
     /// The run's time per phase, summed over its steps from the runner's per-step timing (NH-194). Settle is the whole
