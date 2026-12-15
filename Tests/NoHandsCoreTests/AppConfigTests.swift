@@ -234,3 +234,11 @@ import Foundation
         #expect(c.packRegistry == setting && c.packRegistryTrustedKeys.count == keys, "\(json)")
     }
 }
+
+@Test func confirmDoneIsOnUnlessTheConfigSaysFalse() throws {
+    let table: [(String?, Bool)] = [(nil, true), (#"{"confirmDone":false}"#, false), (#"{"confirmDone":true}"#, true),
+                                    (#"{"confirmDone":"no"}"#, true), (#"{"confirmDone":null}"#, true)]
+    for (json, expected) in table {
+        #expect(try AppConfig.load(from: json.map { Data($0.utf8) }, environment: [:]).confirmDone == expected, "\(json ?? "nil")")
+    }
+}
