@@ -21,11 +21,12 @@ import Testing
     // a live row beats a final one; a final one beats idle
     #expect(line(.listening, .command, [row(3, "old", .done("done"), at: 9), row(4, "now", .heard, at: 1)]) == "now · heard")
     #expect(line(.listening, .command, [row(5, "a", .done("done"), at: 1), row(6, "b", .stopped(""), at: 2)]) == "b · stopped")
-    // problems and pause outrank a running row
+    // problems outrank a running row; paused shows nothing (the menu bar says it)
     #expect(line(.needsAccessibility, .command, [running])?.hasPrefix("Needs Accessibility") == true)
     #expect(line(.microphoneDenied)?.hasPrefix("Microphone denied") == true)
     #expect(line(.error("boom"), .command, [running]) == "Error: boom · choose Retry in the menu")
-    #expect(line(.paused, .command, [row(7, "x", .stopped(""))])?.hasPrefix("Paused") == true)
+    #expect(line(.paused, .command, [row(7, "x", .stopped(""))]) == nil)
+    #expect(line(.paused, .command, [running]) == nil)
     #expect(StatusBarText.line(menu: .listening, mode: .command, rows: [running])?.tone == .active)
 }
 

@@ -17,7 +17,7 @@ public struct StatusLine: Equatable, Sendable {
 }
 
 /// Picks what the status bar says from the app state, the mode and the prompt board's visible rows.
-/// Returns nil when there is nothing to say (listening in command mode with no prompt row).
+/// Returns nil when there is nothing to say: paused (the menu bar already says so), or listening in command mode with no prompt row.
 public enum StatusBarText {
     public static func line(menu: MenuState, mode: Mode, rows: [PromptRow]) -> StatusLine? {
         switch menu {
@@ -30,7 +30,7 @@ public enum StatusBarText {
         case .loading:
             return StatusLine(text: "Loading speech model…", tone: .waiting)
         case .paused:
-            return StatusLine(text: "Paused · Resume Listening in the menu", tone: .muted)
+            return nil
         case .listening:
             break
         }
