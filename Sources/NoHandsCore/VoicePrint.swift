@@ -9,6 +9,8 @@ public struct VoicePrint: Equatable, Sendable {
     /// The embedding model the numbers come from; a print from another model is not comparable and is not read.
     public static let model = "campplus-v2"
     static let version = 1
+    /// The largest voice print file that is read; a real one is a few KB.
+    public static let maxBytes = 64 * 1024
 
     /// Unit length, `dimension` numbers.
     public let vector: [Float]
@@ -55,7 +57,7 @@ public struct VoicePrint: Equatable, Sendable {
     /// The print in `data`, or nil unless it is this version and model, has 1 to 100 phrases and exactly `dimension`
     /// finite numbers whose length is close to 1 (it is scaled back to exactly 1). Never throws: anything else is no print.
     public static func decode(_ data: Data?) -> VoicePrint? {
-        guard let data, data.count <= 64 * 1024,
+        guard let data, data.count <= maxBytes,
               let stored = try? JSONDecoder().decode(Stored.self, from: data),
               stored.version == version, stored.model == model, (1...100).contains(stored.phrases),
               stored.vector.count == dimension, stored.vector.allSatisfy(\.isFinite) else { return nil }

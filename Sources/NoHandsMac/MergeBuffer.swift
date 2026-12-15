@@ -106,6 +106,8 @@ actor MergeBuffer {
 
     /// True when the early pass's `text` waits only for safety (see `EndpointPolicy.isHeldForSafety`).
     func isHeldForSafety(_ text: String) -> Bool { heldForSafety(text, mode) }
+    /// Words are waiting for more speech to join them.
+    var isHolding: Bool { pending != nil }
 
     /// The audio stage's pause tracker hears voice (true) or quiet (false) in the open VAD segment.
     func voiceHeard(_ on: Bool) {

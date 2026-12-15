@@ -22,10 +22,22 @@ private func job(_ kind: VoicePipeline.ASRJob.Kind, chunks: Int, voiced: Int, id
                                                                voicedEnd: voiced * chunk), at: .now, voiceEnd: nil)
 }
 
+/// Waits until `merge` holds no words, so everything it will release has been emitted: once the ASR loop has
+/// returned, an emit only ever comes from held words. Records a failure when words are still held after `limit`
+/// (well under the merge buffer's 20 s safety timeout).
+private func released(_ merge: MergeBuffer, within limit: Duration = .seconds(5)) async {
+    let deadline = ContinuousClock.now + limit
+    while await merge.isHolding {
+        guard ContinuousClock.now < deadline else { Issue.record("the merge buffer still holds words after \(limit)"); return }
+        try? await Task.sleep(for: .milliseconds(5))
+    }
+}
+
 /// Runs `jobs` through the ASR loop into a command-mode MergeBuffer built like the pipeline's; returns what it emitted
 /// and the sample counts the transcriber was given.
 private func drive(_ jobs: [VoicePipeline.ASRJob], replies: [Result<String, Error>], vocabulary: Vocabulary = Vocabulary(),
-                   attention: AttentionGate = .off, settleMs: Int = 150) async throws -> (emitted: [String], counts: [Int], partials: [PartialTranscript]) {
+                   attention: AttentionGate = .off,
+                   rescore: VoicePipeline.Rescore? = nil) async throws -> (emitted: [String], counts: [Int], partials: [PartialTranscript]) {
     let grammar = CommandGrammar()
     let policy = EndpointPolicy(grammar: grammar, attention: attention)
     let (out, outCont) = AsyncStream<String>.makeStream(bufferingPolicy: .unbounded)
@@ -39,9 +51,9 @@ private func drive(_ jobs: [VoicePipeline.ASRJob], replies: [Result<String, Erro
     queue.finish()
     let t = ScriptedTranscriber(replies)
     let partials = OSAllocatedUnfairLock<[PartialTranscript]>(initialState: [])
-    await VoicePipeline.runASR(queue, transcriber: t, merge: merge, vocabulary: vocabulary, attention: attention,
+    await VoicePipeline.runASR(queue, transcriber: t, merge: merge, vocabulary: vocabulary, attention: attention, rescore: rescore,
                                onPartial: { p, _ in partials.withLock { $0.append(p) } })
-    try await Task.sleep(for: .milliseconds(settleMs))      // past the merge window, for text that is not released at once
+    await released(merge)      // text that is not released at once waits out its merge window
     outCont.finish()
     var emitted: [String] = []
     for await text in out { emitted.append(text) }
@@ -96,7 +108,7 @@ private func drive(_ jobs: [VoicePipeline.ASRJob], replies: [Result<String, Erro
     ]
     for row in table {
         let r = try await drive([job(.full, chunks: 2, voiced: 2)], replies: [.success(row.heard)], vocabulary: vocabulary,
-                                attention: AttentionGate(configured: "computer"), settleMs: 400)
+                                attention: AttentionGate(configured: "computer"))
         #expect(r.emitted == [row.emitted], "\(row.name)")
     }
 }
@@ -128,6 +140,27 @@ private func drive(_ jobs: [VoicePipeline.ASRJob], replies: [Result<String, Erro
     }
 }
 
+@Test func acousticScoringSeesOnlyALoneUtteranceWithoutTheAttentionWord() async throws {
+    // A stand-in scorer that hears every "tap" as "tab" and records what it was asked about.
+    let asked = OSAllocatedUnfairLock<[String]>(initialState: [])
+    let rescore: VoicePipeline.Rescore = { text, _, _ in
+        asked.withLock { $0.append(text) }
+        return text == "tap" ? "tab" : text
+    }
+    let table: [(name: String, replies: [String], attention: AttentionGate, emitted: [String], asked: [String])] = [
+        ("a lone utterance is scored", ["tap"], .off, ["tab"], ["tap"]),
+        ("words joining held words are not: \"close\" + \"tab\" would close a tab", ["close", "tap"], .off, ["close tap"], ["close"]),
+        ("nothing is scored with an attention word", ["computer tap"], AttentionGate(configured: "computer"), ["computer tap"], []),
+    ]
+    for row in table {
+        asked.withLock { $0 = [] }
+        let jobs = row.replies.indices.map { job(.full, chunks: 2, voiced: 2, id: $0 + 1) }
+        let r = try await drive(jobs, replies: row.replies.map { .success($0) }, attention: row.attention, rescore: rescore)
+        #expect(r.emitted == row.emitted, "\(row.name)")
+        #expect(asked.withLock { $0 } == row.asked, "\(row.name)")
+    }
+}
+
 @Test func abandonedSpeechClearsItsRowAfterAQueuedPartialAndADroppedUtteranceReleasesAWaitingMerge() async throws {
     let rows = OSAllocatedUnfairLock<[String]>(initialState: [])
     let (out, cont) = AsyncStream<String>.makeStream(bufferingPolicy: .unbounded)
@@ -145,7 +178,7 @@ private func drive(_ jobs: [VoicePipeline.ASRJob], replies: [Result<String, Erro
     await merge.transcript("click the", trace: LatencyTrace())
     await merge.speechStarted()
     await VoicePipeline.recognizerDropped([job(.full, chunks: 2, voiced: 2)], merge: merge)
-    try await Task.sleep(for: .milliseconds(150))
+    await released(merge)
     cont.finish()
     var emitted: [String] = []
     for await text in out { emitted.append(text) }

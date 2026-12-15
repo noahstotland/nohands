@@ -127,6 +127,13 @@ public struct AppConfig: Codable, Equatable, Sendable {
     public var packRegistryURL: String?
     /// Base64 of the registry's 32-byte Ed25519 public key; required for any URL other than the default.
     public var packRegistryKey: String?
+    /// Score a short command's audio against the known phrases and on-screen names, and act on one the audio supports
+    /// about as well as the words heard (NH-219). Command mode only; needs a ~100 MB model downloaded on first use.
+    public var acousticScoring: Bool = false
+    /// How far ahead of the heard words a phrase must score (per 80 ms frame); negative lets it trail a little.
+    public var acousticMargin: Double = 0
+    /// How far ahead of the best phrase that does something else it must score (per frame).
+    public var acousticRunnerUpMargin: Double = 0.2
     /// The user's own words: misheard spellings swapped for the right ones in every transcript (see `Vocabulary`).
     public private(set) var vocabulary = Vocabulary()
     /// The user's named step sequences, run by saying the name (see `Macros`).
@@ -155,6 +162,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         case packRegistryURL, packRegistryKey
         case partialTranscripts, shortPauseMs, endOfTurnModel
         case speakerThreshold, speakerShortThreshold, speakerConfidentThreshold
+        case acousticScoring, acousticMargin, acousticRunnerUpMargin
     }
 
     public init(from decoder: Decoder) throws {
@@ -216,6 +224,10 @@ public struct AppConfig: Codable, Equatable, Sendable {
         d.speakerShortThreshold = (try? c.decodeIfPresent(Double.self, forKey: .speakerShortThreshold)) ?? d.speakerShortThreshold
         d.speakerConfidentThreshold = (try? c.decodeIfPresent(Double.self, forKey: .speakerConfidentThreshold)) ?? d.speakerConfidentThreshold
         d.taskScreenshots = (try? c.decodeIfPresent(Bool.self, forKey: .taskScreenshots)) ?? d.taskScreenshots
+        // Lenient: a value of the wrong type keeps the default.
+        d.acousticScoring = (try? c.decodeIfPresent(Bool.self, forKey: .acousticScoring)) ?? d.acousticScoring
+        d.acousticMargin = (try? c.decodeIfPresent(Double.self, forKey: .acousticMargin)) ?? d.acousticMargin
+        d.acousticRunnerUpMargin = (try? c.decodeIfPresent(Double.self, forKey: .acousticRunnerUpMargin)) ?? d.acousticRunnerUpMargin
         // Lenient: a missing key, an unknown string or a non-string is `auto`.
         d.taskLoop = ((try? c.decodeIfPresent(String.self, forKey: .taskLoop)) ?? nil).flatMap(TaskLoop.init(rawValue:)) ?? .auto
         // Lenient: a `vocabulary` that is not a list is ignored and counted as one skipped entry; each bad entry is skipped inside `Vocabulary`.
@@ -262,6 +274,9 @@ public struct AppConfig: Codable, Equatable, Sendable {
         config.speakerThreshold = min(max(config.speakerThreshold, 0), 1)
         config.speakerShortThreshold = min(max(config.speakerShortThreshold, 0), config.speakerThreshold)
         config.speakerConfidentThreshold = min(max(config.speakerConfidentThreshold, config.speakerThreshold), 1)
+        config.acousticMargin = config.acousticMargin.isFinite ? min(max(config.acousticMargin, -2), 2) : AppConfig().acousticMargin
+        config.acousticRunnerUpMargin = config.acousticRunnerUpMargin.isFinite
+            ? min(max(config.acousticRunnerUpMargin, 0), 2) : AppConfig().acousticRunnerUpMargin
         config.anthropicKeySource = (config.anthropicAPIKey ?? "").isEmpty ? nil : .file
         config.attentionWord = AttentionGate(configured: config.attentionWord).words.joined(separator: " ")
         if !AppConfig.efforts.contains(config.intentEffort) { config.intentEffort = AppConfig().intentEffort }
@@ -293,6 +308,8 @@ public struct AppConfig: Codable, Equatable, Sendable {
     }
 
     public var attentionGate: AttentionGate { AttentionGate(configured: attentionWord) }
+
+    public var acousticMargins: AcousticMargins { AcousticMargins(transcript: acousticMargin, runnerUp: acousticRunnerUpMargin) }
 
     public var effectiveBackend: EffectiveBackend {
         let hasKey = !(anthropicAPIKey ?? "").isEmpty

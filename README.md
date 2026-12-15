@@ -106,4 +106,4 @@ swift test
 
 NoHands is under the [Apache License 2.0](LICENSE). Third-party notices are in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
 
-Speech and local models are downloaded at run time and keep their own licences: Parakeet speech models CC-BY-4.0, Silero VAD MIT, the CAM++ speaker model Apache-2.0, Qwen 2.5 7B Apache-2.0. The 3B Qwen model, the low-memory default for the local backend, is research-only and not for commercial use (see THIRD_PARTY_LICENSES.md); set `localModel` to change it.
+Speech and local models are downloaded at run time and keep their own licences: Parakeet speech models (and the Parakeet CTC scoring model, downloaded only with `acousticScoring`) CC-BY-4.0, Silero VAD MIT, the CAM++ speaker model Apache-2.0, Qwen 2.5 7B Apache-2.0. The 3B Qwen model, the low-memory default for the local backend, is research-only and not for commercial use (see THIRD_PARTY_LICENSES.md); set `localModel` to change it.
