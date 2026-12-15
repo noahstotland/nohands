@@ -70,6 +70,9 @@ public protocol ElementProviding: Sendable {
     /// The title of the control under `point` (CG coordinates), read live: the element there, else its nearest titled
     /// ancestor within a few levels. nil when nothing titled is there or the app does not answer in time.
     func elementTitle(at point: CGPoint) -> String?
+    /// What a press at `point` (CG coordinates) lands on, read live: one hit per app read there (the window's owner,
+    /// and the frontmost app when it differs), `.unreadable` where the hit test failed (NH-217).
+    func hitTest(at point: CGPoint) -> [PointHit]
     /// The title of the frontmost app's focused control when Return or Space would press it (a button, link or menu
     /// button); nil for anything else or when it cannot be read.
     func focusedElementTitle() -> String?
@@ -112,6 +115,8 @@ extension ElementProviding {
     public func focusedWindowIsFullScreen() -> Bool? { nil }
     public func focusedElementIsTextInput() -> Bool { false }
     public func elementTitle(at point: CGPoint) -> String? { nil }
+    /// From `elementTitle(at:)`: an element with that title (or none), never unreadable.
+    public func hitTest(at point: CGPoint) -> [PointHit] { [.element(HitElement(role: "", title: elementTitle(at: point)))] }
     public func focusedElementTitle() -> String? { nil }
     public func focusSnapshot() -> FocusSnapshot { FocusSnapshot() }
     public func recheck(_ element: UIElementInfo, screens: [CGRect], allowMoved: Bool) -> ElementRecheck? { nil }
@@ -434,15 +439,41 @@ extension OverlayController: OverlayPresenting {
         }
     }
 
+    /// A click whose element is not known from the walk: at a point, at the cursor, or on a grid cell.
+    nonisolated static func isPointLike(_ target: ClickTarget, overlay: OverlayState) -> Bool {
+        switch target {
+        case .point, .cursor: return true
+        case .numbered: if case .grid = overlay { return true } else { return false }
+        case .label, .element: return false
+        }
+    }
+
+    /// A drag end whose element is not known from the walk: a point, an offset, a grid cell or the screen's centre.
+    nonisolated static func isPointLike(_ target: MoveTarget, overlay: OverlayState) -> Bool {
+        switch target {
+        case .point, .relative, .screenCenter: return true
+        case .numbered: if case .grid = overlay { return true } else { return false }
+        case .label, .element: return false
+        }
+    }
+
     /// The step's failure when `title`, read just before a press, names a guarded verb nobody allowed or confirmed.
     func pressRefusal(title: String?) -> String? {
         guard let pressGuard, let verb = IrreversibleGuard.unconfirmed(title: title, guard: pressGuard) else { return nil }
         return "\(verb) not confirmed, look again"
     }
 
-    /// The same, for the control under `point`; reads nothing outside a model step.
-    func pressRefusal(at point: CGPoint) -> String? {
-        pressGuard == nil ? nil : pressRefusal(title: ax.elementTitle(at: point))
+    /// The same for a press at `point`, by the point-click rule (`PointClickGuard`) on what is there now: a window or
+    /// tab control the goal did not ask for, or a guarded title nobody confirmed. `pointLike`: a click at a point, the
+    /// cursor or a grid cell, a drag's end or a release, where a point nothing can be read at is refused too (a click
+    /// on a label or name knows its element). Reads nothing outside a model step.
+    func pressRefusal(at point: CGPoint, pointLike: Bool) -> String? {
+        guard let pressGuard else { return nil }
+        switch PointClickGuard.verdict([ax.hitTest(at: point)], goal: pressGuard.goal, confirmed: pressGuard.confirmed, pointLike: pointLike) {
+        case .run: return nil
+        case .refuse(let why): return why
+        case .ask(let verbs): return "\(verbs) not confirmed, look again"
+        }
     }
 
     private func run(_ action: Action, isLast: Bool) async -> String? {
@@ -515,7 +546,7 @@ extension OverlayController: OverlayPresenting {
                             return nil
                         }
                     }
-                    if let refusal = pressRefusal(at: at) { return refusal }
+                    if let refusal = pressRefusal(at: at, pointLike: Self.isPointLike(target, overlay: overlay.state)) { return refusal }
                     overlay.markClick(at: at)
                     try await input.visibleClick(at: at, button: button, count: count, glideMs: config.pointerGlideMs,
                                                  holdMs: Self.clickHoldMs)
@@ -527,7 +558,7 @@ extension OverlayController: OverlayPresenting {
                 pressed.insert(b)
             case .releaseMouse(let b):
                 guard let at = input.currentMouseLocation() else { return Self.pointerUnknown }
-                if let refusal = pressRefusal(at: at) { return refusal }
+                if let refusal = pressRefusal(at: at, pointLike: true) { return refusal }
                 try input.mouseUp(b, at: at)
                 pressed.remove(b)
             case .moveCursor(let target):
@@ -845,6 +876,7 @@ extension OverlayController: OverlayPresenting {
     }
 
     var overlayShown: Bool { overlay.state != .none }
+    var overlayState: OverlayState { overlay.state }
     func hideStaleOverlay() { if overlay.state != .none { overlay.hide() } }
 
     /// Open `url` in the named browser or the default one, then wait for it to come to the front when more

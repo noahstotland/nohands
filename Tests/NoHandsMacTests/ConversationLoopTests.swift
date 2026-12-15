@@ -50,8 +50,9 @@ private actor ScriptedClaude: IntentResolving, ConversationTransport {
 }
 
 @MainActor private func runner(_ claude: ScriptedClaude, input: FakeInput, ledger: ConversationLedger = ConversationLedger(),
-                               shots: FakeScreenshots? = FakeScreenshots(), confirmDone: Bool = false, maxSteps: Int = 12) -> TaskRunner {
-    let ax = FakeElements(), overlay = FakeOverlay(), audio = FakeAudio(), clock = FakeClock()
+                               shots: FakeScreenshots? = FakeScreenshots(), confirmDone: Bool = false, maxSteps: Int = 12,
+                               ax: FakeElements = FakeElements()) -> TaskRunner {
+    let overlay = FakeOverlay(), audio = FakeAudio(), clock = FakeClock()
     ax.front = "Safari"
     ax.elements = [UIElementInfo(id: 1, frame: CGRect(x: 100, y: 40, width: 80, height: 30), title: "Reload", role: "AXButton")]
     var config = AppConfig()
@@ -183,4 +184,30 @@ private let done = (name: "done", input: #"{"summary":"Typed both"}"#)
     #expect(await runner(claude, input: input, confirmDone: true).run(goal: "type alpha", mode: .command) == .done("Typed both"))
     #expect(input.calls.filter { $0.hasPrefix("type:") } == ["type:alpha"])
     #expect((await claude.bodies).count == 2)
+}
+
+@MainActor @Test func aReturnAfterAnOpenedAddressInTheSameTurnDoesNotRun() async {
+    let address = (name: "act", input: #"{"kind":"type_text","text":"example.com"}"#)
+    let enter = (name: "act", input: #"{"kind":"press_key","key":"return"}"#)
+    let claude = ScriptedClaude([.calls([address, enter, typeA]), .calls([done])])
+    let input = FakeInput(), ax = FakeElements()
+    #expect(await runner(claude, input: input, ax: ax).run(goal: "go to example.com", mode: .command) == .done("Typed both"))
+    #expect(ax.opened.map(\.url.absoluteString) == ["https://example.com"])
+    // The second call did not run, and the turn went on: the third did.
+    #expect(input.chords.isEmpty && input.calls.filter { $0.hasPrefix("type:") } == ["type:alpha"])
+    #expect((await claude.bodies)[1].contains(#""tool_use_id":"t1_1","content":"\#(TaskRunner.droppedReturn)"},"#))
+}
+
+@MainActor @Test func aPointClickOnAWindowsCloseButtonNeedsARequestToClose() async {
+    let point = (name: "act", input: #"{"kind":"click","target_kind":"point","x":10,"y":10}"#)
+    // (goal, what was clicked)
+    let table: [(String, [String])] = [("type alpha", []), ("close this window", ["click:120,120"])]
+    for (goal, clicked) in table {
+        let claude = ScriptedClaude([.calls([point]), .calls([done])])
+        let input = FakeInput(), ax = FakeElements()
+        ax.hits = [.element(HitElement(role: "AXButton", subrole: "AXCloseButton"))]
+        #expect(await runner(claude, input: input, ax: ax).run(goal: goal, mode: .command) == .done("Typed both"), "\(goal)")
+        #expect(input.calls.filter { $0.hasPrefix("click") } == clicked, "\(goal)")
+        #expect((await claude.bodies)[1].contains("blocked: the click lands on a window's close button") == clicked.isEmpty, "\(goal)")
+    }
 }

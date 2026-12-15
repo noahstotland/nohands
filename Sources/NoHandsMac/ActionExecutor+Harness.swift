@@ -262,7 +262,7 @@ extension ActionExecutor {
             if let m = a.failure ?? b.failure { return m }
             // A release on a guarded button presses it: checked before anything moves.
             if let xy = b.xy {
-                if let refusal = pressRefusal(at: xy) { return refusal }
+                if let refusal = pressRefusal(at: xy, pointLike: Self.isPointLike(to, overlay: overlayState)) { return refusal }
             } else if let ref = b.ref, let refusal = pressRefusal(title: labelSnapshot?.values.first(where: { $0.ref == ref })?.title) {
                 return refusal
             }
@@ -273,7 +273,7 @@ extension ActionExecutor {
         guard case .point(let p1) = resolveMove(from) else { return "can't resolve drag start" }
         guard case .point(let p2) = resolveMove(to) else { return "can't resolve drag end" }
         // Checked before the button goes down: a release on a guarded button presses it.
-        if let refusal = pressRefusal(at: p2) { return refusal }
+        if let refusal = pressRefusal(at: p2, pointLike: Self.isPointLike(to, overlay: overlayState)) { return refusal }
         // Finder and most apps ignore a drag that arrives in one jump: press, wait, move in steps, wait, release.
         try input.moveMouse(to: p1)
         dragInFlight = true

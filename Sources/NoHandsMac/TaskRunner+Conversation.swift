@@ -36,6 +36,8 @@ import NoHandsCore
     /// An act call reached the guards: the turn can no longer be asked again.
     var acted = false
     var actCalls = 0
+    /// The typed-address guard's state across the turn's calls, as across a classic step's actions (NH-217).
+    var addresses = TypedAddressGuard.Batch()
     var valid = 0
     var actMs = 0
     var checkMs = 0
@@ -152,7 +154,7 @@ extension TaskRunner {
             // and do not run a second time (they may have sent a message); any other act calls run now, in order.
             var confirms = false
             if let confirming {
-                let acts = turn.held.flatMap { TypedAddressGuard.rewrite([$0.action], goal: goal) }
+                let acts = TypedAddressGuard.rewrite(turn.held.map(\.action), goal: goal)
                 if case .done? = turn.terminal, !acts.isEmpty, acts == confirming.actions,
                    Self.sameLabels(acts, old: confirming.labels, fresh: labels, overlay: overlay.state) {
                     for h in turn.held { turn.answer(h.id, "not run again: it already ran on the step that said done") }
@@ -389,7 +391,7 @@ extension TaskRunner {
             let sleep = self.sleep
             await runCancellable { await sleep(wait) }
             if isCancelled { return .end(.stopped, hud: nil) }
-            turn.order = []; turn.results = [:]; turn.held = []; turn.valid = 0; turn.failure = nil
+            turn.order = []; turn.results = [:]; turn.held = []; turn.valid = 0; turn.failure = nil; turn.addresses = TypedAddressGuard.Batch()
             turn.terminal = nil; turn.stopped = false
         }
     }
@@ -416,9 +418,14 @@ extension TaskRunner {
     /// One `act` call through the shared guards and executor, then its expectation on the fresh screen.
     private func runAct(_ id: String, _ action: Action, _ expect: ExpectedOutcome?, turn: ConversationTurn,
                         goal: String, mode: Mode) async {
-        let actions = TypedAddressGuard.rewrite([action], goal: goal)
+        // The turn's earlier calls count, as a classic step's earlier actions do: a bare Return right after an address
+        // the guard opened instead of typing is dropped.
+        let actions = turn.addresses.rewrite(action, goal: goal)
+        if actions.isEmpty { turn.answer(id, Self.droppedReturn); return }
         // The picture predates the batch: a point is only valid before anything else ran.
         if turn.actCalls > 0, ScreenshotGeometry.holdsPoint(actions) { turn.fail(id, ScreenshotGeometry.notFirstReason); return }
+        // Name binding points the step's first click at the list the model read; a later call resolves live.
+        let first = turn.actCalls == 0
         turn.actCalls += 1
         turn.acted = true
         let summary = ActionSummary.described(actions, targets: Self.targets(actions, labels: turn.labels, overlay: overlay.state))
@@ -432,7 +439,7 @@ extension TaskRunner {
         }
         turn.targets.merge(Self.targets(actions, labels: turn.labels, overlay: overlay.state)) { $1 }
         switch await act(actions, n: turn.n, intent: summary, goal: goal, mode: mode, labels: turn.labels,
-                         observation: turn.observation, picture: turn.picture, pointsNeedPicture: true) {
+                         observation: turn.observation, picture: turn.picture, pointsNeedPicture: true, bindNames: first) {
         case .end(let outcome, let hud):
             turn.ended = (outcome, hud)
             turn.stopped = true
@@ -453,6 +460,8 @@ extension TaskRunner {
             }
         }
     }
+
+    static let droppedReturn = "not run: the address before it was opened directly"
 
     /// Asks the model's question and waits for the spoken answer; nil on silence, a timeout or a stop.
     private func ask(_ question: String, n: Int) async -> String? {
