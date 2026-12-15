@@ -29,7 +29,7 @@
   after that), each utterance starts from a reset, a pipeline stop that cancels a feed does not turn the model off,
   and a piece that only asks for a partial queues it before the model hears the piece, so the model's time never
   delays a partial. Its time on the audio loop, from the bench (`model time on the audio loop`): p50 7 ms, p95 9 ms,
-  max 15 ms per 64 ms piece; p50 28 ms, max 124 ms for an utterance's first call (its audio so far).
+  max 14 ms per 64 ms piece; p50 28 ms, max 148 ms for an utterance's first call (its audio so far).
 - **Voice heard again keeps an optional continuation waiting** (code review pass 3). The spec relied on the VAD's
   speech start, which an open segment never reports again, and the first version on a partial's words, which come a
   VAD chunk, a partial interval and a decode after the voice. `SpeechFrontEnd` (`PartialTranscripts.swift`, NH-227's
@@ -74,7 +74,8 @@
 `scripts/make-speech-corpus.sh` once (474 synthetic files: seven `say` voices, three rates, clean and 20, 10 and 5 dB
 noise), then `nohands-cli speech-bench` (fast mode) with the default config on the same corpus: `main` at a21d4f7, this
 branch at 4ebe42f with `--end-of-turn off` (the silence rule only) and `--end-of-turn on` (the shipped default),
-and the head after code review. Other agents' builds ran on this Mac during the runs, so wall-clock parts
+and the head after the reviews. `main` has since gained NH-219 (acoustic scoring, off by default) and NH-231; merged
+in, they changed no file's result on this branch, so `main`'s numbers are from a21d4f7. Other agents' builds ran on this Mac during the runs, so wall-clock parts
 (recognizer, hold) are noisy; the endpoint is audio time. `main`'s bench prints neither count: its slow commands are
 counted from its JSON (`endpointMs` ≥ 1000 on correct commands); it has no cut-off rule, so its cut-offs are not
 known.
@@ -85,26 +86,26 @@ known.
 | branch, model off | 474 | 83.3% | 7/68 | 55/251 | 0 | 1104 | 1251 | 1886 |
 | branch, model on (default) | 474 | 83.5% | 6/68 | 44/251 | 0 | 552 | 1028 | 1885 |
 | the same after merging NH-227 (68d4566) | 474 | 83.5% | 6/68 | 44/251 | 0 | 552 | 1025 | 1887 |
-| after code and security review (model on) | 474 | 83.5% | 6/68 | 47/251 | 0 | 552 | 1026 | 1885 |
+| after the reviews, merged with NH-219 and NH-231 (ef72bc0) | 474 | 83.5% | 6/68 | 47/251 | 0 | 552 | 1022 | 1887 |
 
 Commands and task requests, ms from the end of speech to action:
 
 | Set | main p50 / p95 | model off p50 / p95 | model on p50 / p95 | after reviews p50 / p95 |
 |---|---|---|---|---|
-| commands (318 files) | 1140 / 1964 | 586 / 1875 | 594 / 1872 | 581 / 1870 |
-| task requests (40 files) | 1765 / 1907 | 1773 / 1904 | 1568 / 1892 | 1665 / 1889 |
+| commands (318 files) | 1140 / 1964 | 586 / 1875 | 594 / 1872 | 582 / 1873 |
+| task requests (40 files) | 1765 / 1907 | 1773 / 1904 | 1568 / 1892 | 1670 / 1892 |
 
 By family (correct commands waiting ≥ 1000 ms / correct; to-action p50):
 
 | Family | main | model off | after reviews (model on) |
 |---|---|---|---|
-| per app | 25/25, 1758 | 4/25, 507 | 3/25, 502 |
-| volume | 6/9, 1261 | 0/9, 1100 | 0/9, 1019 |
+| per app | 25/25, 1758 | 4/25, 507 | 3/25, 501 |
+| volume | 6/9, 1261 | 0/9, 1100 | 0/9, 1022 |
 | site and search | 8/8, 1247 | 7/8, 1168 | 5/8, 1158 |
 | click and numbers | 10/20, 601 | 6/21, 973 | 5/21, 967 |
 | overlay | 3/11, 536 | 0/11, 538 | 0/11, 526 |
-| media | 4/16, 528 | 2/16, 525 | 2/16, 490 |
-| rewrite | 3/3, 1699 | 3/3, 1694 | 2/3, 1693 |
+| media | 4/16, 528 | 2/16, 525 | 2/16, 489 |
+| rewrite | 3/3, 1699 | 3/3, 1694 | 2/3, 1692 |
 | text edit | 6/19, 459 | 6/19, 454 | 6/19, 453 |
 
 - **Pack phrases:** 21 of the 25 now close at the early close (about 1270 ms sooner each: no full silence, no merge
