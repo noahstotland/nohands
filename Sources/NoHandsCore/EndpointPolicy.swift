@@ -24,6 +24,28 @@ public struct EndpointPolicy: Sendable {
     /// words (an edit that names words in the field).
     public func wait(for transcript: String, mode: Mode, frontmost: String? = nil,
                      textFocused: () -> Bool = { false }) -> EndpointWait {
+        judge(transcript, mode: mode, frontmost: frontmost, textFocused: textFocused).wait
+    }
+
+    /// True for a complete command that waits `long` only because it is destructive or asks first (it would close early
+    /// otherwise). When nothing is said after the early pass heard it, the pipeline acts on those words at the full
+    /// silence instead of decoding the clip again: waiting longer must not change what the command does.
+    public func isHeldForSafety(_ transcript: String, mode: Mode, frontmost: String? = nil,
+                                textFocused: () -> Bool = { false }) -> Bool {
+        judge(transcript, mode: mode, frontmost: frontmost, textFocused: textFocused).heldForSafety
+    }
+
+    private func judge(_ transcript: String, mode: Mode, frontmost: String?,
+                       textFocused: () -> Bool) -> (wait: EndpointWait, heldForSafety: Bool) {
+        let wait = classify(transcript, mode: mode, frontmost: frontmost, textFocused: textFocused)
+        return (wait == .held ? .long : wait.endpoint, wait == .held)
+    }
+
+    private enum Verdict { case short, middle, long, held
+        var endpoint: EndpointWait { self == .short ? .short : self == .middle ? .middle : .long }
+    }
+
+    private func classify(_ transcript: String, mode: Mode, frontmost: String?, textFocused: () -> Bool) -> Verdict {
         switch mode {
         case .sleep: return .long
         // Only the dictation commands may close early, and never on the short pause: a pause in a sentence that
@@ -44,8 +66,8 @@ public struct EndpointPolicy: Sendable {
         let hit = plain == ifFocused || !textFocused() ? plain : ifFocused
         guard let hit else { return macros.match(phrase) != nil ? .middle : .long }
         let actions = hit.actions
-        if hit.confirm != nil || actions.contains(where: Self.isDestructive) { return .long }
         if actions.carriesSpokenText || CommandGrammar.opensRewrite(phrase) { return .long }
+        if hit.confirm != nil || actions.contains(where: Self.isDestructive) { return .held }
         if actions.allSatisfy(Self.isEasyToUndo), !extends(phrase, frontmost: frontmost) { return .short }
         return .middle
     }

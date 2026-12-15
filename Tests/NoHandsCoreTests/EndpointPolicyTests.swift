@@ -40,3 +40,12 @@ import Testing
         #expect(policy.wait(for: text, mode: mode) == expected, "\(text) \(mode) \(word)")
     }
 }
+
+@Test func onlyDestructiveAndConfirmCommandsAreHeldForSafety() {
+    let policy = EndpointPolicy(grammar: CommandGrammar())
+    for (text, held) in [("close tab", true), ("press delete", true), ("empty trash", true), ("type hello", false),
+                         ("go back", false), ("stop", false), ("make it bigger", false)] {
+        #expect(policy.isHeldForSafety(text, mode: .command) == held, "\(text)")
+    }
+    #expect(!policy.isHeldForSafety("delete that", mode: .dictation))
+}

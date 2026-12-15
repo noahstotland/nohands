@@ -350,6 +350,8 @@ import NoHandsCore
         var ledger = EarlyCloseLedger()
         var stabilizer = PartialStabilizer()
         var segmentID: Int?
+        // The words of an early pass held only for safety (destructive or asks first), and how much audio it heard.
+        var held: (segment: Int, samples: Int, text: String)?
         for await job in jobs {
             var trace = LatencyTrace()
             trace.speechEnd = job.at
@@ -379,8 +381,20 @@ import NoHandsCore
                 default: accepted = false
                 }
                 if accepted { ledger.recordEarlyClose(job.segment) } else { await merge.partial(text) }
+                if !accepted, job.kind == .early, await merge.isHeldForSafety(text) {
+                    held = (job.segment.id, job.segment.samples.count, text)
+                }
             case .full:
                 stabilizer.reset()
+                defer { held = nil }
+                // Nothing was said after the early pass that heard a held command: act on those words, as the early
+                // close did before the command was made to wait, rather than on a new decode of the same speech.
+                if let h = held, h.segment == job.segment.id, ledger.silentAfter(h.samples, in: job.segment) {
+                    _ = ledger.audio(forFull: job.segment)   // closes the segment in the ledger
+                    trace.asrDone = .now
+                    await merge.transcript(h.text, trace: trace)
+                    continue
+                }
                 guard let audio = ledger.audio(forFull: job.segment) else {
                     await merge.speechAbandoned()   // an early close already used all the voiced audio
                     continue
@@ -443,6 +457,8 @@ import NoHandsCore
                                           textFocused: { ax.isTextFocused() }) },
             wait: { EndpointPolicy(grammar: mergeGrammar.withLock { $0 }, attention: attention, macros: macros)
                         .wait(for: $0, mode: $1, frontmost: front.bundleID, textFocused: { ax.isTextFocused() }) },
+            heldForSafety: { EndpointPolicy(grammar: mergeGrammar.withLock { $0 }, attention: attention, macros: macros)
+                                 .isHeldForSafety($0, mode: $1, frontmost: front.bundleID, textFocused: { ax.isTextFocused() }) },
             onHold: { [weak self] text in
                 Task { @MainActor in self?.listening(text) }
             },

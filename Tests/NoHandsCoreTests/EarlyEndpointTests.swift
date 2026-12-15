@@ -58,7 +58,6 @@ private let chunk = [Float](repeating: 0.1, count: 4096)
     ledger.recordEarlyClose(seg(320, voicedEnd: 300, id: 2))                 // a close inside a chunk (short pause)
     #expect(ledger.audio(forEarly: seg(400, voicedEnd: 350, id: 2)) == nil)  // voice in that chunk is the closed words
     #expect(ledger.audio(forEarly: seg(450, voicedEnd: 400, id: 2))?.first == 320)
-    #expect(ledger.audio(forFull: seg(900, voicedEnd: 400, id: 3))?.count == 450)   // the silence that closed it is left out
 }
 
 @Test func freeTextPredicateOnGrammarPhrases() {

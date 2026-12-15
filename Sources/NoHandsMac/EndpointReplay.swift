@@ -95,6 +95,7 @@ public enum EndpointReplay {
             gate: attention,
             isComplete: { VoicePipeline.isComplete($0, mode: $1, grammar: grammar, attention: attention) },
             wait: { policy.wait(for: $0, mode: $1) },
+            heldForSafety: { policy.isHeldForSafety($0, mode: $1) },
             onHold: { _ in },
             emit: { text, _ in log.withLock { $0.append(.emit(text, at: .now)) } })
         await merge.set(mode: mode)
@@ -164,6 +165,7 @@ public enum EndpointReplay {
         // Every close the pipeline acted on: the accepted early passes and the full passes that transcribed audio.
         var closes: [(kind: CloseKind, chunkEnd: Double, text: String, ms: Double)] = []
         var usedByEarly: [Int: Int] = [:]   // segment id -> samples an accepted early close already used
+        var heldEarly: [Int: (samples: Int, text: String)] = [:]   // segment id -> an early pass held only for safety
         let taskRunning = StopFastPath.State(mode: mode, taskRunning: true, speaking: false)
         var cursor = 0
         for pass in openPasses {
@@ -186,20 +188,26 @@ public enum EndpointReplay {
             if took {
                 usedByEarly[pass.id] = pass.samples
                 closes.append((.early, pass.chunkEnd, text, ms))
+            } else if pass.kind == .early, !text.isEmpty, policy.isHeldForSafety(text, mode: mode) {
+                heldEarly[pass.id] = (pass.samples, text)
             }
         }
         // A full pass transcribed what the early close left (all of the segment when none was accepted). Early passes
         // see fewer samples than the full segment, so the last call with that count is the full pass.
         for (segment, chunkEnd) in closedSegments {
-            // As `EarlyCloseLedger.audio(forFull:)`: voice after a close counts from the next chunk, and the pass ends
-            // one chunk after the last voiced one.
-            let end = segment.voicedEnd > 0 ? min(segment.samples.count, segment.voicedEnd + 4096) : segment.samples.count
+            // As `EarlyCloseLedger`: voice after a close counts from the next chunk.
+            let end = segment.samples.count
             let count: Int
             if let used = usedByEarly[segment.id] {
                 guard segment.voicedEnd > (used + 4095) / 4096 * 4096 else { continue }
                 count = end - used
             } else {
                 count = end
+            }
+            // A held command with no voice after its early pass acts on that pass's words, with no new decode.
+            if let h = heldEarly[segment.id], segment.voicedEnd <= (h.samples + 4095) / 4096 * 4096 {
+                closes.append((.full, chunkEnd, h.text, 0))
+                continue
             }
             guard let idx = events.lastIndex(where: { if case .call(let n, _, _, _) = $0 { return n == count }; return false }),
                   case .call(_, let text, let ms, _) = events[idx], !text.isEmpty else { continue }   // the app abandons an empty pass

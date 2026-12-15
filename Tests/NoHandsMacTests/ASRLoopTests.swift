@@ -32,7 +32,7 @@ private func drive(_ jobs: [VoicePipeline.ASRJob], replies: [Result<String, Erro
     let merge = MergeBuffer(
         merger: UtteranceMerger(windowMs: 20, unfinishedWindowMs: 20), gate: attention,
         isComplete: { VoicePipeline.isComplete($0, mode: $1, grammar: grammar, attention: attention) },
-        wait: { policy.wait(for: $0, mode: $1) },
+        wait: { policy.wait(for: $0, mode: $1) }, heldForSafety: { policy.isHeldForSafety($0, mode: $1) },
         onHold: { _ in }, emit: { text, _ in outCont.yield(text) })
     let queue = PipelineQueue<VoicePipeline.ASRJob>(capacity: 100)
     for j in jobs { queue.push(j, .normal) }
@@ -110,6 +110,12 @@ private func drive(_ jobs: [VoicePipeline.ASRJob], replies: [Result<String, Erro
         ("a click waits for the early pass",
          [job(.pause, chunks: 1, voiced: 1, extra: 2048), job(.early, chunks: 2, voiced: 2), job(.full, chunks: 4, voiced: 2)],
          ["click five", "click five"], ["click five"], [true, true]),
+        ("a destructive command waits, then acts on the words the early pass heard when nothing followed",
+         [job(.early, chunks: 2, voiced: 1), job(.full, chunks: 6, voiced: 1)],
+         ["close window"], ["close window"], [true]),
+        ("...but is decoded again when more was said",
+         [job(.early, chunks: 2, voiced: 1), job(.full, chunks: 6, voiced: 4)],
+         ["close window", "close window please"], ["close window please"], [true]),
         ("partials only report what they heard",
          [job(.partial, chunks: 1, voiced: 1), job(.partial, chunks: 1, voiced: 1, extra: 1024), job(.full, chunks: 3, voiced: 2)],
          ["stop", "stop", "stop"], ["stop"], [false, true]),

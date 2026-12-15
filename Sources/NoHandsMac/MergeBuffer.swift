@@ -17,6 +17,8 @@ actor MergeBuffer {
     /// How long `EndpointPolicy` says to wait after the words. The default answers `long`, so a buffer built without
     /// the grammar never closes early.
     private let wait: @Sendable (String, Mode) -> EndpointWait
+    /// `EndpointPolicy.isHeldForSafety`: a complete command that waits long only because it is destructive or asks first.
+    private let heldForSafety: @Sendable (String, Mode) -> Bool
     private let emit: @Sendable (String, LatencyTrace) -> Void
     private let onHold: @Sendable (String) -> Void
     private var pending: Pending?
@@ -33,12 +35,14 @@ actor MergeBuffer {
          gate: AttentionGate = .off,
          isComplete: @escaping @Sendable (String, Mode) -> Bool,
          wait: @escaping @Sendable (String, Mode) -> EndpointWait = { _, _ in .long },
+         heldForSafety: @escaping @Sendable (String, Mode) -> Bool = { _, _ in false },
          onHold: @escaping @Sendable (String) -> Void,
          emit: @escaping @Sendable (String, LatencyTrace) -> Void) {
         self.merger = merger
         self.gate = gate
         self.isComplete = isComplete
         self.wait = wait
+        self.heldForSafety = heldForSafety
         self.onHold = onHold
         self.emit = emit
     }
@@ -76,6 +80,9 @@ actor MergeBuffer {
         transcript(text, trace: trace)
         return true
     }
+
+    /// True when the early pass's `text` waits only for safety (see `EndpointPolicy.isHeldForSafety`).
+    func isHeldForSafety(_ text: String) -> Bool { heldForSafety(text, mode) }
 
     /// Words heard so far of speech still going on: shown on the listening row after anything pending. Stray speech
     /// with the attention word on is shown nowhere, as in `transcript`.
