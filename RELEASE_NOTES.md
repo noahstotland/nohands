@@ -1,5 +1,11 @@
 # Release notes
 
+## 2026-12-15 settle the screen from Accessibility notifications instead of polling (NH-200) (#201)
+
+Merged 2026-12-15 03:14 UTC.
+
+Task steps should move on faster: after each action NoHands now waits for the app to stop reporting changes (150 ms of quiet, `settleQuietMs`) instead of re-reading the whole screen until it stops changing, and an action that changes nothing is read again after 300 ms. Apps that report nothing keep the old wait; set `"settleQuietMs": 0` to use the old wait everywhere.
+
 ## 2026-12-15 Task loop: remember actions, confirm done, survive errors (NH-194) (#199)
 
 Merged 2026-12-15 03:06 UTC.
