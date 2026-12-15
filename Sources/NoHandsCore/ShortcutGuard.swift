@@ -82,16 +82,28 @@ public enum ShortcutGuard {
         "org.whispersystems.signal-desktop",
     ]
 
-    /// The bundle ID of the app an `open_app` step brings forward, when it is one the chord table or the Return rule
-    /// names; nil for any other action or app (the app is then unknown, so every row applies).
+    /// The bundle ID of the app an `open_app` step or a Dock click brings forward, when the guard knows its name; nil
+    /// for any other action or app. Unknown after a switch, every chord row applies and a Return may be Send.
     static func bundleID(opening action: Action) -> String? {
-        guard case .openApp(let name) = action else { return nil }
+        let name: String
+        switch action {
+        case .openApp(let app): name = app
+        case .clickIn(.dock, let app): name = app
+        default: return nil
+        }
+        var key = name.trimmingCharacters(in: .whitespaces).lowercased()
+        if key.hasSuffix(".app") { key.removeLast(4) }
         let known: [String: String] = [
             "finder": finder, "mail": mail, "messages": messages, "photos": "com.apple.Photos", "slack": "com.tinyspeck.slackmacgap",
             "discord": "com.hnc.Discord", "microsoft teams": "com.microsoft.teams2", "teams": "com.microsoft.teams2",
             "whatsapp": "net.whatsapp.WhatsApp", "telegram": "ru.keepcoder.Telegram", "signal": "org.whispersystems.signal-desktop",
+            // Apps where a Return in a field does not send, so a step that opens one is not asked about every Return.
+            "safari": "com.apple.Safari", "google chrome": "com.google.Chrome", "chrome": "com.google.Chrome",
+            "firefox": "org.mozilla.firefox", "arc": "company.thebrowser.Browser", "notes": "com.apple.Notes",
+            "textedit": "com.apple.TextEdit", "terminal": "com.apple.Terminal", "music": "com.apple.Music",
+            "spotify": "com.spotify.client", "calendar": "com.apple.iCal", "system settings": "com.apple.systempreferences",
         ]
-        return known[name.trimmingCharacters(in: .whitespaces).lowercased()]
+        return known[key]
     }
 
     /// The verb to ask about before `action` runs: it is a guarded chord, or the menu form of one, that applies in `app`

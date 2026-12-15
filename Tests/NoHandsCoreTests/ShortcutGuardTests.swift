@@ -129,8 +129,17 @@ private let finder = "com.apple.finder", mail = "com.apple.mail", slack = "com.t
     // A step that may bring another app forward first is judged in that app, or in an unknown one (every row applies).
     let emptyTrash = Action.pressKey(KeyChord(.delete, [.command, .option, .shift]))
     #expect(IrreversibleGuard.held([.openApp("Finder"), emptyTrash], labels: [:], goal: "find my tax PDF", app: "com.apple.Safari") == "empty trash")
-    #expect(IrreversibleGuard.held([.click(.point(.zero), button: .left, count: 1), emptyTrash], labels: [:], goal: "tidy up",
-                                   app: "com.apple.Safari") == "empty trash")
+    let grid = OverlayState.grid(GridModel(bounds: CGRect(x: 0, y: 0, width: 100, height: 100), columns: 1, rows: 1))
+    // (actions, overlay, the verbs asked about): a point or grid click, command-H, Spotlight (whose typed Return may be Send)
+    let switches: [([Action], OverlayState, String)] = [
+        ([.click(.point(.zero), button: .left, count: 1), emptyTrash], .none, "empty trash"),
+        ([.click(.numbered(1), button: .left, count: 1), emptyTrash], grid, "empty trash"),
+        ([.pressKey(KeyChord(.h, [.command])), emptyTrash], .none, "empty trash"),
+        ([.pressKey(KeyChord(.space, [.command])), .typeText("Finder\n"), emptyTrash], .none, "send and empty trash"),
+    ]
+    for (actions, overlay, expected) in switches {
+        #expect(IrreversibleGuard.held(actions, labels: [:], goal: "tidy up", overlay: overlay, app: "com.apple.Safari") == expected, "\(actions)")
+    }
 }
 
 @Test func returnInAComposeFieldPressesItsSendButton() {
@@ -162,6 +171,13 @@ private let finder = "com.apple.finder", mail = "com.apple.mail", slack = "com.t
         // after a step brings another app forward, the old screen's focus no longer counts
         ([.openApp("Slack"), .typeText("hi")] + ret, [1: field(focused: false)], "com.apple.Safari", "reply to Anna", "send"),
         ([.openApp("Safari"), .typeText("x.com")] + ret, [1: field(), 2: send], slack, "reply to Anna", nil),
+        ([.clickIn(.dock, name: "Slack"), .typeText("hi\n")], [:], "com.apple.Safari", "check Slack", "send"),
+        ([.openURL(URL(string: "https://example.com")!, app: nil)] + ret, [:], "com.apple.Safari", "check it", "send"),   // app unknown
+        // the element typed into is still checked by its own name, and a focused button still counts after a switch
+        ([.typeInto(.named("Delete"), "hi\n")], [1: field(), 2: send, 3: UIElementInfo(id: 3, frame: .zero, title: "Delete", role: "AXButton")],
+         nil, "send Anna hi", "delete"),
+        ([.click(.point(.zero), button: .left, count: 1), .pressKey(KeyChord(.space))],
+         [3: UIElementInfo(id: 3, frame: .zero, title: "Delete", role: "AXButton", states: ["focused"])], nil, "tidy up", "delete"),
     ]
     for (actions, labels, app, goal, expected) in table {
         #expect(IrreversibleGuard.held(actions, labels: labels, goal: goal, app: app) == expected, "\(actions) / \(goal)")
