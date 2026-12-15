@@ -38,6 +38,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var packBrowser: PackBrowserController?
     private let claudeKeyItem = NSMenuItem(title: "Set Claude API key…", action: #selector(setClaudeKey), keyEquivalent: "")
     private let openConfigItem = NSMenuItem(title: "Open config.json…", action: #selector(openConfig), keyEquivalent: "")
+    private let enrollItem = NSMenuItem(title: "Enroll My Voice…", action: #selector(enrollVoice), keyEquivalent: "")
+    private let deleteVoiceItem = NSMenuItem(title: "Delete Voice Print", action: #selector(deleteVoicePrint), keyEquivalent: "")
+    /// The enrolled voice (NH-220), read at launch; nil means every voice is heard, as before.
+    private var voicePrint: VoicePrint?
+    private var enrolling = false
+    /// One speaker model for enrollment and the pipeline's check.
+    private let speakerEmbedder = SpeakerEmbedder()
     /// agent-desktop, when found and permitted (see `HarnessStatus`); re-probed when the menu opens.
     private var harnessStatus: HarnessStatus?
     private var harnessProbeInFlight = false
@@ -84,6 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         overlay.statusBarPosition = StatusBarPosition.stored(UserDefaults.standard.string(forKey: Self.statusBarDefaultsKey))
         commandLog.onChange = { [weak self] in self?.logWindow?.reload() }
+        voicePrint = VoicePrintStore.load()
         buildMenu()
         // The CLI installs packs; it tells the app through this local notification (no payload), and the menu re-reads on open.
         packsObserver = DistributedNotificationCenter.default().addObserver(
@@ -124,7 +132,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         claudeItem.isEnabled = false
         claudeUsageItem.isEnabled = false
         claudeUsageItem.isHidden = true
-        for item in [viewLogsItem, checkClaudeItem, localModelItem, pauseItem, retryItem, accessibilityItem, screenRecordingItem, micItem, loginItem, claudeKeyItem, openConfigItem] { item.target = self }
+        for item in [viewLogsItem, checkClaudeItem, localModelItem, pauseItem, retryItem, accessibilityItem, screenRecordingItem, micItem, loginItem, claudeKeyItem, openConfigItem, enrollItem, deleteVoiceItem] { item.target = self }
         let title = NSMutableAttributedString(string: "● ", attributes: [.foregroundColor: NSColor.systemRed])
         title.append(NSAttributedString(string: "Grant Accessibility…"))
         accessibilityItem.attributedTitle = title
@@ -161,7 +169,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         recentItem.submenu = recentMenu
         rebuildRecentMenu()
         for item in [stateItem, configItem, NSMenuItem.separator(), transcriptItem, recentItem, viewLogsItem, localModelItem, harnessItem, claudeItem, claudeUsageItem, taskScreenshotsItem, checkClaudeItem, NSMenuItem.separator(),
-                     pauseItem, retryItem, accessibilityItem, screenRecordingItem, micItem, NSMenuItem.separator(), loginItem, statusBarItem, speakItem, packsItem, backendItem, claudeKeyItem, openConfigItem,
+                     pauseItem, retryItem, accessibilityItem, screenRecordingItem, micItem, NSMenuItem.separator(), loginItem, statusBarItem, speakItem, enrollItem, deleteVoiceItem, packsItem, backendItem, claudeKeyItem, openConfigItem,
                      NSMenuItem.separator(), quit] {
             menu.addItem(item)
         }
@@ -213,6 +221,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         claudeKeyItem.title = fileHasKey ? "Change Claude API key…" : "Set Claude API key…"
         refreshLoginItem()
         pauseItem.title = userPaused ? "Resume Listening" : "Pause Listening"
+        enrollItem.title = voicePrint == nil ? "Enroll My Voice…" : "Enroll My Voice Again…"
+        enrollItem.isEnabled = !enrolling && !micDenied
+        deleteVoiceItem.isHidden = voicePrint == nil
+        deleteVoiceItem.isEnabled = !enrolling
         if let harnessStatus { harnessItem.title = harnessStatus.menuText(inUse: pipelineHarnessKind) }
         statusItem.button?.title = " " + MenuState.title(mode: mode, paused: state == .paused)
         overlay.setAppState(state, mode: mode)
@@ -714,6 +726,71 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    // MARK: - voice enrollment (NH-220)
+
+    /// Pauses listening, records each enrollment phrase for a few seconds with the phrase in the HUD, saves the print
+    /// (numbers only) and hands it to the pipeline, then resumes. The recordings stay in memory.
+    @objc private func enrollVoice() {
+        guard !enrolling else { return }
+        enrolling = true
+        let resume = pipeline != nil && !userPaused
+        if resume { pipeline?.pause(); userPaused = true }
+        refresh()
+        Task {
+            defer { enrolling = false; refresh() }
+            do {
+                var clips: [[Float]] = []
+                let count = VoiceEnrollment.phrases.count
+                for (i, phrase) in VoiceEnrollment.phrases.enumerated() {
+                    clips.append(try await VoiceEnrollment.record(seconds: VoiceEnrollment.clipSeconds) { [overlay] in
+                        overlay.showHUD("say: \(phrase) (\(i + 1)/\(count))", duration: .seconds(VoiceEnrollment.clipSeconds))
+                    })
+                }
+                overlay.showHUD("saving your voice print…")
+                let print = try await VoiceEnrollment.voicePrint(from: clips, embedder: speakerEmbedder)
+                try VoicePrintStore.save(print)
+                voicePrint = print
+                pipeline?.setVoicePrint(print)
+                PipelineLog.info("voice enrolled from \(print.phrases) phrases")
+                overlay.showHUD("voice enrolled: other voices are ignored", duration: .seconds(3))
+            } catch let failure as VoiceEnrollment.Failure {
+                PipelineLog.warning("enrollment failed", detail: "\(failure)")
+                overlay.showHUD(failure == .embeddingFailed ? "enrollment failed: try again" : "not enough speech: enroll again",
+                                duration: .seconds(4))
+            } catch let failure as ConfigFile.SaveError {
+                PipelineLog.warning("voice print not saved", detail: "\(failure)")
+                overlay.showHUD("couldn't save the voice print: check ~/.config/nohands", duration: .seconds(4))
+            } catch {
+                PipelineLog.warning("enrollment failed", detail: "\(error)")
+                overlay.showHUD("couldn't record: allow the microphone in Settings", duration: .seconds(4))
+            }
+            guard resume, let pipeline else { return }
+            do {
+                try await pipeline.resume()
+                userPaused = false
+            } catch {
+                PipelineLog.error("resume after enrollment failed", detail: "\(error)")
+                overlay.showHUD("microphone error")
+                errorText = "microphone failed"
+            }
+        }
+    }
+
+    /// Deletes the voice print: every voice is acted on again, at once.
+    @objc private func deleteVoicePrint() {
+        do {
+            try VoicePrintStore.delete()
+        } catch {
+            PipelineLog.warning("voice print not deleted", detail: "\(error)")
+            overlay.showHUD("couldn't delete the voice print: check ~/.config/nohands", duration: .seconds(4))
+            return
+        }
+        voicePrint = nil
+        pipeline?.setVoicePrint(nil)
+        overlay.showHUD("voice print deleted: every voice is heard", duration: .seconds(3))
+        refresh()
+    }
+
     @objc private func retry() {
         errorText = nil
         if let pipeline {
@@ -945,6 +1022,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                       commandLog: commandLog, routes: routeStore)
                 p.resolverKind = Self.logResolver(builtBackend)
                 p.setPacks(packSet)
+                p.speakerEmbedder = speakerEmbedder
+                p.setVoicePrint(voicePrint)
                 p.onStatus = { [weak self] mode, transcript in self?.apply(mode: mode, transcript: transcript) }
                 p.onSpeakLevelChange = { [weak self] level in self?.applySpeakLevel(level) }
                 p.onNotice = { PipelineLog.info("notice: \($0)") }
