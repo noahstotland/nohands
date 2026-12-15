@@ -1,8 +1,9 @@
 # NH-193: Read the screen completely: batched reads, Electron apps, states, untitled controls
 
 **Date:** 2026-12-14
-**Status:** Approved
+**Status:** Shipped
 **Ticket:** [NH-193](https://github.com/noahstotland/nohands/issues/193)
+**Shipped:** in PR #196, as specified
 
 ## Goal
 
