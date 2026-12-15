@@ -1,5 +1,11 @@
 # Release notes
 
+## 2026-12-15 match inflected verbs, compounds and near-miss stops; never a hesitation (NH-214) (#216)
+
+Merged 2026-12-15 05:17 UTC.
+
+NoHands understands more of what the recognizer writes for a command: a verb in the past tense ("dragged 5 to 12", "skipped ahead 30 seconds"), a compound split in two ("clear scroll back" in Terminal), and a dropped "h" ("select hall"). A lone "hmm" no longer presses the Home key.
+
 ## 2026-12-15 act on speech sooner: partial transcripts, endpoint by command, instant stop (NH-205) (#211)
 
 Merged 2026-12-15 05:14 UTC.
