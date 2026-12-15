@@ -1,7 +1,8 @@
 # NH-206: Run a task as one conversation with tools, screenshots and streaming: Design
 
 **Date:** 2026-12-14  **Ticket:** [NH-206](https://github.com/noahstotland/nohands/issues/206)
-**Status:** Approved
+**Status:** Shipped
+**Shipped:** in PR #209, as specified
 
 ## Goal
 
