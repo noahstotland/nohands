@@ -178,8 +178,11 @@ public enum EndpointReplay {
                 fastStop = (pass.chunkEnd - trueEndSec) * 1000 + ms
             }
             guard pass.kind != .partial else { continue }
+            // A held command's words are released at the full close with no new decode, so its release also follows
+            // the early pass: it was not taken there.
+            let heldForSafety = pass.kind == .early && policy.isHeldForSafety(text, mode: mode)
             let took: Bool
-            if let next, case .emit = next { took = true } else { took = false }
+            if let next, case .emit = next, !heldForSafety { took = true } else { took = false }
             if earlyText == nil || (took && !accepted) { earlyText = text }
             if took && !accepted {
                 accepted = true
@@ -188,7 +191,7 @@ public enum EndpointReplay {
             if took {
                 usedByEarly[pass.id] = pass.samples
                 closes.append((.early, pass.chunkEnd, text, ms))
-            } else if pass.kind == .early, !text.isEmpty, policy.isHeldForSafety(text, mode: mode) {
+            } else if heldForSafety {
                 heldEarly[pass.id] = (pass.samples, text)
             }
         }
