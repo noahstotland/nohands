@@ -100,8 +100,8 @@ public enum AcousticCandidates {
               !StopWords.isStop(transcript, busy: context.taskRunning), macros.match(transcript) == nil else { return false }
         guard let hit = grammar.match(transcript, frontmost: context.frontmost) else { return true }
         if case .approximate = hit.kind { return true }
-        // A number heard in the slot is a command as heard: the scorer never picks another label or cell.
-        guard let (lead, name) = nameSlot(transcript), NumberWords.parse(name) == nil else { return false }
+        // A number heard ("click on 5", "move to 12") is a command as heard: the scorer never picks another label or cell.
+        guard !byNumber(hit.actions, moves: true), let (lead, name) = nameSlot(transcript) else { return false }
         let known = names(for: lead, context)
         return !known.isEmpty && !known.contains { CommandGrammar.normalize($0) == name }
     }
@@ -123,6 +123,8 @@ public enum AcousticCandidates {
                   seen.insert(key).inserted else { return }
             var candidate = candidate
             if !candidate.actions.isEmpty, refusedActions.contains(candidate.actions) { candidate.refused = true }
+            // A numbered click (also from a screen name such as "Seven") presses whatever has that number, unchecked.
+            if byNumber(candidate.actions, moves: false) { candidate.refused = true }
             out.append(candidate)
         }
         if context.taskRunning {
@@ -156,19 +158,23 @@ public enum AcousticCandidates {
             let refused = !CommandGrammar.allowsNear(phrase, near.payload, asksFirst: CommandGrammar.confirmed.contains(phrase))
             return AcousticCandidate(text: phrase, source: .command, outcome: "\(near.payload)", refused: refused, actions: near.payload)
         }
-        // A numbered click presses whatever label or grid cell has that number, unchecked: the number must be heard.
-        let pointing: Set = ["click", "double click", "right click"]
         let numbers = numbered.flatMap { head, range in
-            range.compactMap { n in
-                command("\(head) \(n)", source: .command, grammar: plain, frontmost: nil).map { candidate in
-                    var candidate = candidate
-                    if pointing.contains(head) { candidate.refused = true }
-                    return candidate
-                }
-            }
+            range.compactMap { n in command("\(head) \(n)", source: .command, grammar: plain, frontmost: nil) }
         }
         return table + numbers
     }()
+
+    /// The actions click or drag by number, label or point (`moves`: or move the pointer by number). Nothing checks what
+    /// is under a number, so it must be heard as said.
+    static func byNumber(_ actions: [Action], moves: Bool) -> Bool {
+        actions.contains { action in
+            switch action {
+            case .click(.numbered, _, _), .click(.label, _, _), .click(.point, _, _), .drag: return true
+            case .moveCursor(.numbered), .moveCursor(.label), .moveCursor(.point): return moves
+            default: return false
+            }
+        }
+    }
 
     /// `text` as the grammar does it, or nil when it does nothing.
     static func command(_ text: String, source: AcousticSource, grammar: CommandGrammar, frontmost: String?) -> AcousticCandidate? {
