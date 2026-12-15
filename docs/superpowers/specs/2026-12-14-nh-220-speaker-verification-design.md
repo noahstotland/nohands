@@ -48,7 +48,7 @@ voice scores 0.79 (0.6 s) to 0.92 (2.8 s) against its own print and 0.30 to 0.48
      Score at or above the bar → `.accept`, else `.drop(.otherVoice)`.
 - `SpeakerRule.isSpeaking(at:spoken:tail:)`: the utterance ended after the line started and no later than 1 s after
   it ended (no limit while it plays), the same window `SelfEcho` uses.
-- `SpeakerRule.commandClass(_:mode:grammar:attention:frontmost:)`: a stop phrase is `stop`. In command mode a grammar
+- `SpeakerRule.commandClass(_:mode:grammar:attention:macros:frontmost:)`: a stop phrase is `stop`. In sleep mode everything else is `ordinary`. In command mode a grammar
   hit (with or without a focused field) is `guarded` when it is a kind the NH-191 near-miss pass refuses for its
   consequences: asks first, names a hard word (`CommandGrammar.hardWords`: close, quit, delete, send, lock, …) or an
   irreversible verb outside typed text, has a destructive action (`EndpointPolicy.isDestructive`), presses Return or
@@ -101,16 +101,16 @@ records the microphone without echo cancellation. The audio is never written to 
 - `FeedbackSpeaking` gains `voiceSample() async -> [Float]?` (default nil, so test fakes need no change).
 - `FeedbackSpeaker` synthesizes the fixed sentence `"Done. I opened the page and scrolled down to the results."` with
   a separate `AVSpeechSynthesizer.write` (same Spoken Content voice settings, never played) on the first ask,
-  converts it to 16 kHz mono (`AVAudioConverter`) and returns it from `voiceSample()`. `current` already
+  converts it to 16 kHz mono (FluidAudio `AudioConverter`) and returns it from `voiceSample()`. `current` already
   says what it is saying and when.
 
 ### Mac: `VoicePipeline.swift` (narrow edits)
 
-- `setVoicePrint(_:)` builds or clears the gate (and turns the tap on or off) with the pipeline's `speakerEmbedder`, which the app sets to its own shared one. Without a print there is no
+- `setVoicePrint(_:)` builds or clears the gate (and turns the tap on or off) with the pipeline's `speakerEmbedder`, which the app sets to its own shared one. Setting a print starts loading the speaker model in the background. Without a print there is no
   gate and nothing below runs.
 - `start()`: the recognizer-job loop records each job into the tap (one line). `speak()` warms NoHands' own voice
   print while a gate exists (one line).
-- `handle`: after the text echo check and before the job is routed, `voiceGateDrops(text, trace:)`; a dropped
+- `handle`: after the text echo check and before the job is routed, `voiceGateDrops(text, trace:, row:)`; a dropped
   utterance gets its row (or the listening row) marked ignored with `another voice ignored` (or `own voice ignored`),
   a log line without its words, and, for another voice, a command log entry with no phrase and outcome
   `ignored(another voice ignored)`. The speech cut that `ownVoiceHeard` did for anything that was not an echo now
@@ -121,7 +121,7 @@ records the microphone without echo cancellation. The audio is never written to 
 ### App: `AppDelegate.swift`
 
 Menu items **Enroll My Voice…** (or **Enroll My Voice Again…**) and **Delete Voice Print** (shown when a print
-exists). Enrollment waits until the speech model has loaded (listening must not start mid-enrollment); while it runs,
+exists). While the speech model is loading, Enroll My Voice… is refused with `wait for the speech model, then enroll` (listening must not start mid-enrollment), and the item is off while the microphone is denied. While enrollment runs,
 listening cannot start, resume or retry, and the two items are off. It pauses listening, shows each phrase in the HUD for 4 s while recording, saves the print, hands it
 to the pipeline and resumes. Delete removes the file and the gate at once. At launch the store is read and the print
 handed to the pipeline.

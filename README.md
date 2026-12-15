@@ -78,7 +78,7 @@ Optional file `~/.config/nohands/config.json`. Every key may be omitted, and cha
 - Without an API key nothing is sent off the Mac. The local backend talks only to Ollama on `127.0.0.1`.
 - Finished tasks are remembered as routes (your goal, the site and the names of what was clicked; typed text and answers are cut from the saved steps; a route that can replay without the model also keeps the window titles, element titles and web addresses it checked, see [Privacy](docs/privacy.md)) in `~/.config/nohands/routes.json`, mode 600 on this Mac; say "forget all routes" to clear it.
 - Packs use the network only when you open Packs > Browse…, check for pack updates or run `nohands-cli pack search`, `install` or `update`. The request carries only the registry's or pack's address and fixed headers, the registry host sees your IP address, nothing is fetched in the background, and installed packs work with the network off.
-- There is no wake-word model, so other people or loud playback can be acted on. Say "go to sleep" before leaving the desk or during calls.
+- There is no wake-word model. Until you enroll your voice (**Enroll My Voice…** in the menu, or `nohands-cli enroll`), other people or loud playback can be acted on. Once you enroll, other voices are ignored except `stop`, and the voice print (numbers only) never leaves the Mac. Say "go to sleep" before leaving the desk or during calls.
 
 The full list of what is sent is in [Privacy](docs/privacy.md).
 
@@ -106,4 +106,4 @@ swift test
 
 NoHands is under the [Apache License 2.0](LICENSE). Third-party notices are in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
 
-Speech and local models are downloaded at run time and keep their own licences: Parakeet speech models CC-BY-4.0, Silero VAD MIT, Qwen 2.5 7B Apache-2.0. The 3B Qwen model, the low-memory default for the local backend, is research-only and not for commercial use (see THIRD_PARTY_LICENSES.md); set `localModel` to change it.
+Speech and local models are downloaded at run time and keep their own licences: Parakeet speech models CC-BY-4.0, Silero VAD MIT, the CAM++ speaker model Apache-2.0, Qwen 2.5 7B Apache-2.0. The 3B Qwen model, the low-memory default for the local backend, is research-only and not for commercial use (see THIRD_PARTY_LICENSES.md); set `localModel` to change it.
