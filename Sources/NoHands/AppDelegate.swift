@@ -62,6 +62,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// A key was saved from the menu since launch. It applies after a restart, so the Claude row stays off and says so.
     private var keySavedThisSession = false
     private var pipeline: VoicePipeline?
+    /// Keeps the screen watcher on the frontmost app while listening in command mode (NH-204).
+    private let frontmostFollower = FrontmostFollower()
     private var pipelineStarting = false
     private var userPaused = false
     private var axPaused = false          // paused because Accessibility was revoked
@@ -190,6 +192,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let state = MenuState.resolve(micDenied: micDenied, accessibilityGranted: axGranted, error: errorText,
                                       pipelineReady: pipeline != nil, paused: userPaused || axPaused)
         stateItem.title = state.text
+        frontmostFollower.isEnabled = pipeline != nil && !userPaused && !axPaused && mode == .command
         retryItem.isHidden = !state.showsRetry
         configItem.isHidden = !configInvalid
         accessibilityItem.isHidden = axGranted
@@ -929,7 +932,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 pipelineHarness = harness
                 let executor = ActionExecutor(input: CGEventInputSynthesizer(), ax: ax, overlay: overlay, config: config,
                                               harness: harness, mediaAX: taskAX, hardware: HIDInputReader(),
-                                              labelWalker: taskAX)
+                                              labelWalker: taskAX, watcher: ScreenWatcher.shared)
                 let observer = ScreenObserver(ax: taskAX,
                                               maxElements: config.observedElementCap, harness: harness,
                                               snapshotTimeoutMs: config.agentDesktopSnapshotMs, watcher: ScreenWatcher.shared)

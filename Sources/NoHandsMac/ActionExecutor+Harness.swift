@@ -41,6 +41,7 @@ extension ActionExecutor {
             if let harness, let m = await harness.find(app: ax.frontmostAppName(), surface: surface, name: name) {
                 return .success(Resolved(title: m.name, ref: m.ref, frame: .zero, value: nil))
             }
+            keptRead = nil   // this walk replaces `ax`'s ids: the kept read must not outlive it (NH-204)
             guard let e = LabelAssigner.find(named: name, in: ax.actionableElements()) else {
                 return .failure(Unresolved(message: "no element named '\(name)'"))
             }
