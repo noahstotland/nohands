@@ -1,8 +1,9 @@
 # NH-214: Match inflected verbs, split compounds and near-miss stop words; never match a hesitation sound
 
 **Date:** 2026-12-14
-**Status:** Approved
+**Status:** Shipped
 **Ticket:** [NH-214](https://github.com/noahstotland/nohands/issues/214)
+**Shipped:** in PR #216, with differences: [as-built](../as-built/2026-12-14-nh-214-matching-follow-up.md)
 
 ## Goal
 
