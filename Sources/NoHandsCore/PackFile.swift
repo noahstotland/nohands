@@ -135,7 +135,8 @@ public enum PackFile {
             }
             if let why = ShortcutGuard.blocked(actions, goal: phrase) { throw PackError("blocked phrase: \(why)") }
             if blockedChord(actions, words: Set(words)) { throw PackError("blocked chord (app switching, launcher, force quit or empty Trash needs a phrase that says so)") }
-            if IrreversibleGuard.held(actions, labels: [:], goal: phrase) != nil {
+            // A phrase the user says is not a model step: the chord table (NH-210) does not judge it, `forcesConfirm` does.
+            if IrreversibleGuard.held(actions, labels: [:], goal: phrase, shortcuts: nil) != nil {
                 throw PackError("held phrase (an irreversible menu item the phrase does not name)")
             }
             // Menu titles match by words at run time, so a short title can press a longer irreversible one.
