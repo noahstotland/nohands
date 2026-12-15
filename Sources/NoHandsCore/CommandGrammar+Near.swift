@@ -129,9 +129,27 @@ extension CommandGrammar {
         return Self.globalStartWords.union(packNearCandidates(bundleID).compactMap { $0.phrase.text.split(separator: " ").first.map(String.init) })
     }
 
+    /// What a guessed `press` or `click <name>` may not reach on top of `allowsNear`: a chord without Command that is no
+    /// table or pack phrase's chord (Control-D, Control-\ in Terminal), and a button that is hard to take back by name
+    /// (Don't Save, Restart, Log Out: `LabelAssigner.nearRefused`).
+    func inflectedRefuses(_ actions: [Action], frontmost bundleID: String?) -> Bool {
+        actions.contains { action in
+            switch action {
+            case .pressKey(let chord):
+                guard !chord.modifiers.contains(.command) else { return false }
+                let pack = bundleID.flatMap(packs.phrases(for:)).map { Array($0.values) } ?? []
+                return !Self.exact.values.contains(actions) && !pack.contains(actions)
+            case .click(.element(let name), _, _):
+                return LabelAssigner.nearRefused(LabelAssigner.comparable(name).joined(separator: " "))
+            default:
+                return false
+            }
+        }
+    }
+
     /// The transcript with its first verb in its base form ("Dragged 5 to 12."): its own words, then their canonical
-    /// form and compounds. Kept only when a near miss could reach it (plus a numbered drag or opening a file), as a
-    /// near miss of the base-form words: "Closed tab." is not "close tab".
+    /// form and compounds. Kept only when a near miss could reach it (plus a numbered drag or opening a file, and
+    /// minus `inflectedRefuses`), as a near miss of the base-form words: "Closed tab." is not "close tab".
     func inflected(_ base: String, vocabulary: PhraseVocabulary, frontmost bundleID: String?, textFocused: Bool) -> GrammarMatch? {
         let folded = CommandCanonical.fold(base)
         // Like any near miss: never words left hanging on "the", "to" and the like.
@@ -143,7 +161,7 @@ extension CommandGrammar {
         for form in forms {
             guard var hit = matchRules(form, frontmost: bundleID, textFocused: textFocused, stop: false) else { continue }
             guard Self.allowsNear(phrase, hit.actions, asksFirst: hit.confirm != nil, inflected: true),
-                  !refusedActions(bundleID).contains(hit.actions) else { return nil }
+                  !refusedActions(bundleID).contains(hit.actions), !inflectedRefuses(hit.actions, frontmost: bundleID) else { return nil }
             hit.kind = .approximate(phrase: phrase)
             return hit
         }

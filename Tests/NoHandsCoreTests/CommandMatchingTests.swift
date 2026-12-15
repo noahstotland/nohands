@@ -224,6 +224,7 @@ private func click(_ t: ClickTarget, _ b: MouseButton = .left, _ n: Int = 1) -> 
         // Never into what a near miss may not run: a hard word, a mode, typed text, Return; and never out of a stop.
         ("Closed tab.", nil), ("Deleted word.", nil), ("Stopped dictating.", nil), ("Typed hello", nil), ("Pressed enter", nil),
         ("Clicked send", nil), ("cancels", nil), ("Opened the", nil),
+        ("Clicked Don't Save.", nil), ("Clicked restart", nil), ("Pressed control d", nil),   // hard to take back by name or chord
     ]
     for (said, actions) in table {
         let m = grammar.match(said)
