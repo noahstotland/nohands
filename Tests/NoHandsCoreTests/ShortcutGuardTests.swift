@@ -134,14 +134,19 @@ private let finder = "com.apple.finder", mail = "com.apple.mail", slack = "com.t
     let switches: [([Action], OverlayState, String)] = [
         ([.click(.point(.zero), button: .left, count: 1), emptyTrash], .none, "empty trash"),
         ([.click(.numbered(1), button: .left, count: 1), emptyTrash], grid, "empty trash"),
+        // a point click on a background window's element may land on another app's window above it
+        ([.click(.point(CGPoint(x: 5, y: 5)), button: .left, count: 1), emptyTrash], .none, "empty trash"),
         ([.pressKey(KeyChord(.h, [.command])), emptyTrash], .none, "empty trash"),
         ([.pressKey(KeyChord(.space, [.command])), .typeText("Finder\n"), emptyTrash], .none, "send and empty trash"),
         ([.pressKey(KeyChord(.space, [.option])), .typeText("Finder\n"), emptyTrash], .none, "send and empty trash"),   // a launcher
         // a menu item or point click might switch apps (every chord row applies) but does not make a Return Send
         ([.menuItem("File > Export"), .typeText("report\n"), emptyTrash], .none, "empty trash"),
     ]
+    let background = [1: UIElementInfo(id: 1, frame: CGRect(x: 0, y: 0, width: 50, height: 50), title: "Page", role: "AXGroup",
+                                       surface: .otherWindow)]
     for (actions, overlay, expected) in switches {
-        #expect(IrreversibleGuard.held(actions, labels: [:], goal: "tidy up", overlay: overlay, app: "com.apple.Safari") == expected, "\(actions)")
+        #expect(IrreversibleGuard.held(actions, labels: background, goal: "tidy up", overlay: overlay, app: "com.apple.Safari") == expected,
+                "\(actions)")
     }
 }
 

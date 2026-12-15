@@ -45,7 +45,7 @@ This ticket gives the shortcut guard a table of chords that send, submit, delete
 - `allows(verbNamed:goalWords:)` (internal): the existing goal-word test, by verb name; an unknown name allows nothing.
 - `verbNamed(_ phraseWords:) -> String?` (internal): the verb a phrase names, the loop `namesVerb` already runs, now returning the name; `namesVerb` calls it.
 - Return in a compose field (`Walk`):
-  - The walk now tracks focus from a click on a text field (a label, a named element, a badge or grid number, a point or the cursor) and from `type_into`, as it does from `focus`. A click by point, cursor or grid cell that lands on an element of the walk counts as staying in the app.
+  - The walk now tracks focus from a click on a text field (a label, a named element, a badge or grid number, a point or the cursor) and from `type_into`, as it does from `focus`. A click by point, cursor or grid cell that lands on an element of the focused window or an open sheet or menu counts as staying in the app (a background window may be covered by another app's). After a switch, such a click neither focuses a listed field nor counts as staying.
   - In an app whose field sends on Return, a focused button in the snapshot is asked about together with Send, since that focus may be stale.
   - U+0003 (Enter) in typed text counts as a line break: AppKit binds it to `insertNewline:`, like Return.
   - A line break in typed text (`type_text`, `type_into`, `set_value`) is a Return key press (`TextSegmenter`), so it gets the same check as a plain Return.

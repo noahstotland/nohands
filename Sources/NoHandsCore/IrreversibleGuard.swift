@@ -244,9 +244,12 @@ public enum IrreversibleGuard {
         /// Whether the last click by point, cursor or grid cell landed on an element of `labels` (the front app's walk).
         var clickHitLabel = false
 
-        /// A click by point, cursor or number: note whether it hit a listed element, and focus it when it is a field.
+        /// A click by point, cursor or number: note whether it hit a listed element of the focused window or an open
+        /// sheet or menu (a background window may sit under another app's), and focus it when it is a field. After a
+        /// switch the listed elements are another app's, so the click counts as neither.
         mutating func clicked(_ e: UIElementInfo?) {
-            clickHitLabel = e != nil
+            guard !switched, let e, e.surface != .otherWindow else { clickHitLabel = false; return }
+            clickHitLabel = true
             focusIfField(e)
         }
 
