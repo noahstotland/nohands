@@ -42,14 +42,17 @@ private let reloadButton = UIElementInfo(id: 1, frame: CGRect(x: 100, y: 100, wi
     var typed: [String] { input.calls.filter { $0.hasPrefix("type:") } }
 }
 
+/// `confirmDone` is off unless a test needs it (NH-194): the fake resolver repeats its last step, so a confirm call
+/// would run a `done` step's actions again.
 @MainActor private func rig(withResolver: Bool = true, attentionWord: String = "", macros: String = "{}",
-                            commandLog: CommandLogStore? = nil, routes: FakeRouteStore? = nil,
+                            commandLog: CommandLogStore? = nil, routes: FakeRouteStore? = nil, confirmDone: Bool = false,
                             sleep: @escaping @Sendable (Duration) async -> Void = { _ in }) -> Rig {
     let input = FakeInput(), ax = FakeElements(), overlay = FakeOverlay()
     let executor = ActionExecutor(input: input, ax: ax, overlay: overlay, config: AppConfig(), frontTimeout: .milliseconds(100))
     let resolver = withResolver ? FakeResolver() : nil
     var config = try! AppConfig.load(from: Data(#"{"macros":\#(macros)}"#.utf8), environment: [:])
     config.attentionWord = attentionWord
+    config.confirmDone = confirmDone
     let observer = ScreenObserver(ax: ax, maxElements: config.maxObservedElements)
     let runner = resolver.map {
         TaskRunner(config: config, resolver: $0, executor: executor, observer: observer, overlay: overlay, sleep: sleep, routes: routes)
@@ -113,7 +116,8 @@ private func trace(age: Duration = .zero) -> LatencyTrace {
         r.resolver?.result = .failure(error)
         await r.pipeline.handle(transcript: "make it bigger", trace: trace())
         await r.pipeline.waitForTask()
-        #expect(r.overlay.statuses == ["heard", hud])        // the runner's finish line lands on the prompt's row
+        // The runner's finish line lands on the prompt's row (after its retry rows for a transient failure, NH-194).
+        #expect(r.overlay.statuses.filter { !$0.hasSuffix(TaskRunner.retrying) } == ["heard", hud])
         #expect(Set(r.overlay.reports.map(\.id)).count == 1)
         #expect(r.input.calls == ["releaseAll"])               // the runner's safety release; nothing executed
     }
@@ -502,7 +506,8 @@ private func step(_ intent: String, _ status: StepStatus, _ actions: [Action] = 
 // MARK: - switching backend live
 
 @MainActor private func newRunner(_ r: Rig, _ resolver: FakeResolver) -> TaskRunner {
-    TaskRunner(config: AppConfig(), resolver: resolver, executor: r.executor, observer: r.observer, overlay: r.overlay, sleep: { _ in })
+    var config = AppConfig(); config.confirmDone = false
+    return TaskRunner(config: config, resolver: resolver, executor: r.executor, observer: r.observer, overlay: r.overlay, sleep: { _ in })
 }
 
 @MainActor @Test func switchedRunnerTakesTheNextCommandAndNeverTheRunningTask() async throws {
@@ -599,8 +604,8 @@ private let nightGame = #"{"night game":["click","play the newest video","scroll
     for (phrase, row, left) in table {
         let store = FakeRouteStore()
         store.routes = [past]
-        let r = rig(macros: #"{"night game":["forget all routes"]}"#, routes: store)
-        r.resolver?.scripted = [step("a", .continue, [click]), step("b", .done, [click])]
+        let r = rig(macros: #"{"night game":["forget all routes"]}"#, routes: store, confirmDone: true)
+        r.resolver?.scripted = [step("a", .continue, [click]), step("b", .done, [click]), step("checked", .done)]
         await r.pipeline.handle(transcript: "tidy up the desk", trace: trace())
         await r.pipeline.waitForTask()
         #expect(store.routes.count == 2, "\(phrase)")   // the other route and this task's

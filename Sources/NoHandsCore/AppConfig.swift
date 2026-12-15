@@ -43,6 +43,9 @@ public struct AppConfig: Codable, Equatable, Sendable {
     public var llmDeadlineMs: Int = 12000
     /// Task loop: how long (ms) to wait for the screen to settle after acting.
     public var settleMs: Int = 3000
+    /// Task loop: how long (ms) the app's Accessibility notifications must stay quiet before the screen is read after
+    /// acting (bounded by `settleMs`). 0 turns notification settling off: every step polls.
+    public var settleQuietMs: Int = 150
     /// Task loop: maximum screen elements sent to the model.
     public var maxObservedElements: Int = 120
     /// Local backend overrides. A 7B model on an M1 Pro prefills 140-670 tokens/s and decodes ~14 tokens/s, so a
@@ -86,6 +89,9 @@ public struct AppConfig: Codable, Equatable, Sendable {
     /// Remember the steps of tasks that ended `done` and hint them to the model when a similar goal comes in (NH-46).
     /// Off, nothing is matched or saved and an existing routes file is left as it is.
     public var routeMemory: Bool = true
+    /// When the model says `done` in the same step as actions, run them, read the screen again and ask once more
+    /// before the task ends (NH-194). Off, such a `done` ends the task at once and saves no route.
+    public var confirmDone: Bool = true
     /// Record each command in the command log (NH-156). Off, nothing new is recorded; existing entries stay until cleared.
     public var commandLog: Bool = true
     /// The pack registry URL (NH-85): nil is the default (none set yet), `""` turns the registry off. Read through `packRegistry`.
@@ -106,10 +112,11 @@ public struct AppConfig: Codable, Equatable, Sendable {
         case anthropicAPIKey, intentModel, intentEffort, asrModelVersion, silenceMs, earlySilenceMs, mergeWindowMs, mergeWindowUnfinishedMs
         case gridColumns, gridRows, moveStepPx, scrollStepLines, pointerGlideMs, stopOnUserInput
         case intentBackend, localModel, ollamaURL
-        case maxTaskSteps, maxMediaTaskSteps, llmDeadlineMs, settleMs, maxObservedElements
+        case maxTaskSteps, maxMediaTaskSteps, llmDeadlineMs, settleMs, settleQuietMs, maxObservedElements
         case localLlmDeadlineMs, localMaxObservedElements
         case desktopHarness, agentDesktopPath, agentDesktopTimeoutMs, agentDesktopSnapshotMs, agentDesktopHeadedFallback, agentDesktopTrace
         case echoCancellation, speakFeedback, attentionWord, visionFallback, vocabulary, macros, followUpWindowMs, routeMemory, commandLog
+        case confirmDone
         case packRegistryURL, packRegistryKey
         case partialTranscripts, shortPauseMs
     }
@@ -140,6 +147,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         d.maxMediaTaskSteps = try c.decodeIfPresent(Int.self, forKey: .maxMediaTaskSteps) ?? d.maxMediaTaskSteps
         d.llmDeadlineMs = try c.decodeIfPresent(Int.self, forKey: .llmDeadlineMs) ?? d.llmDeadlineMs
         d.settleMs = try c.decodeIfPresent(Int.self, forKey: .settleMs) ?? d.settleMs
+        d.settleQuietMs = try c.decodeIfPresent(Int.self, forKey: .settleQuietMs) ?? d.settleQuietMs
         d.maxObservedElements = try c.decodeIfPresent(Int.self, forKey: .maxObservedElements) ?? d.maxObservedElements
         d.localLlmDeadlineMs = try c.decodeIfPresent(Int.self, forKey: .localLlmDeadlineMs) ?? d.localLlmDeadlineMs
         d.localMaxObservedElements = try c.decodeIfPresent(Int.self, forKey: .localMaxObservedElements) ?? d.localMaxObservedElements
@@ -160,6 +168,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         // Lenient: a value that is not a bool keeps the default.
         d.routeMemory = (try? c.decodeIfPresent(Bool.self, forKey: .routeMemory)) ?? d.routeMemory
         d.commandLog = (try? c.decodeIfPresent(Bool.self, forKey: .commandLog)) ?? d.commandLog
+        d.confirmDone = (try? c.decodeIfPresent(Bool.self, forKey: .confirmDone)) ?? d.confirmDone
         d.partialTranscripts = (try? c.decodeIfPresent(Bool.self, forKey: .partialTranscripts)) ?? d.partialTranscripts
         d.shortPauseMs = (try? c.decodeIfPresent(Int.self, forKey: .shortPauseMs)) ?? d.shortPauseMs
         // Lenient: a `vocabulary` that is not a list is ignored and counted as one skipped entry; each bad entry is skipped inside `Vocabulary`.
@@ -193,6 +202,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         config.maxMediaTaskSteps = min(max(config.maxMediaTaskSteps, 1), 30)
         config.llmDeadlineMs = min(max(config.llmDeadlineMs, 2000), 60000)
         config.settleMs = min(max(config.settleMs, 0), 10000)
+        config.settleQuietMs = min(max(config.settleQuietMs, 0), 2000)
         config.maxObservedElements = min(max(config.maxObservedElements, 10), 300)
         config.localLlmDeadlineMs = min(max(config.localLlmDeadlineMs, 2000), 120000)
         config.localMaxObservedElements = min(max(config.localMaxObservedElements, 10), 300)

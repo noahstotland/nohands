@@ -483,7 +483,7 @@ var exitStatus: Int32 = 0
                 // Same observer as the app's task loop: a larger AX budget so web page content is reached.
                 let observer = ScreenObserver(ax: AXQuery(budget: .milliseconds(1000), maxNodes: 6000),
                                               maxElements: config.observedElementCap, harness: harness,
-                                              snapshotTimeoutMs: config.agentDesktopSnapshotMs)
+                                              snapshotTimeoutMs: config.agentDesktopSnapshotMs, watcher: ScreenWatcher.shared)
                 let runner = TaskRunner(config: config, resolver: resolver, executor: executor,
                                         observer: observer, overlay: overlay, harness: harness,
                                         screenshots: config.visionEnabled ? WindowScreenshotter(ax: AXQuery()) : nil)

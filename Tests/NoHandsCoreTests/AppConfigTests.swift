@@ -81,6 +81,9 @@ import Foundation
     #expect(hi.maxTaskSteps == 30); #expect(hi.llmDeadlineMs == 60000); #expect(hi.settleMs == 10000); #expect(hi.maxObservedElements == 300)
     let ok = try AppConfig.load(from: Data(#"{"maxTaskSteps":5}"#.utf8), environment: [:])
     #expect(ok.maxTaskSteps == 5)
+    for (json, quiet) in [("{}", 150), (#"{"settleQuietMs":0}"#, 0), (#"{"settleQuietMs":-1}"#, 0), (#"{"settleQuietMs":9999}"#, 2000)] {
+        #expect(try AppConfig.load(from: Data(json.utf8), environment: [:]).settleQuietMs == quiet, "\(json)")
+    }
 }
 
 @Test func localBackendHasItsOwnDeadlineAndElementCap() throws {
@@ -245,6 +248,14 @@ import Foundation
     for (json, setting, keys) in table {
         let c = try AppConfig.load(from: Data(json.utf8), environment: [:])
         #expect(c.packRegistry == setting && c.packRegistryTrustedKeys.count == keys, "\(json)")
+    }
+}
+
+@Test func confirmDoneIsOnUnlessTheConfigSaysFalse() throws {
+    let table: [(String?, Bool)] = [(nil, true), (#"{"confirmDone":false}"#, false), (#"{"confirmDone":true}"#, true),
+                                    (#"{"confirmDone":"no"}"#, true), (#"{"confirmDone":null}"#, true)]
+    for (json, expected) in table {
+        #expect(try AppConfig.load(from: json.map { Data($0.utf8) }, environment: [:]).confirmDone == expected, "\(json ?? "nil")")
     }
 }
 

@@ -27,7 +27,7 @@ import CoreGraphics
       {"kind":"wait","wait_for":"element","target_number":9,"value":"actionable"},
       {"kind":"wait","ms":700}]}
     """#
-    let a = try IntentDecoder.step(fromPayloadText: json).actions
+    let a = try IntentDecoder.actions(fromPayloadText: json)
     #expect(a.count == 26)
     #expect(a[0] == .setValue(.label(2), "cats") && a[1] == .typeInto(.named("Search"), "hi") && a[2] == .clearField(.label(2)))
     #expect(a[3] == .selectOption(.label(3), "Blue"))
@@ -44,13 +44,16 @@ import CoreGraphics
 }
 
 @Test func harnessKindsFailClosedOnMissingFields() throws {
-    let json = #"{"actions":[{"kind":"set_value","value":"x"},{"kind":"click_in","target_name":"Safari"},{"kind":"window","app_name":"Safari"},{"kind":"wait","wait_for":"element","value":"exists"},{"kind":"select","target_kind":"label","target_number":1},{"kind":"wait","wait_for":"event","event":"nope"},{"kind":"drag","target_kind":"label","target_number":2},{"kind":"menu_item"},{"kind":"close_app"}]}"#
-    #expect(try IntentDecoder.step(fromPayloadText: json).actions.isEmpty)
+    let bad = [#"{"kind":"set_value","value":"x"}"#, #"{"kind":"click_in","target_name":"Safari"}"#, #"{"kind":"window","app_name":"Safari"}"#,
+               #"{"kind":"wait","wait_for":"element","value":"exists"}"#, #"{"kind":"select","target_kind":"label","target_number":1}"#,
+               #"{"kind":"wait","wait_for":"event","event":"nope"}"#, #"{"kind":"drag","target_kind":"label","target_number":2}"#,
+               #"{"kind":"menu_item"}"#, #"{"kind":"close_app"}"#]
+    for b in bad { #expect(try runnable(fromPayloadText: #"{"actions":[\#(b)]}"#).isEmpty, "\(b)") }
 }
 
 @Test func emptySetValueClearsAndWaitClamps() throws {
     let json = #"{"actions":[{"kind":"set_value","target_kind":"label","target_number":2,"value":""},{"kind":"wait","wait_for":"window","value":"Save","timeout_ms":99999},{"kind":"drag","from_x":1,"from_y":2,"target_kind":"label","target_number":3},{"kind":"drag","from_name":"A","target_kind":"element","target_name":"B"}]}"#
-    let a = try IntentDecoder.step(fromPayloadText: json).actions
+    let a = try IntentDecoder.actions(fromPayloadText: json)
     #expect(a == [.clearField(.label(2)), .waitFor(.window("Save"), timeoutMs: 30000),
                   .drag(from: .point(CGPoint(x: 1, y: 2)), to: .label(3)), .drag(from: .element(named: "A"), to: .element(named: "B"))])
 }
@@ -77,7 +80,7 @@ import CoreGraphics
 
 @Test func windowTitleIsKeptOnlyForFocus() throws {
     let json = #"{"actions":[{"kind":"window","window_action":"minimize","app_name":"Safari","title":"GitHub"},{"kind":"window","window_action":"focus","app_name":"Safari","title":"GitHub"}]}"#
-    let a = try IntentDecoder.step(fromPayloadText: json).actions
+    let a = try IntentDecoder.actions(fromPayloadText: json)
     #expect(a == [.windowAction(.minimize, app: "Safari", title: nil), .windowAction(.focus, app: "Safari", title: "GitHub")])
     #expect(DesktopCommand.window(.minimize, app: "Safari", title: "GitHub").argv(headed: false, session: nil) == ["minimize", "--app", "Safari"])
 }
