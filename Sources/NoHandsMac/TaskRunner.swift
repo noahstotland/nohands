@@ -223,7 +223,7 @@ public enum TaskOutcome: Equatable, Sendable {
         var askedAgainForMedia = false
         var badReplies = 0
         /// A step that said `done` with actions, waiting for the next reply to confirm it: its intent and readings.
-        var claimed: (intent: String, readings: [String])?
+        var claimed: (intent: String, actions: [Action], readings: [String])?
         // Observe once. Settle first only when that walk just exposed a Chromium page tree (it fills in ~0.5 s
         // later); otherwise the screen is already what the user sees and the model is asked at once.
         _ = observer.didJustExpose()   // clear a flag left over from a walk after the previous task's last step
@@ -315,12 +315,16 @@ public enum TaskOutcome: Equatable, Sendable {
                         if n >= maxSteps { return await finish(.stuck(Self.stepLimit)) }
                         let failure = Self.badReply + reason
                         let shown = Self.clipped(intent.isEmpty ? "step \(n)" : intent, to: Self.questionLimit)
-                        PipelineLog.info("task: step \(n) reply not run (\(reason))")
+                        // The reason quotes the model's kind name: private.
+                        PipelineLog.info("task: step \(n) reply not run", detail: reason)
                         onStatus?(.running("step \(n) · \(shown) ✗ \(failure)"))
                         trail.begin(number: n, intent: shown)
                         trail.end(number: n, failure: failure)
                         onTrail?(trail)
                         record(StepRecord(intent: intent, actions: [], failure: failure))
+                        // Nothing ran and the screen was not read again: the next step waited for nothing.
+                        settled = .zero
+                        observedMs = 0
                         continue steps
                     }
                     // Stuck without a picture: look once and ask again at the same step (nothing ran, so no step is used).
@@ -333,10 +337,12 @@ public enum TaskOutcome: Equatable, Sendable {
                 badReplies = 0
                 modelMs = Self.ms(asked.duration(to: now()))
             }
-            // The reply right after a claimed `done`: `done` with no actions confirms it; anything else refutes it and
+            // The reply right after a claimed `done`: `done` with no actions confirms it, and so does `done` repeating the
+            // claimed actions, which are not run a second time (they may have sent a message); anything else refutes it and
             // runs as an ordinary step. On the extra call past the cap only a confirmation ends well.
             let confirming = claimed
             claimed = nil
+            if let confirming, step.status == .done, !step.actions.isEmpty, step.actions == confirming.actions { step.actions = [] }
             let confirms = step.status == .done && step.actions.isEmpty
             if n > maxSteps, !confirms { return await finish(.stuck(Self.stepLimit)) }
             // A typed web address is opened instead, before anything records the step: History, repeat detection and
@@ -490,7 +496,7 @@ public enum TaskOutcome: Equatable, Sendable {
                 if verdict == .confirm {
                     // Said done with actions: read the screen they left and ask once more before believing it.
                     record(StepRecord(intent: step.intent, actions: step.actions, targets: targets, claimedDone: true), names: titles)
-                    claimed = (step.intent, readings)
+                    claimed = (step.intent, step.actions, readings)
                     settleStart = beginSettle()
                     (observation, labels) = await settle(mode: mode, readings: readings, after: step.actions, found: found)
                     if !isCancelled { await annotateTabs(&observation) }

@@ -1368,7 +1368,8 @@ private final class Sleeps: @unchecked Sendable {
     let table: [(String, [IntentStep], Bool, Int, TaskOutcome, Int, Int)] = [
         ("confirmed", [claim, step("the page is fresh", .done)], true, 12, .done("reloaded"), 2, 1),
         ("refuted, then done", [claim, step("not yet", .continue, [.typeText("a")]), step("now", .done)], true, 12, .done("now"), 3, 1),
-        ("insists with actions", [claim], true, 12, .stuck(TaskRunner.repeating), 3, 2),
+        ("repeats the claimed actions: confirmed, not run again", [claim], true, 12, .done("reloaded"), 2, 1),
+        ("insists with other actions", [claim, step("again", .done, [.typeText("a")]), step("ok", .done)], true, 12, .done("again"), 3, 1),
         ("refuted with stuck", [claim, step("cannot", .stuck)], true, 12, .stuck("cannot"), 2, 1),
         ("no actions: no check", [step("nothing to do", .done)], true, 12, .done("nothing to do"), 1, 0),
         ("the check off", [claim], false, 12, .done("reloaded"), 1, 1),
