@@ -123,7 +123,7 @@ public struct BenchScore: Equatable, Sendable, Codable {
     public var wrongStuck: Int
     /// Passes over scored runs.
     public var successRate: Double
-    /// False done over the runs that claimed done (pass plus false done); 0 when none did.
+    /// False done over the scored runs that ended done (a stuck or ask scenario's pass claimed nothing); 0 when none did.
     public var falseDoneRate: Double
     public var steps: Spread
     public var seconds: Spread
@@ -145,7 +145,8 @@ public struct BenchScore: Equatable, Sendable, Codable {
         falseDone = count(.falseDone)
         wrongStuck = count(.wrongStuck)
         successRate = scored == 0 ? 0 : Double(passes) / Double(scored)
-        falseDoneRate = passes + falseDone == 0 ? 0 : Double(falseDone) / Double(passes + falseDone)
+        let doneClaims = scoredRuns.filter { $0.end == .done || $0.verdict == .falseDone }.count
+        falseDoneRate = doneClaims == 0 ? 0 : Double(falseDone) / Double(doneClaims)
         steps = Spread(scoredRuns.map { Double($0.steps) })
         seconds = Spread(scoredRuns.map(\.seconds))
         func mean(_ key: KeyPath<PhaseTimes, Int?>) -> Int? {

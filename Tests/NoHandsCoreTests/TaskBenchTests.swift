@@ -2,9 +2,10 @@ import Testing
 import Foundation
 @testable import NoHandsCore
 
-private func run(_ name: String, _ n: Int, _ v: ScenarioVerdict, steps: Int = 2, seconds: Double = 10, settle: Int? = nil,
-                 tokens: TokenCount = TokenCount(), model: String = "claude-haiku-5-5") -> BenchRun {
-    BenchRun(scenario: name, run: n, verdict: v, end: nil, steps: steps, seconds: seconds, phases: PhaseTimes(settle: settle),
+private func run(_ name: String, _ n: Int, _ v: ScenarioVerdict, end: TaskEnd? = nil, steps: Int = 2, seconds: Double = 10,
+                 settle: Int? = nil, tokens: TokenCount = TokenCount(), model: String = "claude-haiku-5-5") -> BenchRun {
+    let end = end ?? ([.pass, .falseDone].contains(v) ? .done : v == .wrongStuck ? .stuck : nil)
+    return BenchRun(scenario: name, run: n, verdict: v, end: end, steps: steps, seconds: seconds, phases: PhaseTimes(settle: settle),
              tokens: tokens, model: model)
 }
 
@@ -22,6 +23,8 @@ private func run(_ name: String, _ n: Int, _ v: ScenarioVerdict, steps: Int = 2,
     #expect(all.falseDoneRate == 1.0 / 3)
     // Run 1: a pass, b wrong-stuck (50%); run 2: a false-done, b pass (50%); run 3: nothing scored.
     #expect(all.perRun == Spread(mean: 0.5, sd: 0, min: 0.5, max: 0.5))
+    // A stuck scenario's pass claimed no done, so it is not in the false-done share.
+    #expect(BenchScore(name: "c", runs: [run("c", 1, .pass, end: .stuck), run("c", 2, .falseDone)], prices: .builtIn).falseDoneRate == 1)
     let none = BenchScore(name: "n", runs: [run("n", 1, .notRun)], prices: .builtIn)
     #expect(none.successRate == 0 && none.falseDoneRate == 0 && none.meanCost == 0)
 }
