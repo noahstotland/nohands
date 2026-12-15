@@ -1,0 +1,53 @@
+import Foundation
+import CoreGraphics
+import NoHandsCore
+
+/// The executor's last walk for a spoken lookup (NH-204): its elements, its stamp and the screens it was walked for.
+struct KeptLookup {
+    var elements: [UIElementInfo]
+    var stamp: KeptStamp
+    var screens: [CGRect]
+}
+
+/// A click's element, re-read at act time (NH-195): the element, the walker that handed it out, the elements it was
+/// chosen among, the recheck and what it decided.
+struct CheckedClick {
+    var element: UIElementInfo
+    var provider: any ElementProviding
+    var seen: [UIElementInfo]
+    var check: ElementRecheck
+    var choice: ClickChoice
+}
+
+/// `show numbers` and `click <name>` answer from the kept read when nothing can have changed since (NH-204).
+extension ActionExecutor {
+    /// The elements for `show numbers` and `click <name>`: the kept read when `KeptRead.mayServe` holds, else a fresh
+    /// walk (which is kept in turn). `kept` says which one it was.
+    func lookupElements() async -> (elements: [UIElementInfo], kept: Bool) {
+        if let watcher, let k = keptRead,
+           KeptRead.mayServe(k.stamp, log: watcher.log(), frontmost: watcher.frontmostPID(), nowMs: watcher.nowMs(),
+                             sameScreens: k.screens == ax.screenRectsCG()) {
+            PipelineLog.info("lookup: kept read (\(k.elements.count) elements)")
+            return (k.elements, true)
+        }
+        return (await freshElements(), false)
+    }
+
+    /// Keeps a walk stamped before it began, unless no stamp was allowed or another app came in front during it.
+    func keep(_ elements: [UIElementInfo], stamp: KeptStamp?, screens: [CGRect]) {
+        guard let stamp, let watcher, watcher.frontmostPID() == stamp.pid else { return }
+        keptRead = KeptLookup(elements: elements, stamp: stamp, screens: screens)
+    }
+
+    /// The recheck of the element behind a resolved click point and the click it allows; nil when the click has no
+    /// such element (a grid cell, a point, an agent-desktop element) or the walker cannot tell it apart any more.
+    func clickCheck(_ target: ClickTarget, _ resolution: TargetResolution, named: [UIElementInfo]?, button: MouseButton,
+                    count: Int, screens: [CGRect]) -> CheckedClick? {
+        guard case .point(let p) = resolution,
+              let (element, provider, seen) = clickedElement(target, at: p, named: named, screens: screens),
+              let check = provider.recheck(element, screens: screens, allowMoved: ClickCheck.mayFollowMove(element, among: seen))
+        else { return nil }
+        let choice = ClickCheck.choose(check, title: element.title, button: button, count: count, screens: screens)
+        return CheckedClick(element: element, provider: provider, seen: seen, check: check, choice: choice)
+    }
+}

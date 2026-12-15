@@ -200,7 +200,7 @@ extension OverlayController: OverlayPresenting {
     /// browser player's buttons. Nil walks with `ax`.
     private let mediaAX: (any ElementProviding)?
     /// How long a freshly exposed Chromium page tree gets to build before the one re-walk.
-    private let exposureSettle: Duration
+    let exposureSettle: Duration
     /// How long an app that just came to the front may take to show a window (a cold launch on a loaded Mac).
     private let windowTimeout: Duration
     private var pressed: Set<MouseButton> = []
@@ -240,6 +240,11 @@ extension OverlayController: OverlayPresenting {
     /// The walker the task loop observes with: the step's labels carry its ids, so a label click is rechecked through
     /// it. Nil: label clicks are not rechecked.
     private let labelWalker: (any ElementProviding)?
+    /// The frontmost app's Accessibility notices (NH-200); nil: every spoken lookup walks (NH-204).
+    let watcher: (any ScreenWatching)?
+    /// `ax`'s last walk for a spoken lookup, kept while `KeptRead` says nothing can have changed it (NH-204). It is
+    /// always `ax`'s last walk, so its ids are the ones `ax.recheck` knows: every other walk of `ax` drops it first.
+    var keptRead: KeptLookup?
 
     public init(input: any InputSynthesizing, ax: any ElementProviding, overlay: any OverlayPresenting,
                 config: AppConfig, frontTimeout: Duration = .seconds(1.5), windowTimeout: Duration = .seconds(6),
@@ -249,7 +254,9 @@ extension OverlayController: OverlayPresenting {
                 menus: any MenuReading = AXMenuReader(), volume: any VolumeControlling = CoreAudioVolume(),
                 fullScreenSettle: Duration = .milliseconds(800), system: any SystemControlling = MacSystemControl(),
                 files: any FileSource = SpotlightFileSource(), fileOpener: any FileOpening = WorkspaceFileOpener(),
-                hardware: (any HardwareInputReading)? = nil, labelWalker: (any ElementProviding)? = nil) {
+                hardware: (any HardwareInputReading)? = nil, labelWalker: (any ElementProviding)? = nil,
+                watcher: (any ScreenWatching)? = nil) {
+        self.watcher = watcher
         self.hardware = hardware
         self.labelWalker = labelWalker
         self.system = system
@@ -324,7 +331,9 @@ extension OverlayController: OverlayPresenting {
             // A found element is the next observation's number 1 only when the find was the step's last act: anything
             // after it may have changed the page.
             if case .findOnPage = action {} else { found = nil }
-            if let message = await run(action, isLast: i == actions.count - 1) {
+            let message = await run(action, isLast: i == actions.count - 1)
+            if !KeptRead.stands(after: action) { keptRead = nil }
+            if let message {
                 if !pressed.isEmpty { input.releaseAll() }
                 pressed = []
                 return message
@@ -449,8 +458,9 @@ extension OverlayController: OverlayPresenting {
                 guard (1...3).contains(count) else { return "bad click count" }
                 var target = target
                 var named: [UIElementInfo]?
+                var fromKept = false
                 if case .element(let name) = target {
-                    named = await freshElements()
+                    (named, fromKept) = await lookupElements()
                     if Task.isCancelled { return Self.cancelled }
                     // An exact title wins; a position ("first video") that maps to a shown label clicks as that label.
                     if LabelAssigner.find(exactly: name, in: named ?? []) == nil, let shown = labelSnapshot,
@@ -471,23 +481,31 @@ extension OverlayController: OverlayPresenting {
                 if case .numbered = target { usedOverlay = overlay.state != .none } else { usedOverlay = false }
                 if named == nil { named = await namedElements(for: target) }
                 if Task.isCancelled { return Self.cancelled }   // a spoken stop during the settle wait must not click
-                switch resolveClick(target, elements: named) {
+                let screens = ax.screenRectsCG()
+                var resolution = resolveClick(target, elements: named)
+                var checked = clickCheck(target, resolution, named: named, button: button, count: count, screens: screens)
+                // A name found on the kept read is clicked only when the recheck confirms it live; on any doubt, read again.
+                if fromKept, case .element = target, KeptRead.mustReadAgain(checked?.choice) {
+                    PipelineLog.info("lookup: kept read not confirmed, reading again")
+                    named = await freshElements()
+                    if Task.isCancelled { return Self.cancelled }
+                    resolution = resolveClick(target, elements: named)
+                    checked = clickCheck(target, resolution, named: named, button: button, count: count, screens: screens)
+                }
+                switch resolution {
                 case .failure(let m): return m
                 case .point(let p):
                     var at = p
-                    let screens = ax.screenRectsCG()
-                    if let (element, provider, seen) = clickedElement(target, at: p, named: named, screens: screens),
-                       let check = provider.recheck(element, screens: screens,
-                                                    allowMoved: ClickCheck.mayFollowMove(element, among: seen)) {
-                        switch ClickCheck.choose(check, title: element.title, button: button, count: count, screens: screens) {
+                    if let c = checked {
+                        switch c.choice {
                         case .fail(let m): return m
                         case .click(let live): at = live
                         case .press:
-                            if let refusal = pressRefusal(title: element.title) { return refusal }
-                            guard provider.pressElement(element, allowMoved: ClickCheck.mayFollowMove(element, among: seen)) else {
+                            if let refusal = pressRefusal(title: c.element.title) { return refusal }
+                            guard c.provider.pressElement(c.element, allowMoved: ClickCheck.mayFollowMove(c.element, among: c.seen)) else {
                                 return ClickCheck.covered
                             }
-                            if let live = check.live { overlay.markClick(at: CGPoint(x: live.midX, y: live.midY)) }
+                            if let live = c.check.live { overlay.markClick(at: CGPoint(x: live.midX, y: live.midY)) }
                             if usedOverlay { overlay.hide() }
                             return nil
                         }
@@ -533,9 +551,9 @@ extension OverlayController: OverlayPresenting {
                 guard let zoomed = g.zoomed(into: n) else { return "no cell \(n)" }
                 overlay.showGrid(zoomed)
             case .showLabels:
-                let fresh = await freshElements()
+                let shown = await lookupElements().elements
                 if Task.isCancelled { return Self.cancelled }
-                overlay.showLabels(LabelAssigner.assign(fresh))
+                overlay.showLabels(LabelAssigner.assign(shown))
             case .hideOverlay:
                 overlay.hide()
             case .setMode(let mode):
@@ -933,12 +951,19 @@ extension OverlayController: OverlayPresenting {
     /// One walk; if it just exposed a Chromium page tree, wait for the tree to build and walk once more.
     /// A flag left by a walk nobody re-walked for (the harness paths) is cleared first, so it costs no wait here.
     /// The caller checks for cancellation after this returns: a cancelled wait returns the thin first walk.
-    private func freshElements() async -> [UIElementInfo] {
+    /// The walk returned is kept for spoken lookups when `KeptRead.stamp` allows (NH-204); a cancelled one is not.
+    func freshElements() async -> [UIElementInfo] {
+        keptRead = nil
+        let screens = ax.screenRectsCG()
+        let stamp = watcher.flatMap { KeptRead.stamp($0.log(), frontmost: $0.frontmostPID(), nowMs: $0.nowMs()) }
         _ = ax.didJustExpose()
         let first = ax.actionableElements()
-        guard ax.didJustExpose() else { return first }
+        guard ax.didJustExpose() else { keep(first, stamp: stamp, screens: screens); return first }
         try? await Task.sleep(for: exposureSettle)
-        return Task.isCancelled ? first : ax.actionableElements()
+        if Task.isCancelled { return first }
+        let second = ax.actionableElements()
+        keep(second, stamp: stamp, screens: screens)
+        return second
     }
 
     /// "find <words>": the focused window is walked, offscreen parts included, for the words; the match is scrolled
@@ -1004,7 +1029,7 @@ extension OverlayController: OverlayPresenting {
     /// a step's label (the task loop's walker, or this executor's while badges are up), an overlay number or a named
     /// element (this executor's walker). Grid
     /// cells, points, the cursor and agent-desktop elements have none.
-    private func clickedElement(_ t: ClickTarget, at p: CGPoint, named: [UIElementInfo]?,
+    func clickedElement(_ t: ClickTarget, at p: CGPoint, named: [UIElementInfo]?,
                                 screens: [CGRect]) -> (UIElementInfo, any ElementProviding, [UIElementInfo])? {
         let pool: [UIElementInfo]
         let walker: any ElementProviding
@@ -1060,12 +1085,14 @@ extension OverlayController: OverlayPresenting {
     /// Does nothing during a native drag: the drag releases its own button when it ends or fails.
     public func releaseHeldButton() {
         guard !dragInFlight else { return }
+        keptRead = nil
         input.releaseAll()
         pressed = []
     }
 
     /// Safety net for pause/quit: release any held mouse button and drop any grid/labels overlay.
     public func releaseAll() {
+        keptRead = nil
         input.releaseAll()
         pressed = []
         overlay.hide()
