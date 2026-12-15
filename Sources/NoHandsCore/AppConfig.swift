@@ -28,6 +28,10 @@ public struct AppConfig: Codable, Equatable, Sendable {
     public var gridRows: Int = 8
     public var moveStepPx: Int = 50
     public var scrollStepLines: Int = 5
+    /// How long the pointer takes to glide to a click or move target, in ms; 0 jumps.
+    public var pointerGlideMs: Int = 100
+    /// Whether the user's own key press, click, scroll or pointer move stops a running task.
+    public var stopOnUserInput: Bool = true
     public var intentBackend: IntentBackend = .auto
     public var localModel: String?
     public var ollamaURL: String = AppConfig.defaultOllamaURL
@@ -79,6 +83,9 @@ public struct AppConfig: Codable, Equatable, Sendable {
     /// Remember the steps of tasks that ended `done` and hint them to the model when a similar goal comes in (NH-46).
     /// Off, nothing is matched or saved and an existing routes file is left as it is.
     public var routeMemory: Bool = true
+    /// When the model says `done` in the same step as actions, run them, read the screen again and ask once more
+    /// before the task ends (NH-194). Off, such a `done` ends the task at once and saves no route.
+    public var confirmDone: Bool = true
     /// Record each command in the command log (NH-156). Off, nothing new is recorded; existing entries stay until cleared.
     public var commandLog: Bool = true
     /// The pack registry URL (NH-85): nil is the default (none set yet), `""` turns the registry off. Read through `packRegistry`.
@@ -97,12 +104,13 @@ public struct AppConfig: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case anthropicAPIKey, intentModel, intentEffort, asrModelVersion, silenceMs, earlySilenceMs, mergeWindowMs, mergeWindowUnfinishedMs
-        case gridColumns, gridRows, moveStepPx, scrollStepLines
+        case gridColumns, gridRows, moveStepPx, scrollStepLines, pointerGlideMs, stopOnUserInput
         case intentBackend, localModel, ollamaURL
         case maxTaskSteps, maxMediaTaskSteps, llmDeadlineMs, settleMs, settleQuietMs, maxObservedElements
         case localLlmDeadlineMs, localMaxObservedElements
         case desktopHarness, agentDesktopPath, agentDesktopTimeoutMs, agentDesktopSnapshotMs, agentDesktopHeadedFallback, agentDesktopTrace
         case echoCancellation, speakFeedback, attentionWord, visionFallback, vocabulary, macros, followUpWindowMs, routeMemory, commandLog
+        case confirmDone
         case packRegistryURL, packRegistryKey
     }
 
@@ -121,6 +129,9 @@ public struct AppConfig: Codable, Equatable, Sendable {
         d.gridRows = try c.decodeIfPresent(Int.self, forKey: .gridRows) ?? d.gridRows
         d.moveStepPx = try c.decodeIfPresent(Int.self, forKey: .moveStepPx) ?? d.moveStepPx
         d.scrollStepLines = try c.decodeIfPresent(Int.self, forKey: .scrollStepLines) ?? d.scrollStepLines
+        d.pointerGlideMs = try c.decodeIfPresent(Int.self, forKey: .pointerGlideMs) ?? d.pointerGlideMs
+        // Lenient: a value that is not a bool keeps the default.
+        d.stopOnUserInput = (try? c.decodeIfPresent(Bool.self, forKey: .stopOnUserInput)) ?? d.stopOnUserInput
         // Unknown backend values fall back to .auto instead of invalidating the config.
         d.intentBackend = (try c.decodeIfPresent(String.self, forKey: .intentBackend)).flatMap(IntentBackend.init(rawValue:)) ?? .auto
         d.localModel = try c.decodeIfPresent(String.self, forKey: .localModel)
@@ -150,6 +161,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         // Lenient: a value that is not a bool keeps the default.
         d.routeMemory = (try? c.decodeIfPresent(Bool.self, forKey: .routeMemory)) ?? d.routeMemory
         d.commandLog = (try? c.decodeIfPresent(Bool.self, forKey: .commandLog)) ?? d.commandLog
+        d.confirmDone = (try? c.decodeIfPresent(Bool.self, forKey: .confirmDone)) ?? d.confirmDone
         // Lenient: a `vocabulary` that is not a list is ignored and counted as one skipped entry; each bad entry is skipped inside `Vocabulary`.
         if c.contains(.vocabulary) {
             d.vocabulary = (try? c.decode(Vocabulary.self, forKey: .vocabulary)) ?? Vocabulary(skipped: 1)
@@ -172,6 +184,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         config.gridRows = min(max(config.gridRows, 1), 40)
         config.moveStepPx = min(max(config.moveStepPx, 1), 2000)
         config.scrollStepLines = min(max(config.scrollStepLines, 1), 50)
+        config.pointerGlideMs = min(max(config.pointerGlideMs, 0), 300)
         config.silenceMs = min(max(config.silenceMs, 100), 3000)
         config.earlySilenceMs = min(max(config.earlySilenceMs, 0), 3000)
         config.mergeWindowMs = min(max(config.mergeWindowMs, 0), 5000)

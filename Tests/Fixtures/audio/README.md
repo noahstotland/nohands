@@ -48,3 +48,19 @@ room, so real numbers may differ.
 
 The run uses your `~/.config/nohands/config.json` except that the attention word is ignored, and it loads the speech
 model, which downloads on first use (network needed once). It needs no permissions and no microphone.
+
+## The speech benchmark
+
+`nohands-cli speech-bench` scores accuracy, false triggers and latency on a larger corpus: every phrase in
+`scripts/speech-corpus.json` (commands from every family in `docs/voice-commands.md`, stop phrases, dictation, task
+requests and distractors), in seven voices, three speaking rates, clean and with noise.
+
+```sh
+scripts/make-speech-corpus.sh                      # writes .build/speech-corpus/ (about 470 files)
+.build/debug/nohands-cli speech-bench .build/speech-corpus
+.build/debug/nohands-cli record-corpus ~/nohands-voice   # your own voice (microphone), then speech-bench ~/nohands-voice
+```
+
+Keep recordings of your voice outside the repo (as above), so they are never committed by accident.
+
+Each folder has a `manifest.json` that says what each file must do. See `docs/cli.md`.

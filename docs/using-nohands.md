@@ -32,6 +32,10 @@ The app is not sandboxed and is signed without the hardened runtime, so it needs
 
 **Speak Feedback:** a submenu with Off, Outcomes and All (the current one ticked). Off, the default, says nothing. Outcomes says how a task, macro or rewrite ended (`Done: open the menu.`, `Stuck: no Raptors game listed.`); All adds the model's questions and `Say yes to …`, and reads out what a task read. It applies at once and is saved to `config.json`. `spoken feedback on`, `spoken feedback all` and `spoken feedback off` do the same by voice. Say `stop` to cut it off, or just give the next command. See [Configuration](configuration.md) and [Privacy](privacy.md).
 
+**Keyboard layouts:** shortcuts and key presses follow the active input source (AZERTY, Dvorak, "… - QWERTY ⌘" layouts and others): command-A selects all on AZERTY instead of quitting. The layout is read again when you switch input source. A layout NoHands cannot read uses US key positions.
+
+**When you use the Mac yourself:** touching the keyboard, mouse or trackpad while a task runs stops it (`you took over` on its row); see [Tasks](tasks.md#multi-step-tasks) for what counts and `stopOnUserInput` in [Configuration](configuration.md) to turn it off.
+
 **Start at Login:** a menu item registers a login item and shows a tick; if turned off in Login Items it says `allow in Login Items`. Disabled under `swift run`.
 
 **Logs:** each utterance logs `[asr=…ms total=…ms sinceVoice=…ms] <transcript> -> <what it did>`, plus `claude: step N <ms>ms cache=<read>/<written> in=<n> out=<n>`, `claude: session calls=<n> in=<n> cache=<read>/<written> out=<n>` (when each Claude task ends, the running total for this app session), `ollama: step N <ms>ms` and `intent backend: claude|local|off` lines:

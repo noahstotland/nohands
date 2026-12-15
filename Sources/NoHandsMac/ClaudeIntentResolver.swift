@@ -12,6 +12,18 @@ public enum IntentError: Error {
     case modelMissing
 }
 
+extension IntentError {
+    /// How the task loop's retry policy sees this error (NH-194).
+    var retryFailure: RetryPolicy.Failure {
+        switch self {
+        case .timeout: .timeout
+        case .network: .connection
+        case .http(let code, _): .http(code)
+        case .noAPIKey, .decode, .cancelled, .localUnavailable, .modelMissing: .other
+        }
+    }
+}
+
 public protocol IntentResolving: Sendable {
     func resolve(_ request: StepRequest) async throws -> IntentStep
     /// Asks for a plan for the goal alone (no screen content). nil means no plan; the task loop then runs as usual.
@@ -20,6 +32,9 @@ public protocol IntentResolving: Sendable {
     /// The token counts of the Claude calls made since the last take, and clears them. Resolvers that do not call
     /// Claude return none.
     func takeUsage() async -> [ClaudeUsage]
+    /// The `retry-after` the server sent with the last failed call, if any, and clears it. The task loop reads it after
+    /// a transient failure (NH-194); resolvers that never see one return nil.
+    func takeRetryAfter() async -> Duration?
 }
 
 extension IntentResolving {
@@ -27,13 +42,16 @@ extension IntentResolving {
 
     public func takeUsage() async -> [ClaudeUsage] { [] }
 
+    public func takeRetryAfter() async -> Duration? { nil }
+
     /// One-shot convenience: step 1 of a fresh request, returning just the actions.
     public func resolve(_ transcript: String, context: IntentContext) async throws -> [Action] {
         try await resolve(StepRequest(oneShot: transcript, context: context)).actions
     }
 }
 
-/// Sends one request (no retries) to the Anthropic Messages API and decodes the actions.
+/// Sends one request to the Anthropic Messages API and decodes the actions. A reply cut off at the token limit is asked
+/// again once with a higher limit; any other retry is the task loop's (`RetryPolicy`).
 /// The API key lives only in the request header; it is never logged or put in an error.
 public actor ClaudeIntentResolver: IntentResolving {
     public static let endpoint = URL(string: "https://api.anthropic.com/v1/messages")!
@@ -46,6 +64,10 @@ public actor ClaudeIntentResolver: IntentResolving {
     private let meter: ClaudeUsageMeter
     /// Usage of each call since the last `takeUsage`. A command's tokens are read once, when its task ends.
     private var usage: [ClaudeUsage] = []
+    /// The last failed call's `retry-after`, until `takeRetryAfter` reads it.
+    private var retryAfter: Duration?
+    /// `max_tokens` for the one retry of a step reply cut off at the usual limit.
+    static let truncatedRetryMaxTokens = 4096
 
     /// `baseURL` and `deadline` exist for tests; production uses the defaults.
     public init(config: AppConfig, session: URLSession = .shared,
@@ -71,10 +93,23 @@ public actor ClaudeIntentResolver: IntentResolving {
     }
 
     public func resolve(_ stepRequest: StepRequest) async throws -> IntentStep {
+        do {
+            return try await resolveOnce(stepRequest, maxTokens: nil)
+        } catch IntentError.decode(.truncated) {
+            PipelineLog.info("claude: step \(stepRequest.step) cut off at the token limit, asking again with \(Self.truncatedRetryMaxTokens)")
+            return try await resolveOnce(stepRequest, maxTokens: Self.truncatedRetryMaxTokens)
+        }
+    }
+
+    /// One step call; `maxTokens` nil is the builder's usual limit.
+    private func resolveOnce(_ stepRequest: StepRequest, maxTokens: Int?) async throws -> IntentStep {
         let started = ContinuousClock.now
         let builder = makeBuilder()
         let data = try await post(key: try apiKey()) {
-            do { return try builder.body(request: stepRequest) } catch { throw IntentError.decode(.malformed("could not encode request")) }
+            do {
+                if let maxTokens { return try builder.body(request: stepRequest, maxTokens: maxTokens) }
+                return try builder.body(request: stepRequest)
+            } catch { throw IntentError.decode(.malformed("could not encode request")) }
         }
         // Counts and timing only; logged before decoding so a malformed step still shows its cache numbers.
         let ms = Int(started.duration(to: .now) / .milliseconds(1))
@@ -109,6 +144,11 @@ public actor ClaudeIntentResolver: IntentResolving {
         return usage
     }
 
+    public func takeRetryAfter() async -> Duration? {
+        defer { retryAfter = nil }
+        return retryAfter
+    }
+
     private func makeBuilder() -> ClaudeRequestBuilder {
         ClaudeRequestBuilder(model: config.intentModel, effort: config.intentEffort, vision: config.visionEnabled)
     }
@@ -118,21 +158,34 @@ public actor ClaudeIntentResolver: IntentResolving {
         return key
     }
 
-    /// One POST of `body()` with the key in the header only; returns the 2xx response body.
+    /// One POST of `body()` with the key in the header only; returns the 2xx response body. A non-2xx keeps its
+    /// `retry-after` for `takeRetryAfter`.
     private func post(key: String, body: () throws -> Data) async throws -> Data {
-        try await Self.send(url: baseURL, key: key, body: try body(), session: session, deadline: deadline)
+        retryAfter = nil
+        let request = Self.makeRequest(url: baseURL, key: key, deadline: deadline, body: try body())
+        let (data, http) = try await IntentHTTP.send(request, session: session, deadline: deadline)
+        if !(200..<300).contains(http.statusCode) {
+            retryAfter = RetryPolicy.retryAfter(http.value(forHTTPHeaderField: "retry-after"))
+        }
+        return try Self.checked(data, http)
     }
 
     /// The one Claude POST, shared with the rewrite request: key in the header only, 2xx body back, else `IntentError.http`.
     static func send(url: URL, key: String, body: Data, session: URLSession, deadline: Duration) async throws -> Data {
         let request = makeRequest(url: url, key: key, deadline: deadline, body: body)
         let (data, http) = try await IntentHTTP.send(request, session: session, deadline: deadline)
+        return try checked(data, http)
+    }
+
+    /// The body of a 2xx response; anything else is `IntentError.http` with the status and the start of the body.
+    private static func checked(_ data: Data, _ http: HTTPURLResponse) throws -> Data {
         if !(200..<300).contains(http.statusCode) {
             let text = String(decoding: data.prefix(bodyPrefixLimit * 4), as: UTF8.self)
             throw IntentError.http(http.statusCode, String(text.prefix(bodyPrefixLimit)))
         }
         return data
     }
+
 }
 
 /// The request context plus the exact label snapshot it numbered, so `.label(n)` actions can be resolved

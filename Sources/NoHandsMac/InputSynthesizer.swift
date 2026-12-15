@@ -32,16 +32,48 @@ public protocol InputSynthesizing: Sendable {
     func currentMouseLocation() -> CGPoint?
     /// Releases any mouse button this synthesizer is still holding down (safety net on pause/quit).
     func releaseAll()
+    /// What this synthesizer posted and when, so the takeover watch does not take it for the user's input.
+    func ownInput() -> OwnInput
+    /// Adds a post made for NoHands by someone else (agent-desktop) to `ownInput()`.
+    func recordOwn(_ post: OwnPost)
+    /// Moves the pointer to `point` over `durationMs` so the user can follow it. The default is a plain `moveMouse`.
+    func glide(to point: CGPoint, durationMs: Int) async throws
+    /// A click the user can follow: the pointer glides to `point`, then each press holds `holdMs` between down and up
+    /// so apps register it. The default is a plain `click`.
+    func visibleClick(at point: CGPoint, button: MouseButton, count: Int, glideMs: Int, holdMs: Int) async throws
+    /// Whether this synthesizer holds a mouse button down (`hold click`, a drag).
+    func isHoldingButton() -> Bool
 }
 
 extension InputSynthesizing {
     public func pressHardwareArrow(_ chord: KeyChord) throws { try press(chord) }
+    public func ownInput() -> OwnInput { OwnInput() }
+    public func recordOwn(_ post: OwnPost) {}
+    public func isHoldingButton() -> Bool { false }
+    public func glide(to point: CGPoint, durationMs: Int) async throws { try moveMouse(to: point) }
+    public func visibleClick(at point: CGPoint, button: MouseButton, count: Int, glideMs: Int, holdMs: Int) async throws {
+        try click(at: point, button: button, count: count)
+    }
 }
 
 public struct CGEventInputSynthesizer: InputSynthesizing {
-    public init() {}
+    /// `layouts` gives the active keyboard layout's key table (see `KeyLayoutStore`).
+    public init(layouts: KeyLayoutStore = .shared) { self.layouts = layouts }
 
+    private let layouts: KeyLayoutStore
     private let buttons = OSAllocatedUnfairLock(initialState: MouseButtonState())
+    private let own = OSAllocatedUnfairLock(initialState: OwnInput())
+
+    private static var now: Double { ProcessInfo.processInfo.systemUptime }
+    public func recordOwn(_ post: OwnPost) { own.withLock { $0.record(post, now: Self.now) } }
+    public func ownInput() -> OwnInput { own.withLock { $0 } }
+    public func isHoldingButton() -> Bool { buttons.withLock { $0.heldButton != nil } }
+
+    /// The key code that types `key`'s character on the active layout, with any modifier the layout adds.
+    private func stroke(_ key: Key, _ modifiers: Set<Modifier> = []) -> (code: CGKeyCode, flags: CGEventFlags) {
+        let s = layouts.layout().stroke(for: key, modifiers: modifiers)
+        return (s.code, Self.flags(for: modifiers.union(s.adds)))
+    }
 
     private func postKeyPair(virtualKey: CGKeyCode, flags: CGEventFlags = [], unicode: [UniChar]? = nil, what: String) throws {
         guard let down = CGEvent(keyboardEventSource: nil, virtualKey: virtualKey, keyDown: true),
@@ -54,6 +86,7 @@ public struct CGEventInputSynthesizer: InputSynthesizing {
         }
         down.post(tap: .cghidEventTap)
         up.post(tap: .cghidEventTap)
+        recordOwn(.key)
     }
 
     public func type(_ text: String) throws {
@@ -62,7 +95,8 @@ public struct CGEventInputSynthesizer: InputSynthesizing {
             switch segment {
             case .key(let key):
                 if needsPause { Thread.sleep(forTimeInterval: 0.001) }
-                try postKeyPair(virtualKey: key.keyCode, what: "key event for \(key)")
+                let s = stroke(key)
+                try postKeyPair(virtualKey: s.code, flags: s.flags, what: "key event for \(key)")
                 needsPause = true
             case .text(let str):
                 for chunk in TextChunker.deliveryChunks(str) {
@@ -75,18 +109,20 @@ public struct CGEventInputSynthesizer: InputSynthesizing {
     }
 
     public func press(_ chord: KeyChord) throws {
-        try postKeyPair(virtualKey: chord.key.keyCode, flags: Self.flags(for: chord), what: "key event for \(chord.key)")
+        let s = stroke(chord.key, chord.modifiers)
+        try postKeyPair(virtualKey: s.code, flags: s.flags, what: "key event for \(chord.key)")
     }
 
     public func pressHardwareArrow(_ chord: KeyChord) throws {
         // A hardware arrow key carries these two; the Spaces hotkeys are registered with them.
-        let flags = Self.flags(for: chord).union([.maskSecondaryFn, .maskNumericPad])
-        try postKeyPair(virtualKey: chord.key.keyCode, flags: flags, what: "arrow key event for \(chord.key)")
+        let s = stroke(chord.key, chord.modifiers)
+        try postKeyPair(virtualKey: s.code, flags: s.flags.union([.maskSecondaryFn, .maskNumericPad]),
+                        what: "arrow key event for \(chord.key)")
     }
 
-    private static func flags(for chord: KeyChord) -> CGEventFlags {
+    private static func flags(for modifiers: Set<Modifier>) -> CGEventFlags {
         var flags: CGEventFlags = []
-        for m in chord.modifiers {
+        for m in modifiers {
             switch m {
             case .command: flags.insert(.maskCommand)
             case .shift: flags.insert(.maskShift)
@@ -115,6 +151,7 @@ public struct CGEventInputSynthesizer: InputSynthesizing {
                   let cgEvent = event.cgEvent else {
                 throw InputSynthesisError.eventCreationFailed("media key \(key)")
             }
+            recordOwn(.key)
             cgEvent.post(tap: .cghidEventTap)
         }
     }
@@ -131,7 +168,27 @@ public struct CGEventInputSynthesizer: InputSynthesizing {
         guard let e = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: button) else {
             throw InputSynthesisError.eventCreationFailed("mouse move")
         }
+        recordOwn(.pointer(point))
         e.post(tap: .cghidEventTap)
+    }
+
+    public func glide(to point: CGPoint, durationMs: Int) async throws {
+        let stepMs = 8
+        let path = PointerGlide.path(from: currentMouseLocation(), to: point, durationMs: durationMs, stepMs: stepMs)
+        for (i, p) in path.enumerated() {
+            if i > 0 { try await Task.sleep(for: .milliseconds(stepMs)) }
+            try moveMouse(to: p)
+        }
+    }
+
+    public func visibleClick(at point: CGPoint, button: MouseButton, count: Int, glideMs: Int, holdMs: Int) async throws {
+        try await glide(to: point, durationMs: glideMs)
+        for i in 1...max(1, count) {
+            try post(button, down: true, at: point, clickState: i)
+            // Up must follow down even when the task is cancelled during the hold: never leave a button held.
+            try? await Task.sleep(for: .milliseconds(holdMs))
+            try post(button, down: false, at: point, clickState: i)
+        }
     }
 
     public func click(at point: CGPoint, button: MouseButton, count: Int) throws {
@@ -167,6 +224,7 @@ public struct CGEventInputSynthesizer: InputSynthesizing {
         guard let e = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 2, wheel1: v, wheel2: h, wheel3: 0) else {
             throw InputSynthesisError.eventCreationFailed("scroll wheel")
         }
+        recordOwn(.scroll)
         e.post(tap: .cghidEventTap)
     }
 
@@ -195,6 +253,7 @@ public struct CGEventInputSynthesizer: InputSynthesizing {
             throw InputSynthesisError.eventCreationFailed("mouse \(button) \(down ? "down" : "up")")
         }
         e.setIntegerValueField(.mouseEventClickState, value: Int64(clickState))
+        recordOwn(down ? .buttonDown : .buttonUp)
         e.post(tap: .cghidEventTap)
     }
 }

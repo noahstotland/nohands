@@ -50,6 +50,44 @@ private func okBody(_ actionsJSON: String) -> Data {
         #expect(step == IntentStep(intent: "open menu", status: .continue, actions: [.typeText("hi")]))
     }
 
+    @Test func aReplyCutOffAtTheTokenLimitIsAskedAgainOnceWithMoreTokens() async throws {
+        func reply(_ stop: String) -> Data {
+            let obj: [String: Any] = ["stop_reason": stop, "content": [["type": "text", "text": #"{"intent":"x","status":"done","actions":["#]]]
+            return try! JSONSerialization.data(withJSONObject: obj)
+        }
+        // (replies in order, whether the step decodes, how many calls)
+        let table: [([Data], Bool, Int)] = [
+            ([reply("max_tokens"), okBody(#"[{"kind":"show_grid"}]"#)], true, 2),
+            ([reply("max_tokens"), reply("max_tokens")], false, 2),
+            ([okBody("[]")], true, 1),
+        ]
+        for (replies, decodes, calls) in table {
+            let queue = Queue(replies)
+            StubProtocol.reset { _ in (200, queue.next()) }
+            let r = ClaudeIntentResolver(config: config(), session: makeSession())
+            do { _ = try await r.resolve(StepRequest(oneShot: "go", context: ctx)); #expect(decodes) }
+            catch IntentError.decode(.truncated) { #expect(!decodes) }
+            #expect(StubProtocol.bodies.count == calls)
+            let limits = StubProtocol.bodies.compactMap { (try? JSONSerialization.jsonObject(with: $0) as? [String: Any])?["max_tokens"] as? Int }
+            #expect(limits == Array([2048, ClaudeIntentResolver.truncatedRetryMaxTokens].prefix(calls)))
+        }
+    }
+
+    @Test func retryAfterOfAFailedCallIsReportedOnce() async {
+        // (status, header, what the first take returns)
+        let table: [(Int, String?, Duration?)] = [(429, "2", .seconds(2)), (529, "0.5", .milliseconds(500)), (500, nil, nil)]
+        for (status, header, want) in table {
+            StubProtocol.reset { _ in (status, Data("{}".utf8)) }
+            if let header { StubProtocol.headers = ["retry-after": header] }
+            let r = ClaudeIntentResolver(config: config(), session: makeSession())
+            do { _ = try await r.resolve("a", context: ctx); Issue.record("expected throw") }
+            catch IntentError.http(let code, _) { #expect(code == status) }
+            catch { Issue.record("wrong error \(error)") }
+            #expect(await r.takeRetryAfter() == want, "\(status)")
+            #expect(await r.takeRetryAfter() == nil)
+        }
+    }
+
     @Test func customModelIsSent() async throws {
         StubProtocol.reset { _ in (200, okBody("[]")) }
         var c = config(); c.intentModel = "claude-haiku-5-5"
@@ -235,4 +273,12 @@ private final class FakeProvider: ElementProviding, @unchecked Sendable {
         #expect(c.labeledElements.map(\.number) == [1, 2, 3])
         #expect(c.labeledElements.map(\.title) == ["A", "", "D"])
     }
+}
+
+/// Hands out scripted replies in order; the last one repeats.
+private final class Queue: @unchecked Sendable {
+    private let lock = NSLock()
+    private var items: [Data]
+    init(_ items: [Data]) { self.items = items }
+    func next() -> Data { lock.withLock { items.count > 1 ? items.removeFirst() : items[0] } }
 }

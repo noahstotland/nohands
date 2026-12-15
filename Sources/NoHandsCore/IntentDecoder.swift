@@ -1,45 +1,90 @@
 import Foundation
 
-public enum IntentDecodeError: Error, Equatable { case refusal, noTextBlock, malformed(String) }
+public enum IntentDecodeError: Error, Equatable {
+    case refusal, noTextBlock, malformed(String)
+    /// The reply parsed but must not run (NH-194): an action that does not decode, or no valid status. `reason` is
+    /// written by the decoder (never model text beyond a cut-down kind name) and goes back to the model in History.
+    case rejected(intent: String, reason: String)
+    /// The reply was cut off at the token limit.
+    case truncated
+}
 
 public enum IntentDecoder {
     public static func step(fromResponse data: Data) throws -> IntentStep {
+        try decode(try payloadText(fromResponse: data), requireStatus: true)
+    }
+
+    /// The text block of a Messages API response. A refusal or a reply cut off at `max_tokens` throws first.
+    private static func payloadText(fromResponse data: Data) throws -> String {
         guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
             throw IntentDecodeError.malformed("response is not a JSON object")
         }
         if root["stop_reason"] as? String == "refusal" { throw IntentDecodeError.refusal }
+        if root["stop_reason"] as? String == "max_tokens" { throw IntentDecodeError.truncated }
         let blocks = root["content"] as? [[String: Any]] ?? []
         guard let block = blocks.first(where: { $0["type"] as? String == "text" }),
               let text = block["text"] as? String else {
             throw IntentDecodeError.noTextBlock
         }
-        return try step(fromPayloadText: text)
+        return text
     }
 
+    /// Strict: every action must decode and the status must be one of `StepStatus`, or nothing runs.
     public static func step(fromPayloadText text: String) throws -> IntentStep {
+        try decode(text, requireStatus: true)
+    }
+
+    private static func decode(_ text: String, requireStatus: Bool) throws -> IntentStep {
         guard let payload = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any],
               let list = payload["actions"] as? [Any] else {
             throw IntentDecodeError.malformed("text block is not {\"actions\":[...]}")
         }
-        // Missing or unknown status: an old-style one-shot payload, which means "run these and finish".
-        let status = (payload["status"] as? String).flatMap(StepStatus.init(rawValue:)) ?? .done
-        return IntentStep(intent: payload["intent"] as? String ?? "", status: status,
-                          actions: list.compactMap { ($0 as? [String: Any]).flatMap(action(from:)) })
+        let intent = payload["intent"] as? String ?? ""
+        let status = (payload["status"] as? String).flatMap(StepStatus.init(rawValue:))
+        if requireStatus, status == nil { throw IntentDecodeError.rejected(intent: intent, reason: "no valid status") }
+        var actions: [Action] = []
+        for (i, item) in list.enumerated() {
+            guard let object = item as? [String: Any], let action = action(from: object) else {
+                throw IntentDecodeError.rejected(intent: intent, reason: "action \(i + 1) (\(kindName(item))) could not be read")
+            }
+            actions.append(action)
+        }
+        // A fixture's accept entry may leave the status out: it is compared on its actions.
+        return IntentStep(intent: intent, status: status ?? .done, actions: actions)
+    }
+
+    /// The action's `kind` for a rejection reason: letters and underscores only, at most 30, quoted; or `no kind`.
+    static func kindName(_ item: Any) -> String {
+        let raw = ((item as? [String: Any])?["kind"] as? String) ?? ""
+        let kept = String(raw.unicodeScalars.filter { ($0.isASCII && CharacterSet.letters.contains($0)) || $0 == "_" }.prefix(30))
+        return kept.isEmpty ? "no kind" : "\"\(kept)\""
     }
 
     public static func step(fromOllamaResponse data: Data) throws -> IntentStep {
+        try decode(try payloadText(fromOllamaResponse: data), requireStatus: true)
+    }
+
+    /// The message of an Ollama chat response. A reply cut off at the length limit throws first.
+    private static func payloadText(fromOllamaResponse data: Data) throws -> String {
         guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
             throw IntentDecodeError.malformed("response is not a JSON object")
         }
+        if root["done_reason"] as? String == "length" { throw IntentDecodeError.truncated }
         guard let message = root["message"] as? [String: Any], let content = message["content"] as? String else {
             throw IntentDecodeError.noTextBlock
         }
-        return try step(fromPayloadText: content)
+        return content
     }
 
-    public static func actions(fromResponse data: Data) throws -> [Action] { try step(fromResponse: data).actions }
-    public static func actions(fromPayloadText text: String) throws -> [Action] { try step(fromPayloadText: text).actions }
-    public static func actions(fromOllamaResponse data: Data) throws -> [Action] { try step(fromOllamaResponse: data).actions }
+    // The actions alone (the intent fixtures, one-shot tests): the status may be left out, but every action must
+    // still decode.
+    public static func actions(fromResponse data: Data) throws -> [Action] {
+        try decode(try payloadText(fromResponse: data), requireStatus: false).actions
+    }
+    public static func actions(fromPayloadText text: String) throws -> [Action] { try decode(text, requireStatus: false).actions }
+    public static func actions(fromOllamaResponse data: Data) throws -> [Action] {
+        try decode(try payloadText(fromOllamaResponse: data), requireStatus: false).actions
+    }
 
     /// Strict integer: JSON number (not boolean), finite, integral, exactly representable.
     private static func int(_ v: Any?) -> Int? {

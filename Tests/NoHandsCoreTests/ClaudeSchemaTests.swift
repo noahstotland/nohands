@@ -116,7 +116,7 @@ private var reachable: [(JSON, Action)] { [
         #"{"kind":"clipboard_set","target_kind":"label","target_number":0,"value":"","text":"hello","option":""}"#,
     ]
     for b in blanks {
-        #expect(try IntentDecoder.step(fromPayloadText: #"{"actions":[\#(b)]}"#).actions.isEmpty, "\(b)")
+        #expect(try runnable(fromPayloadText: #"{"actions":[\#(b)]}"#).isEmpty, "\(b)")
     }
 }
 
