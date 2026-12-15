@@ -699,13 +699,23 @@ public enum TaskOutcome: Equatable, Sendable {
     /// tests with instant fakes run instantly. `settleMs == 0` observes once with no sleep, for every policy.
     /// `actions` is the step just run; nil (the first step's Chromium exposure, the playback check) polls as `full`.
     /// `first` is an observation just taken (counted from its own duration) instead of a fresh one.
+    /// With a screen watcher, `oneLook` and `full` after a step settle from the app's notices instead
+    /// (`settleOnNotices`), and a single observation may be the kept walk when nothing was notified since (NH-200).
     func settle(mode: Mode, from first: (result: Observed, ms: Int, fromHarness: Bool)? = nil, readings: [String] = [],
                 after actions: [Action]? = nil, found: UIElementInfo? = nil) async -> Observed {
         let limit = max(0, config.settleMs)
         let policy = actions.map(SettlePolicy.for) ?? .full
         if limit == 0 || policy == .none {
             if let first { return first.result }
-            return await observeTimed(mode: mode, readings: readings, found: found).result
+            return await observeTimed(mode: mode, readings: readings, found: found, reuse: policy == .none).result
+        }
+        // A one-look step waited 300 ms before: an app that keeps notifying (a playing video's clock) must not hold
+        // it to the whole `settleMs`.
+        let noticeLimit = policy == .oneLook ? min(limit, Self.minSettleMs + config.settleQuietMs) : limit
+        if first == nil, let actions,
+           let settled = await settleOnNotices(mode: mode, readings: readings, actions: actions, found: found,
+                                               limit: noticeLimit) {
+            return settled
         }
         if policy == .oneLook {
             await sleep(.milliseconds(min(Self.minSettleMs, limit)))
@@ -738,6 +748,35 @@ public enum TaskOutcome: Equatable, Sendable {
         return current
     }
 
+    /// Settles a step from the app's Accessibility notices (NH-200): reads once they have been quiet for
+    /// `settleQuietMs`, or after `NoticeSettle.defaultGraceMs` with none ("nothing changed", which may serve the kept
+    /// walk), never later than `limit`. Nil, and the caller polls, when there is no watcher, the key is 0, the
+    /// subscription was only started now (another app, or a retry: the step's notices came before it), or the app
+    /// has never sent a notice.
+    private func settleOnNotices(mode: Mode, readings: [String], actions: [Action], found: UIElementInfo?,
+                                 limit: Int) async -> Observed? {
+        guard config.settleQuietMs > 0, let watcher = observer.watcher, !watcher.followFrontmost() else { return nil }
+        let start = watcher.nowMs()
+        // Notices count from the start of the step's action: those sent while it ran are its own, those from before
+        // (a clock ticking while the model thought) are not.
+        let ran = trail.steps.last?.startedAt.map { max(0, Int(Date().timeIntervalSince($0) * 1000)) } ?? 0
+        let decide = NoticeSettle(quietMs: config.settleQuietMs, limitMs: limit)
+        while !isCancelled {
+            let log = watcher.log(), now = watcher.nowMs()
+            switch decide.verdict(startMs: start, notices: log.times(since: start - ran), nowMs: now,
+                                  appNotifies: log.notifies(log.pid)) {
+            case .poll: return nil
+            case .wait(let until): await sleep(.milliseconds(min(max(1, until - now), Self.pollInterval)))
+            case .readNow: return await observeTimed(mode: mode, readings: readings, found: found).result
+            case .nothingChanged:
+                return await observeTimed(mode: mode, readings: readings, found: found,
+                                          reuse: NoticeSettle.mayReuse(after: actions)).result
+            }
+        }
+        // A stop during the wait: the caller ends the task, so skip the observation nobody will read.
+        return (ScreenObservation(app: "", mode: mode), [:])
+    }
+
     private struct WindowWait { var delivered: Bool; var appOnly: Bool; var ms: Int }
 
     /// After a step that opened a URL or an app, with agent-desktop and no window in the front app yet: blocks until
@@ -763,7 +802,9 @@ public enum TaskOutcome: Equatable, Sendable {
 
     /// One observation, run off the main actor (an AX walk can take up to its budget, ~1-2 s on a busy page),
     /// and how long it took in milliseconds. The overlay state and screen rects are read here, on the main actor.
-    private func observeTimed(mode: Mode, readings: [String] = [], found: UIElementInfo? = nil) async -> (result: Observed, ms: Int, fromHarness: Bool) {
+    /// `reuse` lets the native walk be the kept one (see `ScreenObserver.observe`); only `settle` asks for it.
+    private func observeTimed(mode: Mode, readings: [String] = [], found: UIElementInfo? = nil,
+                              reuse: Bool = false) async -> (result: Observed, ms: Int, fromHarness: Bool) {
         let observer = self.observer
         let state = overlay.state
         let screens = observer.screenRects()
@@ -773,7 +814,7 @@ public enum TaskOutcome: Equatable, Sendable {
         let start = now()
         let r = await Task.detached {
             await observer.observe(mode: mode, overlay: state, screens: screens, harnessKind: kind, readings: readings,
-                                   surfaces: surfaces, limit: limit, found: found)
+                                   surfaces: surfaces, limit: limit, found: found, reuse: reuse)
         }.value
         let ms = Self.ms(start.duration(to: now()))
         observedMs += ms

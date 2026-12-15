@@ -168,7 +168,7 @@ private struct Seen {
             // Same observer as the app's task loop: a larger AX budget so web page content is reached.
             let observer = ScreenObserver(ax: AXQuery(budget: .milliseconds(1000), maxNodes: 6000),
                                           maxElements: cfg.observedElementCap, harness: harness,
-                                          snapshotTimeoutMs: cfg.agentDesktopSnapshotMs)
+                                          snapshotTimeoutMs: cfg.agentDesktopSnapshotMs, watcher: ScreenWatcher.shared)
             let runner = TaskRunner(config: cfg, resolver: resolver, executor: executor,
                                     observer: observer, overlay: overlay, harness: harness,
                                     screenshots: cfg.visionEnabled ? WindowScreenshotter(ax: AXQuery()) : nil)
