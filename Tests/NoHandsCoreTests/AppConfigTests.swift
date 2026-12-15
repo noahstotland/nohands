@@ -33,6 +33,16 @@ import Foundation
     #expect(c.grammarConfig.moveStepPx == 1)
 }
 
+@Test func completeHoldDefaultsDecodesAndStaysUnderTheUnfinishedHold() throws {
+    let table: [(String?, Int)] = [
+        (nil, 600), (#"{"mergeWindowCompleteMs":300}"#, 300), (#"{"mergeWindowCompleteMs":-5}"#, 0),
+        (#"{"mergeWindowCompleteMs":9000}"#, 1500), (#"{"mergeWindowCompleteMs":900,"mergeWindowUnfinishedMs":800}"#, 800),
+    ]
+    for (json, ms) in table {
+        #expect(try AppConfig.load(from: json.map { Data($0.utf8) }, environment: [:]).mergeWindowCompleteMs == ms, "\(json ?? "nil")")
+    }
+}
+
 @Test func configInvalidJSONThrows() {
     #expect(throws: (any Error).self) {
         try AppConfig.load(from: "not json".data(using: .utf8), environment: [:])
@@ -267,5 +277,22 @@ import Foundation
     for row in table {
         let c = try AppConfig.load(from: row.json.map { Data($0.utf8) }, environment: [:])
         #expect(c.pointerGlideMs == row.glide && c.stopOnUserInput == row.stops, "\(row.json ?? "nil")")
+    }
+}
+
+@Test func taskLoopAndScreenshotKeys() throws {
+    // (json, taskLoop, taskScreenshots, conversation screenshots in effect)
+    let table: [(String, TaskLoop, Bool, Bool)] = [
+        (#"{"anthropicAPIKey":"k"}"#, .auto, true, true),
+        (#"{"anthropicAPIKey":"k","taskScreenshots":false}"#, .auto, false, false),
+        (#"{"anthropicAPIKey":"k","taskScreenshots":"no"}"#, .auto, true, true),
+        (#"{"anthropicAPIKey":"k","taskLoop":"classic"}"#, .classic, true, false),
+        (#"{"anthropicAPIKey":"k","taskLoop":"conversation"}"#, .conversation, true, true),
+        (#"{"anthropicAPIKey":"k","taskLoop":"fast"}"#, .auto, true, true),
+        (#"{"taskLoop":"conversation"}"#, .conversation, true, false),   // local backend: no pictures
+    ]
+    for (json, loop, shots, effective) in table {
+        let c = try AppConfig.load(from: Data(json.utf8), environment: [:])
+        #expect(c.taskLoop == loop && c.taskScreenshots == shots && c.conversationScreenshotsEnabled == effective, "\(json)")
     }
 }

@@ -68,6 +68,8 @@ public struct EndpointPolicy: Sendable {
         let actions = hit.actions
         if actions.carriesSpokenText || CommandGrammar.opensRewrite(phrase) { return .long }
         if hit.confirm != nil || actions.contains(where: Self.isDestructive) { return .held }
+        // A near miss ("hide grit") never closes on the short pause: more audio may still correct the word.
+        if case .approximate = hit.kind { return .middle }
         if actions.allSatisfy(Self.isEasyToUndo), !extends(phrase, frontmost: frontmost) { return .short }
         return .middle
     }

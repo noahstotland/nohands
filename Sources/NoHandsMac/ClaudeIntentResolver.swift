@@ -35,6 +35,17 @@ public protocol IntentResolving: Sendable {
     /// The `retry-after` the server sent with the last failed call, if any, and clears it. The task loop reads it after
     /// a transient failure (NH-194); resolvers that never see one return nil.
     func takeRetryAfter() async -> Duration?
+    /// Streams the turns of a task conversation (NH-206); nil when the backend has no conversation loop.
+    var conversation: (any ConversationTransport)? { get }
+}
+
+/// One task conversation's transport (NH-206).
+public protocol ConversationTransport: Sendable {
+    /// The server-sent event lines of one turn. An HTTP error, a timeout, a missing key or a cancel ends the stream
+    /// with `IntentError`; a non-2xx keeps its `retry-after` for `IntentResolving.takeRetryAfter`.
+    func turn(body: Data) async -> AsyncThrowingStream<String, any Error>
+    /// Counts one finished turn's tokens, like any other call (`takeUsage`, the session meter).
+    func record(_ usage: ClaudeUsage?) async
 }
 
 extension IntentResolving {
@@ -43,6 +54,8 @@ extension IntentResolving {
     public func takeUsage() async -> [ClaudeUsage] { [] }
 
     public func takeRetryAfter() async -> Duration? { nil }
+
+    public var conversation: (any ConversationTransport)? { nil }
 
     /// One-shot convenience: step 1 of a fresh request, returning just the actions.
     public func resolve(_ transcript: String, context: IntentContext) async throws -> [Action] {
@@ -57,15 +70,15 @@ public actor ClaudeIntentResolver: IntentResolving {
     public static let endpoint = URL(string: "https://api.anthropic.com/v1/messages")!
     static let bodyPrefixLimit = 200
 
-    private let config: AppConfig
-    private let session: URLSession
-    private let baseURL: URL
-    private let deadline: Duration
-    private let meter: ClaudeUsageMeter
+    let config: AppConfig
+    let session: URLSession
+    let baseURL: URL
+    let deadline: Duration
+    let meter: ClaudeUsageMeter
     /// Usage of each call since the last `takeUsage`. A command's tokens are read once, when its task ends.
-    private var usage: [ClaudeUsage] = []
+    var usage: [ClaudeUsage] = []
     /// The last failed call's `retry-after`, until `takeRetryAfter` reads it.
-    private var retryAfter: Duration?
+    var retryAfter: Duration?
     /// `max_tokens` for the one retry of a step reply cut off at the usual limit.
     static let truncatedRetryMaxTokens = 4096
 

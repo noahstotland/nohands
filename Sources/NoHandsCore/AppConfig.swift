@@ -24,6 +24,10 @@ public struct AppConfig: Codable, Equatable, Sendable {
     public var mergeWindowMs: Int = 500
     /// Same, when the transcript sounds unfinished ("click the", "open").
     public var mergeWindowUnfinishedMs: Int = 1500
+    /// Same, for a complete command that ends on a command word ("click", "hide", "find"). At most
+    /// `mergeWindowUnfinishedMs`. The app reads it once the pipeline passes it to `UtteranceMerger`; until then the
+    /// merger's own default (also 600) applies.
+    public var mergeWindowCompleteMs: Int = 600
     public var gridColumns: Int = 10
     public var gridRows: Int = 8
     public var moveStepPx: Int = 50
@@ -92,6 +96,11 @@ public struct AppConfig: Codable, Equatable, Sendable {
     /// When the model says `done` in the same step as actions, run them, read the screen again and ask once more
     /// before the task ends (NH-194). Off, such a `done` ends the task at once and saves no route.
     public var confirmDone: Bool = true
+    /// Which task loop runs (NH-206): `auto` runs the conversation loop on the Claude backend and the classic loop on
+    /// the local one; `conversation` and `classic` pick one (the local backend always gets the classic loop).
+    public var taskLoop: TaskLoop = .auto
+    /// The conversation loop sends a downscaled picture of the focused window with each step's screen (NH-206).
+    public var taskScreenshots: Bool = true
     /// Record each command in the command log (NH-156). Off, nothing new is recorded; existing entries stay until cleared.
     public var commandLog: Bool = true
     /// The pack registry URL (NH-85): nil is the default (none set yet), `""` turns the registry off. Read through `packRegistry`.
@@ -109,14 +118,14 @@ public struct AppConfig: Codable, Equatable, Sendable {
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case anthropicAPIKey, intentModel, intentEffort, asrModelVersion, silenceMs, earlySilenceMs, mergeWindowMs, mergeWindowUnfinishedMs
+        case anthropicAPIKey, intentModel, intentEffort, asrModelVersion, silenceMs, earlySilenceMs, mergeWindowMs, mergeWindowUnfinishedMs, mergeWindowCompleteMs
         case gridColumns, gridRows, moveStepPx, scrollStepLines, pointerGlideMs, stopOnUserInput
         case intentBackend, localModel, ollamaURL
         case maxTaskSteps, maxMediaTaskSteps, llmDeadlineMs, settleMs, settleQuietMs, maxObservedElements
         case localLlmDeadlineMs, localMaxObservedElements
         case desktopHarness, agentDesktopPath, agentDesktopTimeoutMs, agentDesktopSnapshotMs, agentDesktopHeadedFallback, agentDesktopTrace
         case echoCancellation, speakFeedback, attentionWord, visionFallback, vocabulary, macros, followUpWindowMs, routeMemory, commandLog
-        case confirmDone
+        case confirmDone, taskLoop, taskScreenshots
         case packRegistryURL, packRegistryKey
         case partialTranscripts, shortPauseMs
     }
@@ -132,6 +141,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         d.earlySilenceMs = try c.decodeIfPresent(Int.self, forKey: .earlySilenceMs) ?? d.earlySilenceMs
         d.mergeWindowMs = try c.decodeIfPresent(Int.self, forKey: .mergeWindowMs) ?? d.mergeWindowMs
         d.mergeWindowUnfinishedMs = try c.decodeIfPresent(Int.self, forKey: .mergeWindowUnfinishedMs) ?? d.mergeWindowUnfinishedMs
+        d.mergeWindowCompleteMs = try c.decodeIfPresent(Int.self, forKey: .mergeWindowCompleteMs) ?? d.mergeWindowCompleteMs
         d.gridColumns = try c.decodeIfPresent(Int.self, forKey: .gridColumns) ?? d.gridColumns
         d.gridRows = try c.decodeIfPresent(Int.self, forKey: .gridRows) ?? d.gridRows
         d.moveStepPx = try c.decodeIfPresent(Int.self, forKey: .moveStepPx) ?? d.moveStepPx
@@ -171,6 +181,9 @@ public struct AppConfig: Codable, Equatable, Sendable {
         d.confirmDone = (try? c.decodeIfPresent(Bool.self, forKey: .confirmDone)) ?? d.confirmDone
         d.partialTranscripts = (try? c.decodeIfPresent(Bool.self, forKey: .partialTranscripts)) ?? d.partialTranscripts
         d.shortPauseMs = (try? c.decodeIfPresent(Int.self, forKey: .shortPauseMs)) ?? d.shortPauseMs
+        d.taskScreenshots = (try? c.decodeIfPresent(Bool.self, forKey: .taskScreenshots)) ?? d.taskScreenshots
+        // Lenient: a missing key, an unknown string or a non-string is `auto`.
+        d.taskLoop = ((try? c.decodeIfPresent(String.self, forKey: .taskLoop)) ?? nil).flatMap(TaskLoop.init(rawValue:)) ?? .auto
         // Lenient: a `vocabulary` that is not a list is ignored and counted as one skipped entry; each bad entry is skipped inside `Vocabulary`.
         if c.contains(.vocabulary) {
             d.vocabulary = (try? c.decode(Vocabulary.self, forKey: .vocabulary)) ?? Vocabulary(skipped: 1)
@@ -198,6 +211,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         config.earlySilenceMs = min(max(config.earlySilenceMs, 0), 3000)
         config.mergeWindowMs = min(max(config.mergeWindowMs, 0), 5000)
         config.mergeWindowUnfinishedMs = min(max(config.mergeWindowUnfinishedMs, config.mergeWindowMs), 5000)
+        config.mergeWindowCompleteMs = min(max(config.mergeWindowCompleteMs, 0), config.mergeWindowUnfinishedMs)
         config.maxTaskSteps = min(max(config.maxTaskSteps, 1), 30)
         config.maxMediaTaskSteps = min(max(config.maxMediaTaskSteps, 1), 30)
         config.llmDeadlineMs = min(max(config.llmDeadlineMs, 2000), 60000)
@@ -254,6 +268,9 @@ public struct AppConfig: Codable, Equatable, Sendable {
 
     /// Pictures are sent only with the flag on and Claude as the backend; the local model never gets one.
     public var visionEnabled: Bool { visionFallback && effectiveBackend == .claude }
+
+    /// The conversation loop's pictures: the key on, Claude as the backend, and a loop setting that can pick it.
+    public var conversationScreenshotsEnabled: Bool { taskScreenshots && effectiveBackend == .claude && taskLoop != .classic }
 
     /// Element cap for the backend in use (each resolver reads its own deadline key).
     public var observedElementCap: Int { effectiveBackend == .local ? localMaxObservedElements : maxObservedElements }

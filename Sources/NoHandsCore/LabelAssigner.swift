@@ -110,16 +110,89 @@ public enum LabelAssigner {
         return elements.first { $0.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == q }
     }
 
-    /// Exact (case-insensitive) title match first, then prefix, then contains; nil if none.
+    /// `match(named:in:)`'s element, except a near miss of more than one title (nil). Exact, then a unique near miss,
+    /// then prefix, then contains.
     public static func find(named name: String, in elements: [UIElementInfo]) -> UIElementInfo? {
-        let q = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !q.isEmpty else { return nil }
-        let titled = elements.map { ($0, $0.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()) }
-        if let m = titled.first(where: { $0.1 == q }) { return m.0 }
-        if let m = titled.first(where: { $0.1.hasPrefix(q) }) { return m.0 }
-        if let m = titled.first(where: { $0.1.contains(q) }) { return m.0 }
-        return nil
+        guard let m = match(named: name, in: elements), m.unique || m.tier != .near else { return nil }
+        return m.element
     }
+
+    /// Words that name what kind of element it is, dropped from the end of a name that matched nothing ("send button").
+    static let roleWords: Set<String> = ["button", "link", "field", "checkbox", "icon"]
+    /// Prefix and contains need a name this long: "click a" must not click the first title with an "a" in it.
+    static let minimumLooseLength = 3
+
+    /// Ranks the elements by title for a spoken name: an exact title (the first in walk order), then a near miss
+    /// (`NearMatch` over the titles; elements with the same title count as one; a title that names an irreversible verb, a
+    /// hard word such as close or quit, or a button hard to take back such as Reset or Don't Save is never a near
+    /// candidate), then a title that starts with the name, then one that contains it. A
+    /// near miss of two titles is not `unique` and does not stop the prefix and contains tiers. A name ending in a role
+    /// word ("button") is tried again without it when nothing matched. Titles and names compare lowercased, diacritics
+    /// folded, letters and digits only.
+    public static func match(named name: String, in elements: [UIElementInfo]) -> NameMatch? {
+        let words = comparable(name)
+        guard !words.isEmpty else { return nil }
+        if let m = rank(words.joined(separator: " "), elements) { return m }
+        guard words.count > 1, let last = words.last, roleWords.contains(last) else { return nil }
+        return rank(words.dropLast().joined(separator: " "), elements)
+    }
+
+    private static func rank(_ q: String, _ elements: [UIElementInfo]) -> NameMatch? {
+        let titled = elements.map { ($0, comparable($0.title).joined(separator: " ")) }
+        func distinct(_ hits: [(UIElementInfo, String)]) -> Bool { Set(hits.map(\.1)).count == 1 }
+        let exact = titled.filter { $0.1 == q }
+        if let first = exact.first { return NameMatch(element: first.0, tier: .exact, unique: distinct(exact)) }
+        var ambiguous: NameMatch?
+        let named = titled.filter { !$0.1.isEmpty && !nearRefused($0.1) }
+        var firstOfTitle: [String: UIElementInfo] = [:]
+        for (e, t) in named where firstOfTitle[t] == nil { firstOfTitle[t] = e }
+        let candidates = firstOfTitle.keys.sorted().map { NearMatch.Candidate(phrase: $0, payload: firstOfTitle[$0]!) }
+        if let hit = NearMatch.best(heard: q, among: candidates, strictness: .name) {
+            return NameMatch(element: hit.candidate.payload, tier: .near, unique: true)
+        }
+        if let near = NearMatch.close(q, candidates, .name).min(by: { $0.1 < $1.1 }) {
+            ambiguous = NameMatch(element: near.0.payload, tier: .near, unique: false)
+        }
+        if q.count >= minimumLooseLength {
+            let prefix = titled.filter { $0.1.hasPrefix(q) }
+            if let first = prefix.first { return NameMatch(element: first.0, tier: .prefix, unique: distinct(prefix)) }
+            let contains = titled.filter { $0.1.contains(q) }
+            if let first = contains.first { return NameMatch(element: first.0, tier: .contains, unique: distinct(contains)) }
+        }
+        return ambiguous
+    }
+
+    /// Buttons whose press is hard to take back but that the guards don't list: never reached by a near miss.
+    private static let nearRefusedWords: Set<String> = [
+        "cancel", "replace", "overwrite", "reset", "leave", "block", "allow", "discard", "revert", "restart", "shutdown", "uninstall", "logout", "merge",
+    ]
+    private static let nearRefusedPhrases: [[String]] = [
+        ["sign", "out"], ["sign", "off"], ["log", "out"], ["log", "off"], ["shut", "down"], ["don't", "save"], ["don", "t", "save"], ["dont", "save"],
+    ]
+
+    /// Titles a near miss never reaches: they send, delete, pay, close, quit or can't be taken back, so they need the
+    /// exact name.
+    private static func nearRefused(_ title: String) -> Bool {
+        let words = title.split(separator: " ").map(String.init)
+        return IrreversibleGuard.namesVerb(words) || !CommandGrammar.hardWords.isDisjoint(with: words)
+            || !nearRefusedWords.isDisjoint(with: words)
+            || nearRefusedPhrases.contains { p in words.indices.contains { words[$0...].starts(with: p) } }
+    }
+
+    /// Lowercased, diacritics folded, every run of non-letters-or-digits a word break ("Save As…" is "save as").
+    static func comparable(_ text: String) -> [String] {
+        let folded = text.lowercased().folding(options: .diacriticInsensitive, locale: nil)
+        return folded.split(whereSeparator: { !($0.isLetter || $0.isNumber || $0 == "'") })
+            .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "'")) }.filter { !$0.isEmpty }
+    }
+}
+
+/// How a spoken name found an element: the tier that hit and whether that tier pointed at one title only.
+public struct NameMatch: Equatable, Sendable {
+    public enum Tier: Equatable, Sendable { case exact, near, prefix, contains }
+    public let element: UIElementInfo
+    public let tier: Tier
+    public let unique: Bool
 }
 
 /// A frame as a set key (dedupe by exact frame).

@@ -16,6 +16,9 @@ import Foundation
     #expect(NumberWords.parse(["too"]) == 2)
     #expect(NumberWords.parse(["for"]) == 4)
     #expect(NumberWords.parse(["twenty", "to"]) == 22)
+    for (word, n) in [("won", 1), ("tu", 2), ("fore", 4), ("ate", 8)] { #expect(NumberWords.parse([word]) == n, "\(word)") }
+    #expect(NumberWords.parse(["twenty", "won"]) == 21)
+    for word in ["free", "tree", "sicks"] { #expect(NumberWords.parse([word]) == nil, "\(word)") }
 }
 
 @Test func nonNumbers() {

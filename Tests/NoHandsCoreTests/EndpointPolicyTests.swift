@@ -16,6 +16,7 @@ import Testing
         ("scroll down", .command, "", .middle),               // "scroll down five" may follow
         ("move left", .command, "", .middle),
         ("click five", .command, "", .middle),                 // a click is not easy to undo
+        ("hide grit", .command, "", .middle),                  // a near miss of "hide grid"
         ("go back", .command, "", .middle),
         ("new tab", .command, "", .middle),
         ("close tab", .command, "", .long),                    // destructive

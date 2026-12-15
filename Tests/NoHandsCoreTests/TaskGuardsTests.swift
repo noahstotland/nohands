@@ -20,6 +20,19 @@ import Foundation
     }
 }
 
+@Test func stopWordsTakeUpToThreeWordsAfterStop() {
+    for p in ["stop doing that", "stop right now", "stop everything", "Just stop.", "hey stop", "Stopped.", "stopped",
+              "no no no", "okay stop it", "alright, stop", "All right, stop.", "stop it right there"] {
+        #expect(StopWords.isStop(p), "\(p)")
+    }
+    // Their own meanings: another object, four or more words, "stop" not first, two "no"s, conversation.
+    for p in ["stop dictating", "stop listening", "stop the music", "stop the video", "stop spoken feedback",
+              "stop sharing my screen", "stop it now and click save", "click stop", "no no", "stop the screen recording now",
+              "stop the timer", "stop youtube", "it stopped working", "that stopped", "stop by later"] {
+        #expect(!StopWords.isStop(p), "\(p)")
+    }
+}
+
 @Test func repeatDetectorFindsLoops() {
     let a: [Action] = [.pressKey(KeyChord(.return))], b: [Action] = [.pressKey(KeyChord(.tab))]
     let c: [Action] = [.scroll(.down, amount: 1)]

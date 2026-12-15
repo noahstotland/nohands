@@ -30,7 +30,7 @@ The menu bar shows `CMD` / `DICT` / `ZZZ`. The menu has Start at Login, Status B
 
 ## 5. Command grammar and dictation
 
-Input is lowercased and stripped of `.,!?`. In a number slot "to"/"too" mean 2 and "for" means 4.
+Input is tidied first (hesitations, a leading "okay"/"so"/"please" and a closing "please"/"thanks" dropped), then lowercased and stripped of `.,!?`; if that fails, a folded form (hyphens, accents, compound spellings) is tried, then in command mode a near miss of one phrase (NH-191, `docs/voice-commands.md`). In a number slot "won" means 1, "to"/"too"/"tu" mean 2, "for"/"fore" mean 4 and "ate" means 8.
 
 | Phrase | Action |
 |---|---|
@@ -71,7 +71,7 @@ The voice command table in `docs/voice-commands.md` is the user-facing list; the
 
 - **Grid:** 10×8 on the screen with the pointer, cells 1–80; zoomed cells are about 15×12 px.
 - **Labels:** numbered badges on actionable accessibility elements of the frontmost app: named ones plus untitled controls (buttons, pop-ups, checkboxes, radios, fields, sliders, links, tabs), each covering only its visible part (clipped to its window, scroll area and web page). Elements of a window behind the focused one that it wholly covers are dropped; floating panels never are. Depth limit 30, budget 150 ms and 2000 nodes (a browser, or any app that ships an Electron or Chromium framework: 600 ms and 5000, web area first, with `AXManualAccessibility` set). Deduplicated by frame, ordered menu bar, overlays (sheet, popover, open menu), focused window, other windows, then capped at 200.
-- **By name:** `click <name>` matches title, description or value: exact, then prefix, then contains.
+- **By name:** `click <name>` matches title, description or value: exact, then a near miss of one title (two close titles click neither; Send, Delete, Quit, Cancel and similar titles are never near-matched), then prefix, then contains (3 characters or more); a trailing `button`, `link`, `field`, `checkbox` or `icon` is dropped when nothing matched.
 - **Typing:** `CGEvent` Unicode events, at most 20 UTF-16 units per chunk, split on `Character` boundaries so emoji are never torn. No clipboard use.
 
 ## 7. LLM intent resolution
@@ -80,8 +80,9 @@ The voice command table in `docs/voice-commands.md` is the user-facing list; the
 - **Model:** default `claude-haiku-5-5` at effort `low` (NH-95, for cost); `intentModel` and `intentEffort` override. Haiku has no fallback, so a declined request fails.
 - **Request:** cacheable `system` prompt; one user turn with frontmost app, mode, up to 60 visible element titles with label numbers, then the transcript. `max_tokens` 2048. Output is forced to a JSON schema.
 - **Schema:** `{intent, status, actions}`, all required; `actions.items` is an `anyOf` of 13 closed branches, every field required (`""` or `0` means omitted). Anthropic rejects one flat 32-field object and one branch per kind (NH-104 spec). Ollama still gets flat `ActionJSON`. No recursion or numeric constraints.
+- **Task loop (NH-206):** with Claude and `taskLoop` `auto` (the default) or `conversation`, a task is one streamed conversation with four tools (`act`, `done`, `stuck`, `ask_user`). It has no forced schema, `max_tokens` 8192, one cache breakpoint on `system` plus automatic caching for the growing tail, and, with `taskScreenshots` on, a picture of the focused window (at most 1024 px) in the first turn and each results turn, unless withheld (see Privacy). The Request and Schema bullets describe the classic loop (`taskLoop` `classic` and the local backend).
 - **Prompt rules:** fewest actions; ambiguous requests return `ignore`.
-- **Failures:** each call has `llmDeadlineMs` (12 s; `localLlmDeadlineMs` on Ollama). In a task, a timeout, lost connection, 429 or 5xx is retried up to twice while a retry can end within 2.5 times that deadline; a reply cut off at `max_tokens` is asked again once with 4096; a reply with an unreadable action or no valid status runs nothing and is asked again, and two in a row end with "didn't catch that" (NH-194). A refusal or any other error gives no actions and a short reason (`timed out`, `no network`, `LLM error (<code>)`, "didn't catch that"). A missing key disables the path with a one-time notice.
+- **Failures:** each call has `llmDeadlineMs` (12 s; `localLlmDeadlineMs` on Ollama). In a task, a timeout, lost connection, 429 or 5xx is retried up to twice while a retry can end within 2.5 times that deadline; a reply cut off at `max_tokens` is asked again once with 4096; a reply with an unreadable action or no valid status runs nothing and is asked again, and two in a row end with "didn't catch that" (NH-194). A refusal or any other error gives no actions and a short reason (`timed out`, `no network`, `LLM error (<code>)`, "didn't catch that"). A missing key disables the path with a one-time notice. In the conversation loop, a malformed-request 400, or a stream that breaks after an action ran, finishes the task in the classic loop from the same screen. Two malformed-request rejections in a session keep every later task on the classic loop until relaunch. A picture the API refuses is dropped and the turn sent again once.
 
 ## 8. Configuration
 

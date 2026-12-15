@@ -49,15 +49,19 @@ public enum TaskOutcome: Equatable, Sendable {
     /// How long a step held for a spoken yes, or a question the model asked, waits for the answer.
     nonisolated static let answerTimeout: Duration = ConfirmAnswer.timeout
 
-    private let config: AppConfig
-    private let resolver: any IntentResolving
-    private let executor: ActionExecutor
-    private let observer: ScreenObserver
-    private let overlay: any OverlayPresenting
+    let config: AppConfig
+    let resolver: any IntentResolving
+    let executor: ActionExecutor
+    let observer: ScreenObserver
+    let overlay: any OverlayPresenting
     /// Takes the vision fallback's picture; nil (flag off, local backend) means no step ever gets one.
-    private let screenshots: (any ScreenshotProviding)?
+    let screenshots: (any ScreenshotProviding)?
+    /// Takes the conversation loop's pictures (NH-206); nil when `taskScreenshots` is off or the backend is local.
+    let conversationShots: (any ScreenshotProviding)?
+    /// The session's malformed-request count that keeps tasks on the classic loop (NH-206). Test hook.
+    var conversationLedger = ConversationLedger.shared
     /// Saved routes (NH-46); nil (the CLI, most tests) means no task is hinted with a route or saves one.
-    private let routes: (any RouteStoring)?
+    let routes: (any RouteStoring)?
     /// Test hook: shortens the capture deadline.
     var captureDeadline = TaskRunner.captureDeadline
     /// The capture being waited for, if any. `cancel()` resumes it so a hung capture cannot hold up a stop.
@@ -86,15 +90,15 @@ public enum TaskOutcome: Equatable, Sendable {
     /// Overlays (sheet, menu, …) the last step's actions left open, read from the harness once per settle so every
     /// poll of that settle observes the same surface (reading clears the harness's copy).
     private var pendingSurfaces: [String] = []
-    private let sleep: @Sendable (Duration) async -> Void
+    let sleep: @Sendable (Duration) async -> Void
     /// Measures observation time (injected so tests are deterministic).
-    private let now: @Sendable () -> ContinuousClock.Instant
+    let now: @Sendable () -> ContinuousClock.Instant
     /// The jitter of a retry wait, in 0..<1 (injected so tests are deterministic).
-    private let random: @Sendable () -> Double
+    let random: @Sendable () -> Double
     /// Time spent reading the screen since the current settle began, for the step's `StepTiming`.
-    private var observedMs = 0
+    var observedMs = 0
     /// Whether the `done` the task is ending on may save a route (`DoneCheck`).
-    private var routeAllowed = false
+    var routeAllowed = false
 
     /// Which browser tabs and windows are the user's and which the task opened; one per task.
     private var ledger = TabLedger()
@@ -107,29 +111,29 @@ public enum TaskOutcome: Equatable, Sendable {
     /// While a plan runs, the element cap for each observation (the model is not sent those lists); nil otherwise.
     private var planLimit: Int?
     /// The steps of the current (or last) `run`, kept so `finish` can hand them to the next request as an `EarlierTask`.
-    private var history: [StepRecord] = []
+    var history: [StepRecord] = []
     /// The last screen the task read, for the same reason.
-    private var lastSeen: ScreenObservation?
+    var lastSeen: ScreenObservation?
     /// What a follow-up can refer to: set when a run ends `done`, `stuck` or `stopped`, nil when it ends `ignored` or
     /// `failed`. Its goal chains the earlier goal with the follow-up's words, so a second follow-up still sees the first.
     public private(set) var lastTask: EarlierTask?
-    private var runGoal = ""
+    var runGoal = ""
     /// The route this task was hinted with, and the one it saved (NH-46); both nil at the start of every task. "Forget
     /// that route" drops both.
     public private(set) var lastMatched: Route?
     public private(set) var lastSaved: Route?
     /// Whether the current run follows an earlier task: a follow-up neither gets a route nor saves one.
-    private var runIsFollowUp = false
+    var runIsFollowUp = false
     /// Per step of `history`, the title each label number had on that step's screen, so a route is saved by name.
-    private var stepNames: [[Int: String]] = []
+    var stepNames: [[Int: String]] = []
     /// Steps whose actions were executed in the current (or last) `run`.
-    public private(set) var stepsRun = 0
+    public internal(set) var stepsRun = 0
     /// Each step's settle wait in ms, in the order `onStep` reported them, for the current (or last) `run`.
-    public private(set) var settleTimes: [Int] = []
+    public internal(set) var settleTimes: [Int] = []
     /// Where each executed step's time went, in the same order, for the current (or last) `run`. Each is also logged.
-    public private(set) var stepTimings: [StepTiming] = []
+    public internal(set) var stepTimings: [StepTiming] = []
     /// The in-flight resolve or execute; `cancel()` cancels it so an HTTP request or `wait` aborts.
-    private var inFlight: Task<Void, Never>?
+    var inFlight: Task<Void, Never>?
     /// Diagnostics hook (the CLI prints steps with it; the app leaves it nil). Called after each executed step with
     /// the step number, the step, how long the settle before it took, and the executor's failure (nil on success).
     public var onStep: ((_ n: Int, _ step: IntentStep, _ settle: Duration, _ failure: String?) -> Void)?
@@ -141,11 +145,11 @@ public enum TaskOutcome: Equatable, Sendable {
     public var onPrompt: ((FeedbackCue) -> Void)?
     /// True once a step of the current (or last) `run` read text the user did not say (clipboard, a field, the page,
     /// notifications) or rewrote the selection: its finish line may repeat that text, so it is spoken only at `all`.
-    public private(set) var readText = false
+    public internal(set) var readText = false
     /// The steps so far as data, for the corner panel: emitted when the run starts (empty), when a step starts, when
     /// it ends and when the run ends stuck. The CLI leaves it nil.
     public var onTrail: ((TaskTrail) -> Void)?
-    private var trail = TaskTrail(maxSteps: 1)
+    var trail = TaskTrail(maxSteps: 1)
     /// The steps of the current (or last) `run`, with their times; the command log reads it when the task ends.
     public var currentTrail: TaskTrail { trail }
 
@@ -163,6 +167,7 @@ public enum TaskOutcome: Equatable, Sendable {
         self.config = config
         self.routes = config.routeMemory ? routes : nil
         self.screenshots = config.visionEnabled ? screenshots : nil
+        self.conversationShots = config.conversationScreenshotsEnabled ? screenshots ?? WindowScreenshotter(ax: executor.ax) : nil
         self.harness = harness
         self.resolver = resolver
         self.executor = executor
@@ -187,7 +192,7 @@ public enum TaskOutcome: Equatable, Sendable {
     /// Hands the paused task the user's reply. Does nothing when no answer is awaited.
     public func answer(_ transcript: String) { endAnswerWait(with: transcript) }
 
-    private var isCancelled: Bool { cancelled || Task.isCancelled }
+    var isCancelled: Bool { cancelled || Task.isCancelled }
 
     /// `earlier` is the task this one follows up on (see `FollowUp.memory`); it goes on every request, and a follow-up
     /// is never planned (the plan prompt cannot see the earlier task).
@@ -252,10 +257,26 @@ public enum TaskOutcome: Equatable, Sendable {
             lastMatched = RouteMemory.match(goal: goal, currentHost: RouteMemory.host(of: observation.url), in: routes.routes)
         }
 
+        // On the Claude backend the task runs as one conversation (NH-206); a request the API calls malformed hands
+        // the rest of the task to the loop below, from the current screen and step.
+        var startStep = 0
+        if let transport = resolver.conversation,
+           LoopChooser.useConversation(loop: config.taskLoop, backend: config.effectiveBackend, hasTransport: true,
+                                       rejections: conversationLedger.rejections) {
+            switch await runConversation(transport, goal: goal, mode: mode, earlier: earlier, maxSteps: maxSteps,
+                                         playbackGoal: playbackGoal, observation: observation, labels: labels, settled: settled) {
+            case .ended(let outcome): return outcome
+            case .fallBack(let used, let screen):
+                startStep = used
+                (observation, labels) = screen
+                settled = .zero
+            }
+        }
+
         // A goal that looks multi-step may get a plan the model writes once; code then runs and checks it, and the
         // loop below takes over on any miss. Every step still goes through the guards below.
         var engine: PlanEngine?
-        if earlier == nil, PlanGate.mayPlan(goal: goal) {
+        if startStep == 0, earlier == nil, PlanGate.mayPlan(goal: goal) {
             setPhase(.planning)
             if let plan = await askForPlan(goal) {
                 engine = PlanEngine(plan: plan)
@@ -264,7 +285,7 @@ public enum TaskOutcome: Equatable, Sendable {
             if isCancelled { return await finish(.stopped) }
         }
 
-        var n = 0
+        var n = startStep
         steps: while true {
             n += 1
             // A `done` claimed on the last step still gets its one confirm call.
@@ -393,88 +414,15 @@ public enum TaskOutcome: Equatable, Sendable {
             trail.begin(number: n, intent: step.intent, actions: step.actions)
             trail.phase = .acting
             onTrail?(trail)
-            // Code-level guard: never close a tab/window or quit an app the goal did not ask to close or quit.
-            // A blocked step runs nothing and is recorded as a failed step so the model can react.
-            // On a step that carried a picture, a point is in the picture's pixels: map it to the screen, and run
-            // nothing if it is outside the picture or the photographed window has since moved.
-            // A click by name is pointed at the element list the model read (list-dependent, so not in History).
-            // The name each label has on this screen, for a saved route (the numbers mean nothing on a later screen).
+            // The guards and the executor (`act`). The name each label has on this screen, for a saved route (the numbers mean nothing on a later screen).
             let titles = routes == nil ? [:] : labels.mapValues(\.title)
             // What each label the step uses is called on this screen, for History.
             let targets = Self.targets(step.actions, labels: labels, overlay: overlay.state)
-            var actions = ElementNames.bind(step.actions, labels: labels, menuBarTitles: observation.menuBarTitles, goal: goal)
-            var pointFailure: String?
-            if case .image(let shot)? = request.vision, ScreenshotGeometry.holdsPoint(actions) {
-                switch ScreenshotGeometry.mapPoints(actions, shot: shot) {
-                case .refused(let why): pointFailure = why
-                case .mapped(let mapped):
-                    let front = observer.frontWindow()
-                    if front.app == shot.app, let frame = front.frame, ScreenshotGeometry.sameFrame(frame, shot.windowFrame) {
-                        actions = mapped
-                    } else {
-                        pointFailure = ActionExecutor.elementChanged
-                    }
-                }
-            }
-            // With vision on, a point is only ever in a picture's pixels: on a step without one (a repeat from history,
-            // or text in an earlier picture) it would be read as a raw screen point and could land in another app.
-            if pointFailure == nil, screenshots != nil, ScreenshotGeometry.holdsPoint(actions), !hasImage(request.vision) {
-                pointFailure = ScreenshotGeometry.needsPictureReason
-            }
             let failure: String?
-            if let pointFailure { failure = pointFailure }
-            else if let blocked = ShortcutGuard.blocked(actions, goal: goal)
-                ?? TabGuard.blocked(actions, listing: observation.tabs, goal: goal)
-                ?? MenuBarGuard.blocked(actions, labels: labels, menuBarTitles: observation.menuBarTitles, goal: goal,
-                                        badgesShowing: observation.overlay == "labels") { failure = blocked }
-            else {
-                // An irreversible button the request did not name waits for a spoken yes; anything else, silence or
-                // a stop ends the task before the step runs. The screen can change during the wait, so after a yes it
-                // is read again: the step runs on the fresh labels only when the ones it uses are unchanged.
-                var runLabels = labels
-                var confirmed = Set<String>()
-                var changed = false
-                let pointer = executor.input.currentMouseLocation()
-                if let verb = IrreversibleGuard.held(actions, labels: labels, goal: goal, overlay: overlay.state, cursor: pointer) {
-                    onStatus?(.running("step \(n) · say yes to \(verb)"))
-                    onPrompt?(.confirm(verb: verb))
-                    let reply = await awaitAnswer(.confirm, timeout: Self.answerTimeout)
-                    if isCancelled { return await finish(.stopped) }
-                    guard let reply, ConfirmAnswer.isYes(reply, attention: config.attentionGate) else {
-                        return await finish(.stopped, hud: "stopped: \(verb) not confirmed")
-                    }
-                    confirmed = Set(verb.components(separatedBy: " and "))
-                    onStatus?(.running("step \(n) · \(step.intent)"))
-                    let fresh = await observeTimed(mode: mode).result.labels
-                    if isCancelled { return await finish(.stopped) }
-                    // Only the verbs just confirmed may be on the new screen's buttons; a new one is asked about next step.
-                    let again = IrreversibleGuard.held(actions, labels: fresh, goal: goal, overlay: overlay.state, cursor: pointer)
-                    let asked = Set((again ?? "").components(separatedBy: " and ")).subtracting([""])
-                    if Self.sameLabels(actions, old: labels, fresh: fresh, overlay: overlay.state), asked.isSubset(of: confirmed) {
-                        runLabels = fresh
-                    } else {
-                        changed = true
-                    }
-                }
-                if changed {
-                    failure = ActionExecutor.elementChanged
-                } else {
-                    let shown = overlay.state
-                    if actions.contains(where: \.readsText) { readText = true }
-                    // Each press reads the live title of what it lands on and refuses a guarded one nobody confirmed.
-                    executor.pressGuard = PressGuard(goal: goal, confirmed: confirmed)
-                    let acting = now()
-                    failure = await executeCancellable(actions, labels: runLabels, tabs: observation.tabs)
-                    actMs = Self.ms(acting.duration(to: now()))
-                    executor.pressGuard = nil
-                    // Only a step that ran clean left the task's page in front; a failed one may not have navigated.
-                    if failure == nil, step.actions.contains(where: Self.navigates) { markTaskTab = true }
-                    // Badges or a grid are only valid for the screen they were drawn on: once a step has acted, hide
-                    // them so the next observation walks the screen afresh (a `.label` click leaves them up, and the
-                    // badge map would otherwise be reused). One this step just drew (e.g. "show numbers") stays, and a step
-                    // with no actions (or only `look`) changed nothing.
-                    if !step.actions.isEmpty && !step.actions.allSatisfy({ $0 == .look }) && shown != .none && overlay.state == shown { overlay.hide() }
-                }
+            switch await act(step.actions, n: n, intent: step.intent, goal: goal, mode: mode, labels: labels,
+                             observation: observation, picture: request.vision, pointsNeedPicture: screenshots != nil) {
+            case .end(let outcome, let hud): return await finish(outcome, hud: hud)
+            case .acted(let f, let ms): failure = f; actMs = ms
             }
             stepsRun = n
             // A step cut short by stop stays running, so the panel shows it as stopped, not failed.
@@ -542,6 +490,84 @@ public enum TaskOutcome: Equatable, Sendable {
         return await finish(.stuck(Self.stepLimit))
     }
 
+    /// What running one batch of actions through the guards came to: it ran (or a guard refused it, `failure` set),
+    /// or the task ends (a stop, or a spoken yes that never came).
+    enum ActResult { case acted(failure: String?, ms: Int), end(TaskOutcome, hud: String?) }
+
+    /// The guards and the executor, shared by both loops (NH-206). Code-level guard: never close a tab/window or quit
+    /// an app the goal did not ask to close or quit. A blocked batch runs nothing and comes back as a failure so the
+    /// model can react. With a picture, a point is in the picture's pixels: it is mapped to the screen, and nothing
+    /// runs if it is outside the picture or the photographed window has since moved. A click by name is pointed at the
+    /// element list the model read. `pointsNeedPicture`: a point is only ever in a picture's pixels, so without one it
+    /// is refused instead of being read as a raw screen point.
+    func act(_ stepActions: [Action], n: Int, intent: String, goal: String, mode: Mode, labels: [Int: UIElementInfo],
+             observation: ScreenObservation, picture: VisionInput?, pointsNeedPicture: Bool) async -> ActResult {
+        var actions = ElementNames.bind(stepActions, labels: labels, menuBarTitles: observation.menuBarTitles, goal: goal)
+        var pointFailure: String?
+        if case .image(let shot)? = picture, ScreenshotGeometry.holdsPoint(actions) {
+            switch ScreenshotGeometry.mapPoints(actions, shot: shot) {
+            case .refused(let why): pointFailure = why
+            case .mapped(let mapped):
+                let front = observer.frontWindow()
+                if front.app == shot.app, let frame = front.frame, ScreenshotGeometry.sameFrame(frame, shot.windowFrame) {
+                    actions = mapped
+                } else {
+                    pointFailure = ActionExecutor.elementChanged
+                }
+            }
+        }
+        if pointFailure == nil, pointsNeedPicture, ScreenshotGeometry.holdsPoint(actions), !hasImage(picture) {
+            pointFailure = ScreenshotGeometry.needsPictureReason
+        }
+        if let pointFailure { return .acted(failure: pointFailure, ms: 0) }
+        if let blocked = ShortcutGuard.blocked(actions, goal: goal)
+            ?? TabGuard.blocked(actions, listing: observation.tabs, goal: goal)
+            ?? MenuBarGuard.blocked(actions, labels: labels, menuBarTitles: observation.menuBarTitles, goal: goal,
+                                    badgesShowing: observation.overlay == "labels") { return .acted(failure: blocked, ms: 0) }
+        // An irreversible button the request did not name waits for a spoken yes; anything else, silence or a stop
+        // ends the task before the batch runs. The screen can change during the wait, so after a yes it is read
+        // again: the batch runs on the fresh labels only when the ones it uses are unchanged.
+        var runLabels = labels
+        var confirmed = Set<String>()
+        let pointer = executor.input.currentMouseLocation()
+        if let verb = IrreversibleGuard.held(actions, labels: labels, goal: goal, overlay: overlay.state, cursor: pointer) {
+            onStatus?(.running("step \(n) · say yes to \(verb)"))
+            onPrompt?(.confirm(verb: verb))
+            let reply = await awaitAnswer(.confirm, timeout: Self.answerTimeout)
+            if isCancelled { return .end(.stopped, hud: nil) }
+            guard let reply, ConfirmAnswer.isYes(reply, attention: config.attentionGate) else {
+                return .end(.stopped, hud: "stopped: \(verb) not confirmed")
+            }
+            confirmed = Set(verb.components(separatedBy: " and "))
+            onStatus?(.running("step \(n) · \(intent)"))
+            let fresh = await observeTimed(mode: mode).result.labels
+            if isCancelled { return .end(.stopped, hud: nil) }
+            // Only the verbs just confirmed may be on the new screen's buttons; a new one is asked about next step.
+            let again = IrreversibleGuard.held(actions, labels: fresh, goal: goal, overlay: overlay.state, cursor: pointer)
+            let asked = Set((again ?? "").components(separatedBy: " and ")).subtracting([""])
+            guard Self.sameLabels(actions, old: labels, fresh: fresh, overlay: overlay.state), asked.isSubset(of: confirmed) else {
+                return .acted(failure: ActionExecutor.elementChanged, ms: 0)
+            }
+            runLabels = fresh
+        }
+        let shown = overlay.state
+        if actions.contains(where: \.readsText) { readText = true }
+        // Each press reads the live title of what it lands on and refuses a guarded one nobody confirmed.
+        executor.pressGuard = PressGuard(goal: goal, confirmed: confirmed)
+        let acting = now()
+        let failure = await executeCancellable(actions, labels: runLabels, tabs: observation.tabs)
+        let ms = Self.ms(acting.duration(to: now()))
+        executor.pressGuard = nil
+        // Only a batch that ran clean left the task's page in front; a failed one may not have navigated.
+        if failure == nil, stepActions.contains(where: Self.navigates) { markTaskTab = true }
+        // Badges or a grid are only valid for the screen they were drawn on: once a batch has acted, hide them so the
+        // next observation walks the screen afresh (a `.label` click leaves them up, and the badge map would otherwise
+        // be reused). One this batch just drew (e.g. "show numbers") stays, and a batch with no actions (or only
+        // `look`) changed nothing.
+        if !stepActions.isEmpty && !stepActions.allSatisfy({ $0 == .look }) && shown != .none && overlay.state == shown { overlay.hide() }
+        return .acted(failure: failure, ms: ms)
+    }
+
     /// Whether every label number `actions` use still has the same title and role on `fresh` as on `old`. A grid cell
     /// (`numbered` while a grid is shown) names a place, not a label.
     static func sameLabels(_ actions: [Action], old: [Int: UIElementInfo], fresh: [Int: UIElementInfo], overlay: OverlayState) -> Bool {
@@ -588,13 +614,13 @@ public enum TaskOutcome: Equatable, Sendable {
     }
 
     /// Records on the last History step whether the screen it left differs from the one it acted on.
-    private func markScreenChange(from acted: ScreenObservation, to now: ScreenObservation) {
+    func markScreenChange(from acted: ScreenObservation, to now: ScreenObservation) {
         guard !isCancelled, let last = history.indices.last else { return }
         history[last].screenChanged = !Settle.same(acted, now)
     }
 
     /// Starts timing a settle: clears the observation time and takes the overlays the last step left open.
-    private func beginSettle() -> ContinuousClock.Instant {
+    func beginSettle() -> ContinuousClock.Instant {
         observedMs = 0
         pendingSurfaces = harness?.takeOpenSurfaces() ?? []
         return ContinuousClock.now
@@ -603,19 +629,19 @@ public enum TaskOutcome: Equatable, Sendable {
     nonisolated static func ms(_ d: Duration) -> Int { Int(d / .milliseconds(1)) }
 
     /// The model call's own deadline, which sizes the retry budget.
-    private var callDeadline: Duration {
+    var callDeadline: Duration {
         .milliseconds(config.effectiveBackend == .local ? config.localLlmDeadlineMs : config.llmDeadlineMs)
     }
 
     /// Adds a step to `history`; `names` are the label titles on its screen (see `stepNames`).
-    private func record(_ step: StepRecord, names: [Int: String] = [:]) {
+    func record(_ step: StepRecord, names: [Int: String] = [:]) {
         history.append(step)
         stepNames.append(names)
     }
 
     /// Saves the task as a route when it ended `done` after at least `RouteMemory.minSteps` clean steps; a follow-up
     /// saves nothing. The store writes in the background, so this never waits for or fails the task.
-    private func saveRoute() {
+    func saveRoute() {
         guard let routes, !runIsFollowUp else { return }
         guard let route = RouteMemory.route(goal: runGoal, url: lastSeen?.url, history: history, names: stepNames,
                                             savedAt: Date()) else { return }
@@ -649,7 +675,7 @@ public enum TaskOutcome: Equatable, Sendable {
     }
 
     /// Steps that open or load a page in the browser: the tab they leave in front is the task's.
-    nonisolated private static func navigates(_ action: Action) -> Bool {
+    nonisolated static func navigates(_ action: Action) -> Bool {
         switch action {
         case .openURL, .search, .searchSite: true
         default: false
@@ -662,7 +688,7 @@ public enum TaskOutcome: Equatable, Sendable {
     /// A browser first seen late (not in front at the task's first observation) may still be listing its windows and
     /// tabs one at a time, as a cold launch or session restore does. It is read once more after a short pause and
     /// the union of the two reads is the baseline; no step runs in between, so nothing the task opened is in it.
-    private func annotateTabs(_ observation: inout ScreenObservation) async {
+    func annotateTabs(_ observation: inout ScreenObservation) async {
         // Only the task's first observation shows the browser the user had in front; any other is a late arrival.
         let atStart = atTaskStart
         atTaskStart = false
@@ -803,8 +829,8 @@ public enum TaskOutcome: Equatable, Sendable {
     /// One observation, run off the main actor (an AX walk can take up to its budget, ~1-2 s on a busy page),
     /// and how long it took in milliseconds. The overlay state and screen rects are read here, on the main actor.
     /// `reuse` lets the native walk be the kept one (see `ScreenObserver.observe`); only `settle` asks for it.
-    private func observeTimed(mode: Mode, readings: [String] = [], found: UIElementInfo? = nil,
-                              reuse: Bool = false) async -> (result: Observed, ms: Int, fromHarness: Bool) {
+    func observeTimed(mode: Mode, readings: [String] = [], found: UIElementInfo? = nil,
+                      reuse: Bool = false) async -> (result: Observed, ms: Int, fromHarness: Bool) {
         let observer = self.observer
         let state = overlay.state
         let screens = observer.screenRects()
@@ -846,15 +872,16 @@ public enum TaskOutcome: Equatable, Sendable {
     /// Races the capture against the deadline and against `cancel()`. ScreenCaptureKit cannot be cancelled and can
     /// hang, so the loser is never awaited: whichever finishes first resumes the one continuation, and a later
     /// finisher finds the wait already ended. A capture that loses counts as `.failed`.
-    private func captureCancellable(badges: [Int: UIElementInfo]) async -> ScreenshotResult {
-        guard let provider = screenshots, !isCancelled else { return .failed }
+    func captureCancellable(badges: [Int: UIElementInfo], from source: (any ScreenshotProviding)? = nil,
+                            maxSide: CGFloat? = nil) async -> ScreenshotResult {
+        guard let provider = source ?? screenshots, !isCancelled else { return .failed }
         captureWaitID += 1
         let id = captureWaitID
         let deadline = captureDeadline
         let result = await withCheckedContinuation { (wait: CheckedContinuation<ScreenshotResult, Never>) in
             captureWait = wait
             Task { @MainActor [weak self] in
-                let shot = await provider.capture(badges: badges)
+                let shot = if let maxSide { await provider.capture(badges: badges, maxSide: maxSide) } else { await provider.capture(badges: badges) }
                 self?.endCaptureWait(id: id, with: shot)
             }
             Task { @MainActor [weak self] in
@@ -873,7 +900,7 @@ public enum TaskOutcome: Equatable, Sendable {
 
     /// Pauses the task until the user answers, `cancel()` is called or `timeout` passes (nil for the last two). The
     /// timeout runs on the injected `sleep`; its task is cancelled once the wait ends.
-    private func awaitAnswer(_ kind: AnswerKind, timeout: Duration) async -> String? {
+    func awaitAnswer(_ kind: AnswerKind, timeout: Duration) async -> String? {
         guard !isCancelled else { return nil }
         answerWaitID += 1
         let id = answerWaitID
@@ -940,7 +967,7 @@ public enum TaskOutcome: Equatable, Sendable {
         }
     }
 
-    private func executeCancellable(_ actions: [Action], labels: [Int: UIElementInfo], tabs: TabListing?) async -> String? {
+    func executeCancellable(_ actions: [Action], labels: [Int: UIElementInfo], tabs: TabListing?) async -> String? {
         let executor = self.executor
         var failure: String?
         await runCancellable { failure = await executor.execute(actions, labels: labels, tabs: tabs) }
@@ -948,15 +975,17 @@ public enum TaskOutcome: Equatable, Sendable {
     }
 
     /// Runs `body` in a child task that `cancel()` (or cancelling the caller) cancels.
-    private func runCancellable(_ body: @escaping @MainActor () async -> Void) async {
+    func runCancellable(_ body: @escaping @MainActor () async -> Void) async {
         let task = Task { @MainActor in await body() }
+        // A nested call (an action run while a conversation turn streams) hands `cancel()` back the outer task.
+        let outer = inFlight
         inFlight = task
-        defer { inFlight = nil }
+        defer { inFlight = outer }
         if cancelled { task.cancel() }
         await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
     }
 
-    private func hasImage(_ v: VisionInput?) -> Bool { if case .image? = v { return true } else { return false } }
+    func hasImage(_ v: VisionInput?) -> Bool { if case .image? = v { return true } else { return false } }
 
     static func stoppedHUD(_ intent: String) -> String { intent.isEmpty ? PipelineText.stopped : "stopped: \(intent)" }
 
@@ -991,7 +1020,7 @@ public enum TaskOutcome: Equatable, Sendable {
     }
 
     /// Reports what the task is doing now. Until the first step starts the board row shows the same words.
-    private func setPhase(_ phase: TaskPhase) {
+    func setPhase(_ phase: TaskPhase) {
         guard trail.phase != phase else { return }
         trail.phase = phase
         onTrail?(trail)
@@ -999,7 +1028,7 @@ public enum TaskOutcome: Equatable, Sendable {
     }
 
     /// `hud` overrides the outcome's usual finish line.
-    private func finish(_ outcome: TaskOutcome, hud: String? = nil) async -> TaskOutcome {
+    func finish(_ outcome: TaskOutcome, hud: String? = nil) async -> TaskOutcome {
         // Spec Safety: a held mouse button is released on any exit; a successful `done` keeps what it did.
         if case .done = outcome {} else { executor.releaseAll() }
         observer.resetBrowserTokens()
