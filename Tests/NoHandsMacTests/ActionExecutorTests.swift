@@ -450,6 +450,25 @@ private let reload = UIElementInfo(id: 1, frame: CGRect(x: 100, y: 100, width: 8
     #expect(await ex.execute([.listTabs]) == nil && overlay.huds == ["1 Inbox \u{00B7} 2* YouTube \u{00B7} 3 GitHub"])
 }
 
+@MainActor @Test func theNewTabIsTheTabThatJustOpenedElseTheKeyItPressedBefore() async {
+    let (ex, input, ax, _) = make()
+    let newTab = KeyChord(.t, [.command])
+    func strip(_ tabs: [BrowserTab]) { ax.browser = [BrowserWindow(id: "w1", title: "", front: true, tabs: tabs)] }
+    ax.isBrowser = true; ax.front = "Chrome"
+    strip([BrowserTab(id: "t1", title: "Results", active: true)])
+    // No tab has opened: "that tab" says so, "open the new tab" opens one as it always did.
+    #expect(await ex.execute([.goToTab(.newest(orElse: nil))]) == ActionExecutor.noNewTab && ax.selectedTabs.isEmpty)
+    #expect(await ex.execute([.goToTab(.newest(orElse: newTab))]) == nil && input.calls == ["press"] && ax.selectedTabs.isEmpty)
+    // A tab opened behind the one in front: both phrases go to it.
+    strip([BrowserTab(id: "t1", title: "Results", active: true), BrowserTab(id: "t2", title: "Article")])
+    #expect(await ex.execute([.goToTab(.newest(orElse: nil))]) == nil && ax.selectedTabs == ["t2"])
+    #expect(await ex.execute([.goToTab(.newest(orElse: newTab))]) == nil && ax.selectedTabs == ["t2", "t2"] && input.calls == ["press"])
+    // Outside a browser the phrase is still the new-tab key.
+    ax.isBrowser = false
+    #expect(await ex.execute([.goToTab(.newest(orElse: newTab))]) == nil && input.calls == ["press", "press"])
+    #expect(await ex.execute([.goToTab(.newest(orElse: nil))]) == ActionExecutor.noBrowser)
+}
+
 @MainActor @Test func aSpokenStopDuringTheTabReadKeepsTheTabUnpressed() async {
     let (ex, _, ax, _) = make()
     ax.isBrowser = true; ax.front = "Chrome"

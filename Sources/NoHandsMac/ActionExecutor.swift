@@ -42,7 +42,7 @@ public protocol ElementProviding: Sendable {
     /// Whether the frontmost app is a web browser (its address bar searches the web).
     func frontmostIsBrowser() -> Bool
     /// The frontmost browser's name and its windows and tabs, with opaque ids that stay the same for the same window
-    /// or tab until `resetBrowserTokens()`; nil when the frontmost app is not a browser. The name is of the app
+    /// or tab, across commands and tasks (NH-235); nil when the frontmost app is not a browser. The name is of the app
     /// the windows were read from.
     func browserWindows() -> (app: String, windows: [BrowserWindow])?
     /// Closes the tab or window `id` names with its own close button. `.noControl` when it has none.
@@ -54,7 +54,7 @@ public protocol ElementProviding: Sendable {
     /// Whether the tab `id` belongs to the frontmost app and to that app's focused window: the only place a
     /// keyboard shortcut reaches it.
     func browserTabIsInFrontWindow(id: String) -> Bool
-    /// Forgets the ids handed out (the end of a task).
+    /// The start or end of a task: ids not used for longest may be forgotten. An id is never reused for another element.
     func resetBrowserTokens()
     /// Whether the frontmost app's focused element takes typed text (never a password field).
     func isTextFocused() -> Bool
@@ -216,6 +216,10 @@ extension OverlayController: OverlayPresenting {
     var labelSnapshot: [Int: UIElementInfo]?
     /// The `Tabs:` list the current batch was chosen from; tab and window numbers resolve only against this.
     private var tabSnapshot: TabListing?
+    /// The order tabs opened in (NH-235), fed by every tab read: the executor's, the pipeline's and a task's.
+    private var tabArrivals = TabArrivals()
+    /// Titles of the tabs that opened since `watchTabs` last handed them over.
+    private var openedTabs: [String] = []
     /// Text the model asked to read (`read_*` actions) since the last `takeReadings()`.
     public private(set) var readings: [String] = []
     /// The element the last `findOnPage` scrolled into view, until `takeFound()`.
@@ -736,6 +740,31 @@ extension OverlayController: OverlayPresenting {
     }
 
     static let noBrowser = "no browser in front"
+    static let noNewTab = "no new tab to go to: say list tabs"
+    /// How long after a command the tab strip is read: a tab the command opened is there by then, with its title.
+    static let tabWatchDelay: Duration = .milliseconds(600)
+
+    /// Notes one read of a browser's windows (NH-235): which tabs opened since the read before.
+    func sawTabs(_ windows: [BrowserWindow]) {
+        let opened = tabArrivals.see(windows, now: .now).map { $0.title.isEmpty ? "untitled" : $0.title }
+        openedTabs = Array((openedTabs + opened).suffix(RecentMemory.tabLimit))
+    }
+
+    /// Reads the front browser's tabs in the background after `delay` (nothing when no browser is in front by then),
+    /// then hands `opened` the titles of the tabs that opened since the last call, a task's reads included. Titles
+    /// are page text: for the model request only, never a log.
+    func watchTabs(after delay: Duration = ActionExecutor.tabWatchDelay, opened: @escaping @MainActor ([String]) -> Void = { _ in }) {
+        let ax = self.ax
+        Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            let read = await Task.detached { ax.browserWindows() }.value
+            guard let self else { return }
+            if let read { self.sawTabs(read.windows) }
+            let titles = self.openedTabs
+            self.openedTabs = []
+            if !titles.isEmpty { opened(titles) }
+        }
+    }
 
     /// The front window of the front browser and its tabs in strip order, read off the main actor (the read can take its
     /// whole budget). nil when the front app is not a browser. Tab titles are page text: callers show them on the
@@ -743,6 +772,7 @@ extension OverlayController: OverlayPresenting {
     private func readFrontTabs() async -> (app: String, window: BrowserWindow?)? {
         let ax = self.ax
         guard let read = await Task.detached(operation: { ax.browserWindows() }).value else { return nil }
+        sawTabs(read.windows)
         return (read.app, read.windows.first(where: \.front) ?? read.windows.first)
     }
 
@@ -750,19 +780,28 @@ extension OverlayController: OverlayPresenting {
     /// (no read, works in Firefox); the rest read the strip and press the tab. Only in a browser, so "tab 3" never
     /// presses command-3 in Finder or Xcode.
     private func goToTab(_ target: TabTarget) async throws -> String? {
-        guard ax.frontmostIsBrowser() else { return Self.noBrowser }
-        if let chord = TabMatch.chord(for: target) {
+        // "open the new tab" is the new-tab key when it can't mean a tab that just opened (NH-235): outside a browser,
+        // with a hidden strip, or when none opened.
+        var otherwise: KeyChord?
+        if case .newest(let chord) = target { otherwise = chord }
+        func press(_ chord: KeyChord) throws -> String? {
             try input.press(chord)
             hideStaleOverlay()
             return nil
         }
+        guard ax.frontmostIsBrowser() else { return try otherwise.map(press) ?? Self.noBrowser }
+        if let chord = TabMatch.chord(for: target) { return try press(chord) }
         guard let (app, window) = await readFrontTabs() else { return Self.noBrowser }
         // A spoken stop during the read must not let the press go out.
         if Task.isCancelled { return Self.cancelled }
-        guard let window, !window.tabs.isEmpty else { return "can't read the tabs in \(app)" }
+        guard let window, !window.tabs.isEmpty else { return try otherwise.map(press) ?? "can't read the tabs in \(app)" }
         let tabs = window.tabs
         let index: Int
         switch target {
+        case .newest:
+            let since = otherwise == nil ? nil : ContinuousClock.now - TabArrivals.fresh
+            guard let match = tabArrivals.newest(in: tabs, since: since) else { return try otherwise.map(press) ?? Self.noNewTab }
+            index = match
         case .number(let n):
             guard n <= tabs.count else { return window.complete ? "only \(tabs.count) tab\(tabs.count == 1 ? "" : "s")" : "can't read that far in \(app)" }
             index = n - 1

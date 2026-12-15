@@ -60,6 +60,10 @@ import NoHandsCore
     /// alone; a task that is not a follow-up, a mode change and a backend switch replace or clear it.
     private var lastTask: EarlierTask?
     private var lastTaskEnded = ContinuousClock.now
+    /// The last few commands of any kind (NH-235), for the next model request. A pause and a backend switch clear it.
+    private var recent = RecentMemory()
+    /// What the next model request would be told was just done.
+    var recentCommands: [RecentCommand] { recent.recalled(now: .now) }
     /// Bumped by `replaceRunner`; a task that started under another value must not keep its result as memory.
     private var runnerGeneration = 0
     private let harness: (any DesktopHarness)?
@@ -421,7 +425,15 @@ import NoHandsCore
         known.setScreens(ax.screenRectsCG())
         known.setRunning(KnownTargetSources.runningAppNames())
         Task.detached { known.setInstalled(KnownTargetSources.installedAppNames()) }
+        // The tabs a browser has now are not new (NH-235): read them at start and each time an app comes to the front.
+        if config.recentMemory { executor.watchTabs(after: .zero) }
         guard appWatchers.isEmpty else { return }
+        if config.recentMemory {
+            appWatchers.append(NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.executor.watchTabs() }
+            })
+        }
         appWatchers.append(NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { known.setScreens(ax.screenRectsCG()) }
@@ -452,6 +464,7 @@ import NoHandsCore
     func replaceRunner(_ new: TaskRunner) {
         new.packs = packs
         lastTask = nil
+        recent.clear()
         runnerGeneration += 1
         if activeTask == nil { runner = new; pendingRunner = nil } else { pendingRunner = new }
     }
@@ -796,6 +809,7 @@ import NoHandsCore
     public func stop() {
         stopGeneration += 1
         lastTask = nil
+        recent.clear()
         stopped = true
         closePick(.stopped(PipelineText.cancelled))
         speaker?.cut()
@@ -1154,6 +1168,7 @@ import NoHandsCore
             // (a grammar phrase, not the speaker's words; NH-191).
             let nearMiss = modeBefore == .command ? self.nearMiss(text, textFocused: textFocused) : nil
             let began = Date(), clock = ContinuousClock.now
+            let app = ax.frontmostAppName()
             let failure = await executor.execute(actions, files: .spoken)
             if failure == nil { knownTargets.refresh(after: actions, ax: ax) }
             let offer = failure == nil ? executor.takeFileOffer() : nil
@@ -1170,6 +1185,7 @@ import NoHandsCore
                 recordCommand(.grammar(date: began, phrase: text, action: described,
                                        failure: failure.map(FileRefusal.redacted),
                                        durationMs: CommandLogEntry.milliseconds(clock.duration(to: .now))))
+                remember(text, actions, failure: failure, app: app)
             }
             let reading = executor.takeReadings().first   // "is it playing" answers on the row
             if let failure {
@@ -1300,6 +1316,8 @@ import NoHandsCore
         _ = await runner.takeUsage()   // a cancelled earlier task's calls must not count here
         let began = Date(), clock = ContinuousClock.now
         let earlier = FollowUp.memory(lastTask, endedAt: lastTaskEnded, now: .now, windowMs: config.followUpWindowMs, goal: pending.goal)
+        let before = recentCommands
+        let app = ax.frontmostAppName()
         let generation = runnerGeneration, stops = stopGeneration
         tookOver = false
         steeredJob = nil
@@ -1307,14 +1325,14 @@ import NoHandsCore
         let outcome: TaskOutcome
         if pausable {
             outcome = await watchingTask(row: id, text: text, runner: runner) {
-                await runner.run(goal: pending.goal, mode: mode, earlier: earlier)
+                await runner.run(goal: pending.goal, mode: mode, earlier: earlier, recent: before)
             }
         } else {
             outcome = await executor.watchingForTakeover(row: id, text: text, stop: { [weak self] in
                 self?.tookOver = true   // the watch calls this only when the user took over
                 runner.cancel()
             }) {
-                await runner.run(goal: pending.goal, mode: mode, earlier: earlier)
+                await runner.run(goal: pending.goal, mode: mode, earlier: earlier, recent: before)
             }
         }
         // Words added to the task that it ended before sending (its reply in flight was the last): held, to run next,
@@ -1327,6 +1345,7 @@ import NoHandsCore
             lastTask = nil   // a backend switch or a pause during the run ends the conversation
         } else if let kept = runner.lastTask {
             lastTask = kept; lastTaskEnded = .now
+            remember(.task(goal: pending.goal, steps: runner.stepsRun, result: kept.result, app: app ?? ""))
         } else if earlier == nil {
             lastTask = nil   // a new request that was ignored or failed replaces the old memory; a follow-up leaves it (and its end time)
         }
@@ -1372,8 +1391,12 @@ import NoHandsCore
         case .yes:
             var failure = notInFront(held)
             if failure == nil {
-                if canExecute { ran = true; failure = await executor.execute(held.actions, files: .spoken) }
-                else { failure = ActionExecutor.cancelled }
+                if canExecute {
+                    ran = true
+                    let app = ax.frontmostAppName()
+                    failure = await executor.execute(held.actions, files: .spoken)
+                    remember(text, held.actions, failure: failure, app: app)
+                } else { failure = ActionExecutor.cancelled }
             }
             if failure == ActionExecutor.cancelled {
                 status = .stopped(PipelineText.stopped); logged = .stopped; kind = "stopped"
@@ -1469,7 +1492,9 @@ import NoHandsCore
             case .execute(let actions):
                 if actions.contains(where: \.readsText) { sawText = true }
                 let began = Date(), clock = ContinuousClock.now
+                let app = ax.frontmostAppName()
                 failure = await executor.execute(actions, files: .macro)
+                remember(phrase, actions, failure: failure, app: app)
                 recordCommand(.grammar(date: began, phrase: phrase, action: PipelineText.describe(actions),
                                        failure: failure.map(FileRefusal.redacted),
                                        durationMs: CommandLogEntry.milliseconds(clock.duration(to: .now))))
@@ -1505,7 +1530,9 @@ import NoHandsCore
                     failure = notInFront(held)
                     if failure == nil, canExecute {
                         let began = Date(), clock = ContinuousClock.now
+                        let app = ax.frontmostAppName()
                         failure = await executor.execute(held.actions, files: .macro)
+                        remember(phrase, held.actions, failure: failure, app: app)
                         recordCommand(.grammar(date: began, phrase: phrase, action: PipelineText.describe(held.actions),
                                                failure: failure.map(FileRefusal.redacted),
                                                durationMs: CommandLogEntry.milliseconds(clock.duration(to: .now))))
@@ -1630,6 +1657,21 @@ import NoHandsCore
 
     private func recordCommand(_ entry: CommandLogEntry) {
         commandLog?.append(entry)
+    }
+
+    /// Keeps a grammar command in the recent memory (NH-235): its words (not when they are text it typed), what ran
+    /// and how it ended, with file names cleared from a failure as in the command log.
+    private func remember(_ phrase: String, _ actions: [Action], failure: String?, app: String?) {
+        remember(.grammar(phrase: phrase, actions: actions, failure: failure.map(FileRefusal.redacted), app: app ?? ""),
+                 watch: SettlePolicy.for(actions) == .full)
+    }
+
+    /// Keeps `command` and, after one that may have loaded something (`watch`), reads the tab strip in the background:
+    /// tabs that opened go on the command as what it caused.
+    private func remember(_ command: RecentCommand, watch: Bool = true) {
+        guard config.recentMemory else { return }
+        let id = recent.record(command, at: .now)
+        if watch { executor.watchTabs { [weak self] titles in self?.recent.opened(tabs: titles, after: id) } }
     }
 
     /// Writes the finished task into the command log: its steps with times, how it ended and its Claude tokens.

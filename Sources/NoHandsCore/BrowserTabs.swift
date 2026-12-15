@@ -274,7 +274,7 @@ public enum TabMatch {
         switch target {
         case .number(let n): return digits.indices.contains(n - 1) ? KeyChord(digits[n - 1], [.command]) : nil
         case .last: return KeyChord(.nine, [.command])
-        case .named: return nil
+        case .named, .newest: return nil
         }
     }
 

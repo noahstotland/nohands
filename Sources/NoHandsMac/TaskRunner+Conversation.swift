@@ -124,7 +124,7 @@ extension TaskRunner {
         if picture == nil { picture = await conversationPicture(observation) }
         if isCancelled { return .ended(await finish(.stopped)) }
         var pending = PendingTurn(request: StepRequest(goal: goal, step: startStep + 1, maxSteps: maxSteps, history: history, observation: observation,
-                                                       vision: picture, earlier: earlier, pastRoute: lastMatched))
+                                                       vision: picture, earlier: earlier, pastRoute: lastMatched, recent: runRecent))
         var repeats = RepeatDetector(limit: 3)
         var badReplies = 0
         var askedAgainForMedia = false

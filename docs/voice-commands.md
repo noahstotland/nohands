@@ -23,6 +23,8 @@ Everything NoHands understands without a model. Anything else goes to Claude or 
 | `go back`, `go forward`, `next tab`, `previous tab` | Browser and tab navigation |
 | `tab 3`, `tab number 3`, `switch to tab 3`, `go to tab 3`, `first tab`, `last tab` | Tab 1 to 99; outside a browser `no browser in front` |
 | `switch to the YouTube tab`, `go to the YouTube tab`, `open the YouTube tab` | Tab by title; miss: `no tab called …` |
+| `open that tab`, `switch to that tab`, `go to the latest tab`, `open the newest tab`, `the most recent tab`, `go to the tab that just opened`, `go to the new tab`, `switch to the new tab` | The tab that opened last, as NoHands saw it open after a command or a task (a link that opened in a new tab). None, or it is already in front: `no new tab to go to: say list tabs`. Needs `recentMemory` |
+| `open the new tab` | That same tab when it opened in the last 2 minutes and is not in front; otherwise a new tab, as before. `open a new tab` and `new tab` always open one |
 | `close the other tabs`, `close other tabs`, `close all other tabs` | Close Other Tabs menu item; none (Chrome): `no Close Other Tabs menu item in …` |
 | `list tabs`, `list the tabs`, `list my tabs` | Board line for a few seconds: `1 YouTube · 2* Inbox · 3 GitHub` |
 | `go to <site>` | Site or domain in the default browser; other text goes to the address bar |
@@ -112,7 +114,7 @@ Details: `docs/superpowers/specs/2026-11-16-nh-58-open-files-design.md`, `docs/s
 
 ## Per-app commands
 
-An app can have phrases that work only while it is in front and win on a shared phrase. Leading `open`, `go to` and `a` / `the` are ignored in lookup (`open a new tab`, `go to the new tab`, `new tab` are the same); where the app lacks the phrase, `open <phrase>` (two or more words) runs the global one (`open a new tab` presses command-T). A phrase can also start with a lead some apps define (Slack's `jump to <name>`). Each app adds its rows below. Details: `docs/superpowers/specs/2026-11-15-nh-76-per-app-commands-design.md`.
+An app can have phrases that work only while it is in front and win on a shared phrase. Leading `open`, `go to` and `a` / `the` are ignored in lookup (`open a new tab`, `go to a new tab`, `new tab` are the same; `open the new tab` first looks for a tab that just opened, see the tab rows above, and falls back to the app's own `new tab` key, as `go to the new tab` does in an app whose pack has that phrase); where the app lacks the phrase, `open <phrase>` (two or more words) runs the global one (`open a new tab` presses command-T). A phrase can also start with a lead some apps define (Slack's `jump to <name>`). Each app adds its rows below. Details: `docs/superpowers/specs/2026-11-15-nh-76-per-app-commands-design.md`.
 
 | App | Say | Does |
 |---|---|---|

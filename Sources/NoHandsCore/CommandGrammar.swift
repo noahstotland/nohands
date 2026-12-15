@@ -245,6 +245,51 @@ public struct CommandGrammar: Sendable {
     }
 
     func matchRules(_ transcript: String, frontmost bundleID: String?, textFocused: Bool, stop: Bool) -> GrammarMatch? {
+        let hit = tableRules(transcript, frontmost: bundleID, textFocused: textFocused, stop: stop)
+        guard !stop, let reference = Self.newestTabReference(Self.normalize(transcript)) else { return hit }
+        // "open the new tab" pressed the new-tab key before NH-235, and still does when no tab has just opened: the key
+        // rides along. A pack's own action for the phrase is kept as it is.
+        if reference == .theNew, let hit {
+            if hit.actions.count == 1, case .pressKey(let chord) = hit.actions[0], hit.confirm == nil {
+                return GrammarMatch(actions: [.goToTab(.newest(orElse: chord))], confirm: nil, bundleID: hit.bundleID)
+            }
+            if hit.bundleID != nil { return hit }
+        }
+        return GrammarMatch(actions: [.goToTab(.newest(orElse: nil))], confirm: nil, bundleID: nil)
+    }
+
+    enum NewestTab { case newest, theNew }
+    private static let newestTabPhrases: Set<String> = [
+        "latest tab", "newest tab", "most recent tab", "tab that just opened", "tab that was just opened",
+        "tab you just opened", "tab i just opened",
+    ]
+
+    /// Words that mean the tab that opened last (NH-235), by how they point at it. A demonstrative after a lead ("open
+    /// that tab", "switch to that new tab") and a definite description of recency ("go to the latest tab", "open the
+    /// tab that just opened") are `.newest`. "the new tab" after a lead is `.theNew`: the definite article says the tab
+    /// exists, but the phrase also opened a tab before. An indefinite "open a new tab" and a bare "new tab" ask for a
+    /// tab to be made and are neither; a bare "latest tab" stays a near miss of "last tab". The recognizer doubles a
+    /// hesitated article ("open the the latest tab"), so every leading "the" and "that" is dropped.
+    static func newestTabReference(_ tokens: [String]) -> NewestTab? {
+        var rest = tokens[...]
+        var lead = true
+        if rest.starts(with: ["switch", "to"]) || rest.starts(with: ["go", "to"]) { rest = rest.dropFirst(2) }
+        else if rest.first == "open" { rest = rest.dropFirst() }
+        else { lead = false }
+        var definite = false, demonstrative = false
+        while let word = rest.first, word == "the" || word == "that" {
+            definite = true
+            if word == "that" { demonstrative = true }
+            rest = rest.dropFirst()
+        }
+        let words = rest.joined(separator: " ")
+        if newestTabPhrases.contains(words) { return lead || definite ? .newest : nil }
+        guard lead, definite else { return nil }
+        if demonstrative, words == "tab" || words == "new tab" { return .newest }
+        return words == "new tab" ? .theNew : nil
+    }
+
+    func tableRules(_ transcript: String, frontmost bundleID: String?, textFocused: Bool, stop: Bool) -> GrammarMatch? {
         let tokens = Self.normalize(transcript)
         guard !tokens.isEmpty else { return nil }
         let whole = tokens.joined(separator: " ")
