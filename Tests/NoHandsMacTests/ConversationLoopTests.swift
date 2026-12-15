@@ -262,14 +262,39 @@ private let done = (name: "done", input: #"{"summary":"Typed both"}"#)
         #expect(!bodies[1].contains("The user said while you worked"))
         #expect(bodies[2].contains("The user said while you worked") == (words != nil), "\(words ?? "-")")
     }
-    // The reply in flight ends the task: the words were never sent and stay for the pipeline to run as a request.
-    let claude = ScriptedClaude([.calls([typeA]), .late([done])])
-    let r = runner(claude, input: FakeInput())
-    let task = Task { await r.run(goal: "type alpha", mode: .command) }
-    await until { await claude.bodies.count == 2 }
-    r.steer("also type beta", cancelStep: false)
-    #expect(await task.value == .done("Typed both") && r.steered == ["also type beta"])
-    #expect((await claude.bodies).count == 2)
+}
+
+private struct NoASR: Transcribing { func transcribe(_ samples: [Float]) async throws -> String { "" } }
+
+@MainActor @Test func wordsATaskEndedBeforeSendingRunAfterItUnlessStopped() async {
+    let typeC = (name: "act", input: #"{"kind":"type_text","text":"gamma"}"#)
+    // (a stop after the added words, what was typed, turns sent)
+    let table: [(Bool, [String], Int)] = [(false, ["type:alpha", "type:gamma"], 4), (true, ["type:alpha"], 2)]
+    for (stop, typed, turns) in table {
+        // The reply in flight when the words come ends the task; they then run as the next request.
+        let claude = ScriptedClaude([.calls([typeA]), .late([done]), .calls([typeC]), .calls([done])])
+        let input = FakeInput(), ax = FakeElements(), overlay = FakeOverlay()
+        ax.front = "Safari"
+        var config = AppConfig()
+        config.intentBackend = .claude
+        config.anthropicAPIKey = "test-key"
+        config.confirmDone = false
+        let executor = ActionExecutor(input: input, ax: ax, overlay: overlay, config: config, frontTimeout: .milliseconds(100))
+        let observer = ScreenObserver(ax: ax, maxElements: config.maxObservedElements)
+        let r = TaskRunner(config: config, resolver: claude, executor: executor, observer: observer, overlay: overlay,
+                           sleep: { _ in }, screenshots: FakeScreenshots())
+        let p = VoicePipeline(config: config, transcriber: NoASR(), resolver: claude, executor: executor, overlay: overlay,
+                              ax: ax, observer: observer, taskRunner: r)
+        await p.handle(transcript: "fill the form with the first word", trace: LatencyTrace())
+        await until { await claude.bodies.count == 2 }
+        await p.handle(transcript: "also add gamma at the end", trace: LatencyTrace())
+        #expect(overlay.reports.contains { $0.status == .done(TaskRunner.addedToTask) }, "\(stop)")
+        if stop { await p.handle(transcript: "stop", trace: LatencyTrace()) }
+        await p.waitForTask()
+        #expect(input.calls.filter { $0.hasPrefix("type:") } == typed, "\(stop)")
+        let bodies = await claude.bodies
+        #expect(bodies.count == turns && (turns < 3 || bodies[2].contains("also add gamma at the end")), "\(stop)")
+    }
 }
 
 @MainActor @Test func aTakeoverPausesTheTaskAndContinueResumesItOnAFreshScreen() async {

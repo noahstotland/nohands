@@ -316,15 +316,15 @@ import NoHandsCore
     /// dropped as a held job is on a stop.
     private func handledByStopLane(_ text: String, trace: LatencyTrace, row: Int?) -> Bool {
         guard let barrier = releasedStop, let at = trace.speechEnd else { return false }
-        if at == barrier {
-            releasedStop = nil
+        guard at <= barrier else { releasedStop = nil; return false }
+        // The released stop itself, or a stop said just before it (two stops while the task unwound): absorbed.
+        if at == barrier || attention.isStop(text, busy: true) {
+            if at == barrier { releasedStop = nil }
             executor.releaseHeldButton()
+            if let row { overlay.report(row, text: text, status: .stopped(PipelineText.stopping)) }
             PipelineLog.utterance(trace: trace, transcript: text, outcome: "stop (already stopped)", detail: "stop (already stopped)")
             return true
         }
-        guard at < barrier else { releasedStop = nil; return false }
-        // A stop said just before it (two stops while the task unwound) is absorbed too.
-        if attention.isStop(text, busy: true) { executor.releaseHeldButton(); return true }
         overlay.report(row ?? newPromptID(), text: text, status: .stopped(PipelineText.dropped))
         PipelineLog.utterance(trace: trace, transcript: text, outcome: "dropped", detail: "dropped")
         return true
