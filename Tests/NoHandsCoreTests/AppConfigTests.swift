@@ -235,6 +235,14 @@ import Foundation
     }
 }
 
+@Test func confirmDoneIsOnUnlessTheConfigSaysFalse() throws {
+    let table: [(String?, Bool)] = [(nil, true), (#"{"confirmDone":false}"#, false), (#"{"confirmDone":true}"#, true),
+                                    (#"{"confirmDone":"no"}"#, true), (#"{"confirmDone":null}"#, true)]
+    for (json, expected) in table {
+        #expect(try AppConfig.load(from: json.map { Data($0.utf8) }, environment: [:]).confirmDone == expected, "\(json ?? "nil")")
+    }
+}
+
 @Test func pointerGlideAndTakeoverKeysDefaultAndClamp() throws {
     let table: [(json: String?, glide: Int, stops: Bool)] = [
         (nil, 100, true), (#"{"pointerGlideMs":0,"stopOnUserInput":false}"#, 0, false),

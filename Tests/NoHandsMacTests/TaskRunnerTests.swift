@@ -19,6 +19,9 @@ private final class FakeResolver: IntentResolving, @unchecked Sendable {
         await onPlan?()
         return try planResult.get()
     }
+    /// What `takeRetryAfter` hands out once after each failed call.
+    var retryAfter: Duration?
+    func takeRetryAfter() async -> Duration? { retryAfter }
     init(_ steps: [IntentStep]) { self.steps = steps.map { .success($0) } }
     init(results: [Result<IntentStep, IntentError>]) { self.steps = results }
     func resolve(_ request: StepRequest) async throws -> IntentStep {
@@ -52,8 +55,11 @@ private func el(_ id: Int, _ title: String, x: CGFloat = 100) -> UIElementInfo {
     var releaseAllCalls: Int { input.calls.filter { $0 == "releaseAll" }.count }
 }
 
+/// `confirmDone` is off unless a test is about it: most tables end on a `done` that carries actions, and the fake
+/// resolver repeats its last step, so a confirm call would run those actions again.
 @MainActor private func rig(_ resolver: FakeResolver, maxSteps: Int = 12, settleMs: Int = 3000,
                             vision: FakeScreenshots? = nil, visionFlag: Bool = true, routes: FakeRouteStore? = nil, routeMemory: Bool = true,
+                            confirmDone: Bool = false,
                             clock: FakeClock = FakeClock(),
                             sleep: @escaping @Sendable (Duration) async -> Void = { _ in }) -> Rig {
     let input = FakeInput(), ax = FakeElements(), overlay = FakeOverlay(), audio = FakeAudio()
@@ -64,12 +70,13 @@ private func el(_ id: Int, _ title: String, x: CGFloat = 100) -> UIElementInfo {
     config.settleMs = settleMs
     config.visionFallback = visionFlag
     config.routeMemory = routeMemory
+    config.confirmDone = confirmDone
     config.intentBackend = .claude
     config.anthropicAPIKey = "test-key"
     let executor = ActionExecutor(input: input, ax: ax, overlay: overlay, config: config, frontTimeout: .milliseconds(100), audio: audio)
     let runner = TaskRunner(config: config, resolver: resolver, executor: executor,
                             observer: ScreenObserver(ax: ax, maxElements: config.maxObservedElements, audio: audio),
-                            overlay: overlay, sleep: sleep, now: { clock.now() }, screenshots: vision, routes: routes)
+                            overlay: overlay, sleep: sleep, now: { clock.now() }, random: { 0 }, screenshots: vision, routes: routes)
     let log = StatusLog()
     runner.onStatus = { log.texts.append($0.text) }
     runner.onTrail = { log.trails.append($0) }
@@ -174,7 +181,7 @@ private func step(_ intent: String, _ status: StepStatus, _ actions: [Action] = 
     #expect(resolver.requests.count == 2)
     let second = resolver.requests[1]
     #expect(second.step == 2)
-    #expect(second.history == [StepRecord(intent: "open search", actions: [.typeText("a")], failure: nil)])
+    #expect(second.history == [StepRecord(intent: "open search", actions: [.typeText("a")], failure: nil, screenChanged: true)])
     #expect(second.observation.elements.map(\.title) == ["Reload", "Search"])
     #expect(r.statuses == ["step 1 · open search", "step 2 · finished", "done · finished (2 steps)"])
 }
@@ -193,7 +200,7 @@ private func step(_ intent: String, _ status: StepStatus, _ actions: [Action] = 
     #expect(outcome == .stuck("gave up"))
     #expect(resolver.requests.count == 2)
     #expect(resolver.requests[1].history == [StepRecord(intent: "open it", actions: [.openApp("Nope")],
-                                                        failure: "no app named Nope")])
+                                                        failure: "no app named Nope", screenChanged: false)])
     #expect(r.statuses == ["step 1 · open it", "step 1 · open it ✗ no app named Nope", "stuck: gave up (1 step)"])
 }
 
@@ -253,10 +260,12 @@ private func step(_ intent: String, _ status: StepStatus, _ actions: [Action] = 
     #expect(r.releaseAllCalls == 1)
 }
 
+private let retryRow = "step 1 · \(TaskRunner.retrying)"
+
 @MainActor @Test func resolverErrorIsFailedWithHUDText() async {
     let r = rig(FakeResolver(results: [.failure(.timeout)]))
     #expect(await r.runner.run(goal: "x", mode: .command) == .failed("timed out"))
-    #expect(r.statuses == ["timed out"])
+    #expect(r.statuses == [retryRow, retryRow, "timed out"])   // two retries, then the HUD
     #expect(r.releaseAllCalls == 1)
 }
 
@@ -284,7 +293,7 @@ private func step(_ intent: String, _ status: StepStatus, _ actions: [Action] = 
     ax.front = "Chrome"
     let clock = FakeClock()
     let counter = SleepCounter()
-    var config = AppConfig(); config.settleMs = 3000
+    var config = AppConfig(); config.settleMs = 3000; config.confirmDone = false
     let overlay = FakeOverlay()
     let executor = ActionExecutor(input: FakeInput(), ax: ax, overlay: overlay, config: config)
     let runner = TaskRunner(config: config, resolver: FakeResolver([step("", .done)]), executor: executor,
@@ -301,7 +310,7 @@ private func step(_ intent: String, _ status: StepStatus, _ actions: [Action] = 
     let ax = FakeElements()
     let clock = FakeClock()
     let counter = SleepCounter()
-    var config = AppConfig(); config.settleMs = 1000
+    var config = AppConfig(); config.settleMs = 1000; config.confirmDone = false
     let overlay = FakeOverlay()
     let executor = ActionExecutor(input: FakeInput(), ax: ax, overlay: overlay, config: config)
     let runner = TaskRunner(config: config, resolver: FakeResolver([step("", .done)]), executor: executor,
@@ -336,7 +345,7 @@ private actor SleepCounter {
     #expect(await r.runner.run(goal: "open nope", mode: .command) == .done("opened"))
     #expect(resolver.requests.count == 2)
     #expect(resolver.requests[1].history == [StepRecord(intent: "open it", actions: [.openApp("Nope")],
-                                                        failure: "no app named Nope")])
+                                                        failure: "no app named Nope", screenChanged: false)])
     #expect(r.releaseAllCalls == 0)
 }
 
@@ -370,7 +379,7 @@ private actor SleepCounter {
     #expect(r.input.calls.allSatisfy { $0 == "releaseAll" })   // nothing typed or pressed
     #expect(resolver.requests[1].history == [StepRecord(
         intent: "go to the url", actions: [.pressKey(KeyChord(.w, [.command])), .typeText("cats")],
-        failure: "blocked: command-w not allowed for this request")])
+        failure: "blocked: command-w not allowed for this request", screenChanged: false)])
 }
 
 @MainActor @Test func typedAddressIsOpenedAndMenuBarClicksAreRefused() async {
@@ -394,14 +403,15 @@ private actor SleepCounter {
     #expect(bar.requests[0].observation.elements.map(\.title) == ["Videos", "Edit"])   // the page first
     #expect(b.input.calls.allSatisfy { $0 == "releaseAll" })
     #expect(bar.requests[1].history == [StepRecord(
-        intent: "click edit", actions: [click], failure: "label 2 is the \"Edit\" menu bar item, not a page element")])
+        intent: "click edit", actions: [click], failure: "label 2 is the \"Edit\" menu bar item, not a page element",
+        targets: [2: TargetName(title: "Edit", role: "AXMenuBarItem")], screenChanged: false)])
 }
 
 // MARK: - first observation, badge numbers, mid-task ignore, exit status
 
 @MainActor private func countingRunner(_ resolver: FakeResolver, ax: FakeElements, overlay: FakeOverlay = FakeOverlay(),
                                        sleeps: SleepCounter, clock: FakeClock = FakeClock()) -> TaskRunner {
-    var config = AppConfig(); config.settleMs = 3000
+    var config = AppConfig(); config.settleMs = 3000; config.confirmDone = false
     let executor = ActionExecutor(input: FakeInput(), ax: ax, overlay: overlay, config: config)
     return TaskRunner(config: config, resolver: resolver, executor: executor,
                       observer: ScreenObserver(ax: ax, maxElements: 120), overlay: overlay,
@@ -444,7 +454,7 @@ private actor WalkLog {
     let overlay = FakeOverlay()
     overlay.state = .labels([7: el(7, "Save", x: 300), 9: el(9, "Open", x: 500)])   // what the badges show
     let input = FakeInput()
-    var config = AppConfig(); config.settleMs = 0
+    var config = AppConfig(); config.settleMs = 0; config.confirmDone = false
     let executor = ActionExecutor(input: input, ax: ax, overlay: overlay, config: config)
     let resolver = FakeResolver([step("click open", .done, [.click(.label(9), button: .left, count: 1)])])
     let runner = TaskRunner(config: config, resolver: resolver, executor: executor,
@@ -477,7 +487,7 @@ private actor WalkLog {
     let clock = FakeClock()
     ax.onWalk = { clock.advance(.milliseconds(300)) }                     // each walk "takes" 300 ms
     let counter = SleepCounter()
-    var config = AppConfig(); config.settleMs = 1000
+    var config = AppConfig(); config.settleMs = 1000; config.confirmDone = false
     let overlay = FakeOverlay()
     let executor = ActionExecutor(input: FakeInput(), ax: ax, overlay: overlay, config: config)
     let runner = TaskRunner(config: config, resolver: FakeResolver([step("", .done)]), executor: executor,
@@ -497,7 +507,7 @@ private actor WalkLog {
     let overlay = FakeOverlay()
     overlay.state = .labels([9: el(9, "Open", x: 500)])
     let input = FakeInput()
-    var config = AppConfig(); config.settleMs = 0
+    var config = AppConfig(); config.settleMs = 0; config.confirmDone = false
     let executor = ActionExecutor(input: input, ax: ax, overlay: overlay, config: config)
     let resolver = FakeResolver([step("click open", .continue, [.click(.label(9), button: .left, count: 1)]),
                                  step("finished", .done)])
@@ -534,6 +544,7 @@ private func harnessSnapshot() -> DesktopSnapshot {
     var config = AppConfig()
     config.settleMs = settleMs
     config.agentDesktopTrace = trace
+    config.confirmDone = false
     config.visionFallback = vision != nil
     config.intentBackend = .claude
     config.anthropicAPIKey = "test-key"
@@ -1234,19 +1245,22 @@ private actor SleepRecorder {
 @MainActor @Test func aDoneTaskSavesItsRouteByNameAndTheStoredRouteReachesTheRequest() async {
     let reload = Action.click(.label(1), button: .left, count: 1)
     let twoSteps = [step("press reload", .continue, [reload]), step("type it", .done, [.typeText("secret words")])]
+    let confirmed = twoSteps + [step("it is typed", .done)]
     let earlier = EarlierTask(goal: "reload page", history: [], result: "done: ok")
-    // (name, steps, earlier, routeMemory, stop mid-task, saved?)
-    let table: [(String, [IntentStep], EarlierTask?, Bool, Bool, Bool)] = [
-        ("done, two clean steps", twoSteps, nil, true, false, true),
-        ("one step", [step("press reload", .done, [reload])], nil, true, false, false),
-        ("stuck", [twoSteps[0], step("hmm", .stuck)], nil, true, false, false),
-        ("stopped", twoSteps, nil, true, true, false),
-        ("follow-up", twoSteps, earlier, true, false, false),
-        ("route memory off", twoSteps, nil, false, false, false),
+    // (name, steps, earlier, routeMemory, confirmDone, stop mid-task, saved?)
+    let table: [(String, [IntentStep], EarlierTask?, Bool, Bool, Bool, Bool)] = [
+        ("done, two clean steps, confirmed", confirmed, nil, true, true, false, true),
+        ("done refuted, then stuck", twoSteps + [step("not typed", .stuck)], nil, true, true, false, false),
+        ("done unconfirmed, the check off", twoSteps, nil, true, false, false, false),
+        ("one step", [step("press reload", .done, [reload]), step("reloaded", .done)], nil, true, true, false, false),
+        ("stuck", [twoSteps[0], step("hmm", .stuck)], nil, true, true, false, false),
+        ("stopped", confirmed, nil, true, true, true, false),
+        ("follow-up", confirmed, earlier, true, true, false, false),
+        ("route memory off", confirmed, nil, false, true, false, false),
     ]
-    for (name, steps, earlier, on, stop, saved) in table {
+    for (name, steps, earlier, on, check, stop, saved) in table {
         let store = FakeRouteStore()
-        let r = rig(FakeResolver(steps), routes: store, routeMemory: on)
+        let r = rig(FakeResolver(steps), routes: store, routeMemory: on, confirmDone: check)
         let runner = r.runner
         if stop { r.resolver.onResolve = { @Sendable n in if n == 2 { await runner.cancel() } } }
         _ = await r.runner.run(goal: "reload the page", mode: .command, earlier: earlier)
@@ -1267,4 +1281,137 @@ private actor SleepRecorder {
         #expect(r.resolver.requests.map(\.pastRoute) == Array(repeating: followUp ? nil : past, count: 2), "follow-up: \(followUp)")
         #expect(r.runner.lastMatched == (followUp ? nil : past))
     }
+}
+
+// MARK: - NH-194: bad replies, retries, confirmed done, alternation, timing
+
+/// Every injected sleep's duration, and whether one has started.
+private final class Sleeps: @unchecked Sendable {
+    private let lock = NSLock()
+    private var log: [Duration] = []
+    var all: [Duration] { lock.withLock { log } }
+    func add(_ d: Duration) { lock.withLock { log.append(d) } }
+}
+
+@MainActor @Test func aReplyThatMustNotRunIsAskedAgainWithTheReason() async {
+    let rejected = IntentError.decode(.rejected(intent: "open it", reason: #"action 2 ("bogus") could not be read"#))
+    let done: Result<IntentStep, IntentError> = .success(step("opened", .done))
+    // (replies, outcome, model calls, the failure the second request's History ends with)
+    let table: [([Result<IntentStep, IntentError>], TaskOutcome, Int, String?)] = [
+        ([.failure(rejected), done], .done("opened"), 2, #"reply not run: action 2 ("bogus") could not be read"#),
+        ([.failure(.decode(.truncated)), done], .done("opened"), 2, "reply not run: reply cut off at the token limit"),
+        ([.failure(rejected), .failure(.decode(.truncated))], .failed(PipelineText.didntCatch), 2, #"reply not run: action 2 ("bogus") could not be read"#),
+        ([.failure(.decode(.refusal))], .failed(PipelineText.didntCatch), 1, nil),
+    ]
+    for (replies, outcome, calls, failure) in table {
+        let r = rig(FakeResolver(results: replies))
+        #expect(await r.runner.run(goal: "open it", mode: .command) == outcome, "\(replies)")
+        #expect(r.resolver.requests.count == calls)
+        #expect(r.resolver.requests.dropFirst().first?.history.last?.failure == failure)
+        #expect(r.resolver.requests.dropFirst().first?.history.last?.actions == (failure == nil ? nil : []))
+        #expect(r.resolver.requests.map(\.step) == Array(1...calls))   // a bad reply uses a step
+    }
+    // On the last step there is no step left to ask again in.
+    let last = rig(FakeResolver(results: [.failure(rejected), done]), maxSteps: 1)
+    #expect(await last.runner.run(goal: "open it", mode: .command) == .stuck(TaskRunner.stepLimit))
+}
+
+@MainActor @Test func transientFailuresAreRetriedInsideTheBudget() async {
+    let done: Result<IntentStep, IntentError> = .success(step("ok", .done))
+    let lost = IntentError.network(URLError(.networkConnectionLost))
+    // (replies, retry-after, ms each call takes, outcome, calls, the retry waits)
+    let table: [([Result<IntentStep, IntentError>], Duration?, Int, TaskOutcome, Int, [Duration])] = [
+        ([.failure(.timeout), done], nil, 0, .done("ok"), 2, [.milliseconds(250)]),
+        ([.failure(lost), done], nil, 0, .done("ok"), 2, [.milliseconds(250)]),
+        ([.failure(.http(429, "")), done], nil, 0, .done("ok"), 2, [.milliseconds(250)]),
+        ([.failure(.http(529, "")), .failure(.http(503, "")), done], nil, 0, .done("ok"), 3, [.milliseconds(250), .milliseconds(500)]),
+        ([.failure(.http(429, "")), done], .seconds(3), 0, .done("ok"), 2, [.seconds(3)]),
+        // Not transient, out of retries, or past the budget: the task fails with the error's HUD.
+        ([.failure(.http(400, "")), done], nil, 0, .failed("LLM error (400)"), 1, []),
+        ([.failure(.noAPIKey), done], nil, 0, .failed(PipelineText.llmOff), 1, []),
+        ([.failure(.timeout), .failure(.timeout), .failure(.timeout), done], nil, 0, .failed("timed out"), 3,
+         [.milliseconds(250), .milliseconds(500)]),
+        ([.failure(.http(429, "")), done], .seconds(20), 0, .failed("LLM error (429)"), 1, []),
+        ([.failure(.timeout), .failure(.timeout), done], nil, 12_000, .failed("timed out"), 2, [.milliseconds(250)]),
+    ]
+    for (replies, after, callMs, outcome, calls, waits) in table {
+        let sleeps = Sleeps(), clock = FakeClock()
+        let resolver = FakeResolver(results: replies)
+        resolver.retryAfter = after
+        resolver.onResolve = { _ in clock.advance(.milliseconds(callMs)) }
+        let r = rig(resolver, settleMs: 0, clock: clock, sleep: { sleeps.add($0) })
+        #expect(await r.runner.run(goal: "x", mode: .command) == outcome, "\(replies)")
+        #expect(resolver.requests.count == calls, "\(replies)")
+        #expect(sleeps.all == waits, "\(replies)")   // the rig's jitter source is fixed at 0
+    }
+}
+
+@MainActor @Test func aStopDuringARetryWaitEndsTheTaskAtOnce() async {
+    let sleeps = Sleeps()
+    let r = rig(FakeResolver(results: [.failure(.http(529, "")), .success(step("late", .done, [.typeText("late")]))]), settleMs: 0,
+                sleep: { d in sleeps.add(d); try? await Task.sleep(for: .seconds(30)) })
+    let runner = r.runner
+    let task = Task { await runner.run(goal: "x", mode: .command) }
+    for _ in 0..<200 where sleeps.all.isEmpty { try? await Task.sleep(for: .milliseconds(10)) }
+    #expect(sleeps.all.count == 1)
+    let stopped = ContinuousClock.now
+    runner.cancel()
+    #expect(await task.value == .stopped)
+    #expect(stopped.duration(to: .now) < .milliseconds(500))
+    #expect(r.resolver.requests.count == 1 && r.typed.isEmpty)
+}
+
+@MainActor @Test func aDoneWithActionsIsConfirmedOnTheNextScreen() async {
+    let reload = Action.click(.label(1), button: .left, count: 1)
+    let claim = step("reloaded", .done, [reload])
+    // (replies, confirmDone, maxSteps, outcome, model calls, clicks)
+    let table: [(String, [IntentStep], Bool, Int, TaskOutcome, Int, Int)] = [
+        ("confirmed", [claim, step("the page is fresh", .done)], true, 12, .done("reloaded"), 2, 1),
+        ("refuted, then done", [claim, step("not yet", .continue, [.typeText("a")]), step("now", .done)], true, 12, .done("now"), 3, 1),
+        ("repeats the claimed actions: confirmed, not run again", [claim], true, 12, .done("reloaded"), 2, 1),
+        ("insists with other actions", [claim, step("again", .done, [.typeText("a")]), step("ok", .done)], true, 12, .done("again"), 3, 1),
+        ("refuted with stuck", [claim, step("cannot", .stuck)], true, 12, .stuck("cannot"), 2, 1),
+        ("no actions: no check", [step("nothing to do", .done)], true, 12, .done("nothing to do"), 1, 0),
+        ("the check off", [claim], false, 12, .done("reloaded"), 1, 1),
+        ("claimed on the last step, confirmed", [claim, step("fresh", .done)], true, 1, .done("reloaded"), 2, 1),
+        ("claimed on the last step, refuted", [claim, step("again", .continue, [reload])], true, 1, .stuck(TaskRunner.stepLimit), 2, 1),
+    ]
+    for (name, replies, check, maxSteps, outcome, calls, clicks) in table {
+        let r = rig(FakeResolver(replies), maxSteps: maxSteps, confirmDone: check)
+        #expect(await r.runner.run(goal: "reload the page", mode: .command) == outcome, "\(name)")
+        #expect(r.resolver.requests.count == calls, "\(name)")
+        #expect(r.input.calls.filter { $0.hasPrefix("click") }.count == clicks, "\(name)")
+        guard check, calls > 1 else { continue }
+        // The confirm request shows the claimed step, aimed at its target, with what the screen did.
+        let claimed = r.resolver.requests[1].history.last
+        #expect(claimed?.claimedDone == true && claimed?.targets == [1: TargetName(title: "Reload", role: "AXButton")], "\(name)")
+        #expect(claimed?.screenChanged != nil, "\(name)")
+        #expect(r.resolver.requests[1].step == min(2, maxSteps), "\(name)")
+    }
+    // The same actions aimed at a label that now names something else are a new step: they run, and are checked again.
+    let renamed = rig(FakeResolver([claim]), confirmDone: true)
+    let ax = renamed.ax
+    renamed.resolver.onResolve = { @Sendable n in if n == 1 { await MainActor.run { ax.elements = [el(1, "Search")] } } }
+    #expect(await renamed.runner.run(goal: "reload the page", mode: .command) == .done("reloaded"))
+    #expect(renamed.resolver.requests.count == 3 && renamed.input.calls.filter { $0.hasPrefix("click") }.count == 2)
+}
+
+@MainActor @Test func goingBackAndForthBetweenTwoBatchesEndsTheTask() async {
+    let a = step("open", .continue, [.scroll(.down, amount: 1)]), b = step("close", .continue, [.scroll(.up, amount: 1)])
+    let r = rig(FakeResolver([a, b, a, b, a, b]))
+    #expect(await r.runner.run(goal: "find it", mode: .command) == .stuck(TaskRunner.alternating))
+    #expect(r.runner.stepsRun == 3 && r.resolver.requests.count == 4)   // the fourth batch never runs
+    // The third request warns before the pattern repeats.
+    #expect(ClaudeRequestBuilder.userMessage(request: r.resolver.requests[3]).contains("Steps 1 to 3 alternate"))
+}
+
+@MainActor @Test func eachStepRecordsWhereItsTimeWent() async {
+    let clock = FakeClock()
+    let resolver = FakeResolver([step("a", .continue, [.typeText("a")]), step("b", .done, [.typeText("b")])])
+    resolver.onResolve = { _ in clock.advance(.milliseconds(900)) }
+    let r = rig(resolver, settleMs: 0, clock: clock)
+    _ = await r.runner.run(goal: "type ab", mode: .command)
+    #expect(r.runner.stepTimings.map(\.modelMs) == [900, 900])
+    #expect(r.runner.stepTimings.map(\.actMs) == [0, 0] && r.runner.stepTimings.map(\.observeMs) == [0, 0])   // the fake clock only moves in the model
+    #expect(r.runner.stepTimings.map(\.settleMs) == r.runner.settleTimes)
 }

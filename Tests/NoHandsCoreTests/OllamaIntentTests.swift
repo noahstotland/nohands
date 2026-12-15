@@ -38,10 +38,12 @@ import Foundation
     }
 }
 
-@Test func ollamaResponseKeepsValidDropsInvalid() throws {
-    let content = #"{"actions":[{"kind":"open_app","app_name":"Google Chrome"},{"kind":"fly"},{"kind":"click","target_kind":"label","target_number":0}]}"#
+@Test func ollamaResponseWithAnInvalidActionRunsNothing() throws {
+    let content = #"{"status":"done","actions":[{"kind":"open_app","app_name":"Google Chrome"},{"kind":"fly"}]}"#
     let data = try JSONSerialization.data(withJSONObject: ["message": ["role": "assistant", "content": content], "done": true])
-    #expect(try IntentDecoder.actions(fromOllamaResponse: data) == [.openApp("Google Chrome")])
+    #expect(throws: IntentDecodeError.rejected(intent: "", reason: #"action 2 ("fly") could not be read"#)) {
+        try IntentDecoder.step(fromOllamaResponse: data)
+    }
 }
 
 @Test func ollamaProseContentIsMalformed() throws {

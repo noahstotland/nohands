@@ -53,10 +53,35 @@ func response(_ json: String, stop: String = "end_turn") -> Data {
     ])
 }
 
-@Test func unknownKindYieldsNoActions() throws {
-    let body = #""{\"actions\":[{\"kind\":\"launch_missiles\"},{\"kind\":\"press_key\"},{\"kind\":\"click\",\"target_kind\":\"label\"}]}""#
-    #expect(try IntentDecoder.actions(fromResponse: response(body)) == [])
-    #expect(try IntentDecoder.actions(fromResponse: response(#""{\"actions\":[]}""#)) == [])
+/// What a reply would run: its actions, or none when the decoder rejects it for an action that does not decode (NH-194).
+func runnable(fromPayloadText text: String) throws -> [Action] {
+    do { return try IntentDecoder.actions(fromPayloadText: text) } catch IntentDecodeError.rejected { return [] }
+}
+
+@Test func aReplyWithAnUnreadableActionOrNoStatusRunsNothing() throws {
+    typealias E = IntentDecodeError
+    let good = #"{"kind":"show_grid"}"#
+    // (payload text, the rejection)
+    let table: [(String, E)] = [
+        (#"{"intent":"go","status":"continue","actions":[\#(good),{"kind":"launch_missiles"}]}"#,
+         .rejected(intent: "go", reason: #"action 2 ("launch_missiles") could not be read"#)),
+        (#"{"intent":"go","status":"done","actions":[{"kind":"press_key"},\#(good)]}"#,
+         .rejected(intent: "go", reason: #"action 1 ("press_key") could not be read"#)),
+        (#"{"status":"done","actions":[{"kind":"rm -rf /; say \"hi\""}]}"#, .rejected(intent: "", reason: #"action 1 ("rmrfsayhi") could not be read"#)),
+        (#"{"status":"done","actions":[7]}"#, .rejected(intent: "", reason: "action 1 (no kind) could not be read")),
+        (#"{"intent":"old","actions":[\#(good)]}"#, .rejected(intent: "old", reason: "no valid status")),
+        (#"{"intent":"x","status":"bogus","actions":[]}"#, .rejected(intent: "x", reason: "no valid status")),
+    ]
+    for (text, want) in table {
+        #expect(throws: want) { try IntentDecoder.step(fromPayloadText: text) }
+    }
+    // Cut off at the token limit, on either backend.
+    #expect(throws: E.truncated) { try IntentDecoder.step(fromResponse: response(#""{\"status\":\"done\",\"acti""#, stop: "max_tokens")) }
+    let ollama = try! JSONSerialization.data(withJSONObject: ["message": ["role": "assistant", "content": "{\"status\""], "done_reason": "length"])
+    #expect(throws: E.truncated) { try IntentDecoder.step(fromOllamaResponse: ollama) }
+    // The fixtures' accept entries carry no status: their actions still decode, and a bad one still fails.
+    #expect(try IntentDecoder.actions(fromPayloadText: #"{"actions":[\#(good)]}"#) == [.showGrid])
+    #expect(throws: E.self) { try IntentDecoder.actions(fromPayloadText: #"{"actions":[{"kind":"fly"}]}"#) }
 }
 
 @Test func refusalYieldsNoActions() {
@@ -80,7 +105,8 @@ private func decode(_ actions: String) throws -> [Action] {
     let inner = "{\"actions\":[\(actions)]}"
     let quoted = String(decoding: try JSONSerialization.data(withJSONObject: [inner], options: []), as: UTF8.self)
         .dropFirst().dropLast()
-    return try IntentDecoder.actions(fromResponse: response(String(quoted)))
+    // A reply the decoder rejects runs nothing.
+    do { return try IntentDecoder.actions(fromResponse: response(String(quoted))) } catch IntentDecodeError.rejected { return [] }
 }
 
 @Test func pressKeyModifiersFailClosed() throws {

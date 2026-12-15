@@ -4,6 +4,8 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var redirectTo: URL?
     nonisolated(unsafe) static var handler: ((URLRequest) -> (Int, Data)?)?   // nil result = never respond
     nonisolated(unsafe) static var failWith: URLError?
+    /// Extra response headers (for example `retry-after`).
+    nonisolated(unsafe) static var headers: [String: String] = [:]
     nonisolated(unsafe) static var requests: [URLRequest] = []
     nonisolated(unsafe) static var bodies: [Data] = []
     static let lock = NSLock()
@@ -22,8 +24,8 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
             if let e = Self.failWith { client?.urlProtocol(self, didFailWithError: e) }
             return
         }
-        let resp = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil,
-                                   headerFields: Self.redirectTo.map { ["Location": $0.absoluteString] })!
+        let fields = Self.headers.merging(Self.redirectTo.map { ["Location": $0.absoluteString] } ?? [:]) { $1 }
+        let resp = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: fields)!
         if let to = Self.redirectTo {
             client?.urlProtocol(self, wasRedirectedTo: URLRequest(url: to), redirectResponse: resp)
         }
@@ -34,7 +36,7 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
     override func stopLoading() {}
 
     static func reset(_ h: ((URLRequest) -> (Int, Data)?)?) {
-        lock.lock(); handler = h; requests = []; bodies = []; redirectTo = nil; failWith = nil; lock.unlock()
+        lock.lock(); handler = h; requests = []; bodies = []; redirectTo = nil; failWith = nil; headers = [:]; lock.unlock()
     }
 }
 
