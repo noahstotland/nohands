@@ -1,5 +1,11 @@
 # Release notes
 
+## 2026-12-15 task benchmark: 53 safe scenarios scored for success, false done, time per phase and cost (NH-203) (#207)
+
+Merged 2026-12-15 03:48 UTC.
+
+There is a new task benchmark: `nohands-cli task-bench --away` runs 53 safe everyday tasks and reports how often they succeed, how often the model wrongly says it is done, how long each phase takes and what it costs, and `--compare` shows the difference between two runs. It takes over the screen, so run it when you are away; touching the keyboard or mouse stops it.
+
 ## 2026-12-15 settle the screen from Accessibility notifications instead of polling (NH-200) (#201)
 
 Merged 2026-12-15 03:14 UTC.
