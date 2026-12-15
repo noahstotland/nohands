@@ -1,7 +1,8 @@
 # NH-194: Make the task loop remember its actions, verify done and survive errors: Design
 
 **Date:** 2026-12-14  **Ticket:** [NH-194](https://github.com/noahstotland/nohands/issues/194)
-**Status:** Approved
+**Status:** Shipped
+**Shipped:** in PR #199, as specified
 
 ## Goal
 
