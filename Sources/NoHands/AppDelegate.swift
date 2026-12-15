@@ -349,7 +349,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func switchPipelineBackend(_ pipeline: VoicePipeline) {
         guard let resolver = makeResolver(), let taskAX else { return }
         let observer = ScreenObserver(ax: taskAX, maxElements: config.observedElementCap, harness: pipelineHarness,
-                                      snapshotTimeoutMs: config.agentDesktopSnapshotMs)
+                                      snapshotTimeoutMs: config.agentDesktopSnapshotMs, watcher: ScreenWatcher.shared)
         pipeline.switchBackend(config: config, resolver: resolver, observer: observer)
         pipeline.resolverKind = Self.logResolver(config.effectiveBackend)
     }
@@ -931,7 +931,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                               harness: harness, mediaAX: taskAX)
                 let observer = ScreenObserver(ax: taskAX,
                                               maxElements: config.observedElementCap, harness: harness,
-                                              snapshotTimeoutMs: config.agentDesktopSnapshotMs)
+                                              snapshotTimeoutMs: config.agentDesktopSnapshotMs, watcher: ScreenWatcher.shared)
                 let p = VoicePipeline(config: config, transcriber: transcriber, resolver: resolver,
                                       executor: executor, overlay: overlay, ax: ax, observer: observer, harness: harness,
                                       commandLog: commandLog, routes: routeStore)
