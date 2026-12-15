@@ -90,7 +90,7 @@ The voice command table in `docs/voice-commands.md` is the user-facing list; the
 
 ## 9. Latency budget (grammar path)
 
-- End of speech 200 ms for stop phrases and easy-to-undo commands (`shortPauseMs`), 350 ms for other complete commands (`earlySilenceMs`); destructive and confirm commands, open-ended commands and the rest wait `silenceMs` (NH-205). Parakeet on ≤ 5 s, M1 Pro: ≤ 250 ms. Grammar plus executor ≤ 20 ms.
+- End of speech 200 ms for stop phrases and easy-to-undo commands (`shortPauseMs`), 350 ms for other complete commands (`earlySilenceMs`); destructive and confirm commands, open-ended commands and the rest wait `silenceMs` (NH-205), except a command naming one whole known element, app, menu item or tab, which closes at `earlySilenceMs` (NH-218). Parakeet on ≤ 5 s, M1 Pro: ≤ 250 ms. Grammar plus executor ≤ 20 ms.
 - Browser `show numbers` and `click <name>` add up to about 450 ms, plus a 600 ms settle the first time a Chromium browser or Electron app is walked.
 - **Total ≤ 650 ms**. The LLM path adds 1–3 s.
 
