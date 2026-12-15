@@ -34,18 +34,26 @@ public struct ElementRecheck: Equatable, Sendable {
         case target
         /// A container of the element: the tree is coarser there, and nothing from another branch is on top.
         case ancestor
-        /// Something else: the element is covered.
+        /// Something else of the same app: the element is covered.
         case other
+        /// Another app's window: the element is covered by it.
+        case otherApp
         /// No answer, or NoHands's own overlay.
         case unknown
     }
     public var live: CGRect?
     public var hit: Hit
     public var pressable: Bool
-    public init(live: CGRect?, hit: Hit, pressable: Bool) {
+    /// Its title read now (title, else description); nil when it has none or cannot be read.
+    public var title: String?
+    /// Whether its app is the one in front.
+    public var inFrontApp: Bool
+    public init(live: CGRect?, hit: Hit, pressable: Bool, title: String? = nil, inFrontApp: Bool = true) {
         self.live = live
         self.hit = hit
         self.pressable = pressable
+        self.title = title
+        self.inFrontApp = inFrontApp
     }
 }
 
@@ -60,15 +68,18 @@ public enum ClickCheck {
     public static let gone = "element changed, look again"
     public static let covered = "element covered, look again"
 
-    /// Clicks where the element is now when nothing else is on top of it there; a covered (or off-screen) element is
-    /// pressed with its own action when the click is a plain left one, else the step fails so the screen is read again.
-    public static func choose(_ r: ElementRecheck, button: MouseButton, count: Int, screens: [CGRect]) -> ClickChoice {
+    /// Clicks where the element is now when nothing else is on top of it there. A covered (or off-screen) element is
+    /// pressed with its own action only for a plain left click, in the app in front, under a cover from that same app,
+    /// and with the title the step chose it by (`title`, so the press guard judged what is pressed); otherwise the step
+    /// fails so the screen is read again.
+    public static func choose(_ r: ElementRecheck, title: String, button: MouseButton, count: Int, screens: [CGRect]) -> ClickChoice {
         guard let live = r.live else { return .fail(gone) }
         let onScreen = screens.isEmpty || screens.contains { $0.intersects(live) }
-        if onScreen, r.hit != .other {
+        if onScreen, r.hit != .other, r.hit != .otherApp {
             return .click(UIElementInfo(id: 0, frame: live, title: "", role: "").clickPoint(screens: screens))
         }
-        return r.pressable && button == .left && count == 1 ? .press : .fail(covered)
+        let mayPress = r.pressable && button == .left && count == 1 && r.inFrontApp && r.hit != .otherApp && r.title == title
+        return mayPress ? .press : .fail(covered)
     }
 }
 

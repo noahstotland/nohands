@@ -27,7 +27,11 @@ extension AXQuery {
         var shown = info
         shown.frame = live
         let point = shown.clickPoint(screens: screens)
-        return ElementRecheck(live: live, hit: hit(at: point, target: el), pressable: Self.hasPress(el))
+        var pid: pid_t = 0
+        let front = AXUIElementGetPid(el, &pid) == .success && pid == NSWorkspace.shared.frontmostApplication?.processIdentifier
+        return ElementRecheck(live: live, hit: hit(at: point, target: el), pressable: Self.hasPress(el),
+                              title: Self.string(el, kAXTitleAttribute) ?? Self.string(el, kAXDescriptionAttribute),
+                              inFrontApp: front)
     }
 
     /// Presses the element with its own action; false when it has none, it is gone, or the app refused.
@@ -59,6 +63,8 @@ extension AXQuery {
         if AXUIElementGetPid(hit, &pid) == .success, pid == ProcessInfo.processInfo.processIdentifier { return .unknown }
         if Self.chain(from: hit).contains(where: { CFEqual($0, target) }) { return .target }
         if Self.chain(from: target).contains(where: { CFEqual($0, hit) }) { return .ancestor }
+        var targetPid: pid_t = 0
+        if AXUIElementGetPid(target, &targetPid) == .success, targetPid != pid { return .otherApp }
         return .other
     }
 

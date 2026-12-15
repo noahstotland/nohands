@@ -518,7 +518,7 @@ private let reload = UIElementInfo(id: 1, frame: CGRect(x: 100, y: 100, width: 8
     let table: [(ElementRecheck?, String?, [String], [String])] = [
         (nil, nil, ["click:140,115"], []),
         (.init(live: moved, hit: .target, pressable: true), nil, ["click:340,415"], []),
-        (.init(live: moved, hit: .other, pressable: true), nil, [], ["Save"]),
+        (.init(live: moved, hit: .other, pressable: true, title: "Save"), nil, [], ["Save"]),
         (.init(live: nil, hit: .unknown, pressable: false), ClickCheck.gone, [], []),
     ]
     for (check, failure, clicks, presses) in table {
@@ -559,4 +559,14 @@ private struct BusyKeyboard: HardwareInputReading {
     o.showLabels([1: save])
     #expect(await x.execute([.click(.label(1), button: .left, count: 1)], labels: [1: save]) == nil)
     #expect(i.calls == ["click:340,415"])
+}
+
+@MainActor @Test func aCoveredGuardedButtonIsNotPressedUnconfirmed() async {
+    let delete = UIElementInfo(id: 1, frame: CGRect(x: 100, y: 100, width: 80, height: 30), title: "Delete", role: "AXButton")
+    let i = FakeInput(), e = FakeElements()
+    e.rechecked = .init(live: delete.frame, hit: .other, pressable: true, title: "Delete")
+    let x = ActionExecutor(input: i, ax: FakeElements(), overlay: FakeOverlay(), config: AppConfig(), labelWalker: e)
+    x.pressGuard = PressGuard(goal: "archive the email", confirmed: [])
+    #expect(await x.execute([.click(.label(1), button: .left, count: 1)], labels: [1: delete]) == "delete not confirmed, look again")
+    #expect(e.pressedElements.isEmpty && i.calls.isEmpty)
 }

@@ -23,15 +23,20 @@ import Testing
         ("moved", .init(live: moved, hit: .target, pressable: true), .left, 1, .click(CGPoint(x: 120, y: 210))),
         ("ancestor on top", .init(live: moved, hit: .ancestor, pressable: false), .left, 1, .click(CGPoint(x: 120, y: 210))),
         ("no answer", .init(live: moved, hit: .unknown, pressable: false), .right, 1, .click(CGPoint(x: 120, y: 210))),
-        ("covered, pressable", .init(live: moved, hit: .other, pressable: true), .left, 1, .press),
-        ("covered, no press action", .init(live: moved, hit: .other, pressable: false), .left, 1, .fail(ClickCheck.covered)),
-        ("covered, right click", .init(live: moved, hit: .other, pressable: true), .right, 1, .fail(ClickCheck.covered)),
-        ("covered, double click", .init(live: moved, hit: .other, pressable: true), .left, 2, .fail(ClickCheck.covered)),
-        ("off screen", .init(live: CGRect(x: 2000, y: 0, width: 10, height: 10), hit: .unknown, pressable: true), .left, 1, .press),
+        ("covered, pressable", .init(live: moved, hit: .other, pressable: true, title: "Save"), .left, 1, .press),
+        ("covered, no press action", .init(live: moved, hit: .other, pressable: false, title: "Save"), .left, 1, .fail(ClickCheck.covered)),
+        ("covered, right click", .init(live: moved, hit: .other, pressable: true, title: "Save"), .right, 1, .fail(ClickCheck.covered)),
+        ("covered, double click", .init(live: moved, hit: .other, pressable: true, title: "Save"), .left, 2, .fail(ClickCheck.covered)),
+        ("covered, title changed", .init(live: moved, hit: .other, pressable: true, title: "Delete"), .left, 1, .fail(ClickCheck.covered)),
+        ("covered, title unreadable", .init(live: moved, hit: .other, pressable: true), .left, 1, .fail(ClickCheck.covered)),
+        ("covered by another app", .init(live: moved, hit: .otherApp, pressable: true, title: "Save"), .left, 1, .fail(ClickCheck.covered)),
+        ("its app not in front", .init(live: moved, hit: .other, pressable: true, title: "Save", inFrontApp: false), .left, 1,
+         .fail(ClickCheck.covered)),
+        ("off screen", .init(live: CGRect(x: 2000, y: 0, width: 10, height: 10), hit: .unknown, pressable: true, title: "Save"), .left, 1, .press),
         ("gone", .init(live: nil, hit: .unknown, pressable: false), .left, 1, .fail(ClickCheck.gone)),
     ]
     for row in table {
-        #expect(ClickCheck.choose(row.recheck, button: row.button, count: row.count, screens: screens) == row.expected, "\(row.name)")
+        #expect(ClickCheck.choose(row.recheck, title: "Save", button: row.button, count: row.count, screens: screens) == row.expected, "\(row.name)")
     }
 }
 

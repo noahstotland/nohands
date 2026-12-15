@@ -479,7 +479,7 @@ extension OverlayController: OverlayPresenting {
                     if let (element, provider, seen) = clickedElement(target, at: p, named: named, screens: screens),
                        let check = provider.recheck(element, screens: screens,
                                                     allowMoved: ClickCheck.mayFollowMove(element, among: seen)) {
-                        switch ClickCheck.choose(check, button: button, count: count, screens: screens) {
+                        switch ClickCheck.choose(check, title: element.title, button: button, count: count, screens: screens) {
                         case .fail(let m): return m
                         case .click(let live): at = live
                         case .press:
