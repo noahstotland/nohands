@@ -465,6 +465,24 @@ private func step(_ intent: String, _ status: StepStatus, _ actions: [Action] = 
     }
 }
 
+@MainActor @Test func stopPartialCancelsATaskWithoutAQueuedUtterance() async {
+    let r = rig()
+    let entered = Gate(), release = Gate()
+    r.resolver?.scripted = [step("type a", .continue, [.typeText("a")]), step("type b", .done, [.typeText("b")])]
+    r.resolver?.onResolve = { n in if n == 2 { entered.open(); await release.wait() } }
+    await r.pipeline.handle(transcript: "play the newest video", trace: trace())
+    await entered.wait()                                                           // the task is resolving step 2
+    r.pipeline.partialHeard(PartialTranscript(text: "stop", stable: ""), trace: trace())   // not stable yet: nothing
+    #expect(r.pipeline.isTaskActive)
+    r.pipeline.partialHeard(PartialTranscript(text: "stop", stable: "stop"), trace: trace())
+    release.open()
+    await r.pipeline.waitForTask()
+    #expect(r.pipeline.lastTaskOutcome == .stopped)
+    #expect(r.typed == ["type:a"])
+    await r.pipeline.handle(transcript: "stop", trace: trace())                   // the stop utterance itself arrives later
+    #expect(r.overlay.statuses.last == "stopped (1 step)" || r.overlay.statuses.last == PromptStatus.stopped(PipelineText.stopping).text)
+}
+
 @MainActor @Test func straySpeechDuringTaskNeverReplacesAHeldCommand() async {
     let r = rig(attentionWord: "computer")
     let entered = Gate(), release = Gate()

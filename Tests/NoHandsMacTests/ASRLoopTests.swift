@@ -1,5 +1,6 @@
 import Testing
 import Foundation
+import os
 import NoHandsCore
 @testable import NoHandsMac
 
@@ -16,32 +17,35 @@ private actor ScriptedTranscriber: Transcribing {
 
 private let chunk = 4096
 
-private func job(_ kind: VoicePipeline.ASRJob.Kind, chunks: Int, voiced: Int, id: Int = 1) -> VoicePipeline.ASRJob {
-    VoicePipeline.ASRJob(kind: kind, segment: UtteranceSegment(id: id, samples: [Float](repeating: 0.1, count: chunks * chunk),
+private func job(_ kind: VoicePipeline.ASRJob.Kind, chunks: Int, voiced: Int, id: Int = 1, extra: Int = 0) -> VoicePipeline.ASRJob {
+    VoicePipeline.ASRJob(kind: kind, segment: UtteranceSegment(id: id, samples: [Float](repeating: 0.1, count: chunks * chunk + extra),
                                                                voicedEnd: voiced * chunk), at: .now, voiceEnd: nil)
 }
 
 /// Runs `jobs` through the ASR loop into a command-mode MergeBuffer built like the pipeline's; returns what it emitted
 /// and the sample counts the transcriber was given.
 private func drive(_ jobs: [VoicePipeline.ASRJob], replies: [Result<String, Error>], vocabulary: Vocabulary = Vocabulary(),
-                   attention: AttentionGate = .off, settleMs: Int = 150) async throws -> (emitted: [String], counts: [Int]) {
+                   attention: AttentionGate = .off, settleMs: Int = 150) async throws -> (emitted: [String], counts: [Int], partials: [PartialTranscript]) {
     let grammar = CommandGrammar()
+    let policy = EndpointPolicy(grammar: grammar, attention: attention)
     let (out, outCont) = AsyncStream<String>.makeStream(bufferingPolicy: .unbounded)
     let merge = MergeBuffer(
         merger: UtteranceMerger(windowMs: 20, unfinishedWindowMs: 20), gate: attention,
         isComplete: { VoicePipeline.isComplete($0, mode: $1, grammar: grammar, attention: attention) },
-        carriesSpokenText: { VoicePipeline.carriesSpokenText($0, grammar: grammar, attention: attention) },
+        wait: { policy.wait(for: $0, mode: $1) },
         onHold: { _ in }, emit: { text, _ in outCont.yield(text) })
-    let (stream, cont) = AsyncStream<VoicePipeline.ASRJob>.makeStream(bufferingPolicy: .unbounded)
-    for j in jobs { cont.yield(j) }
-    cont.finish()
+    let queue = PipelineQueue<VoicePipeline.ASRJob>(capacity: 100)
+    for j in jobs { queue.push(j, .normal) }
+    queue.finish()
     let t = ScriptedTranscriber(replies)
-    await VoicePipeline.runASR(stream, transcriber: t, merge: merge, vocabulary: vocabulary, attention: attention)
+    let partials = OSAllocatedUnfairLock<[PartialTranscript]>(initialState: [])
+    await VoicePipeline.runASR(queue, transcriber: t, merge: merge, vocabulary: vocabulary, attention: attention,
+                               onPartial: { p, _ in partials.withLock { $0.append(p) } })
     try await Task.sleep(for: .milliseconds(settleMs))      // past the merge window, for text that is not released at once
     outCont.finish()
     var emitted: [String] = []
     for await text in out { emitted.append(text) }
-    return (emitted, await t.sampleCounts)
+    return (emitted, await t.sampleCounts, partials.withLock { $0 })
 }
 
 @Test func afterAnEarlyCloseOnlyNewVoicedAudioIsTranscribed() async throws {
@@ -94,5 +98,26 @@ private func drive(_ jobs: [VoicePipeline.ASRJob], replies: [Result<String, Erro
         let r = try await drive([job(.full, chunks: 2, voiced: 2)], replies: [.success(row.heard)], vocabulary: vocabulary,
                                 attention: AttentionGate(configured: "computer"), settleMs: 400)
         #expect(r.emitted == [row.emitted], "\(row.name)")
+    }
+}
+
+@Test func shortPausePassReleasesOnlyShortCommandsAndPartialsReleaseNothing() async throws {
+    // A pause pass over 1.5 chunks, then the VAD's early pass and the full pass with no voice after the pause.
+    let table: [(name: String, jobs: [VoicePipeline.ASRJob], replies: [String], emitted: [String], stops: [Bool])] = [
+        ("easy to undo: released at the pause; later passes find no new voice",
+         [job(.pause, chunks: 1, voiced: 1, extra: 2048), job(.early, chunks: 2, voiced: 1), job(.full, chunks: 4, voiced: 1)],
+         ["show numbers"], ["show numbers"], [true]),
+        ("a click waits for the early pass",
+         [job(.pause, chunks: 1, voiced: 1, extra: 2048), job(.early, chunks: 2, voiced: 2), job(.full, chunks: 4, voiced: 2)],
+         ["click five", "click five"], ["click five"], [true, true]),
+        ("partials only report what they heard",
+         [job(.partial, chunks: 1, voiced: 1), job(.partial, chunks: 1, voiced: 1, extra: 1024), job(.full, chunks: 3, voiced: 2)],
+         ["stop", "stop", "stop"], ["stop"], [false, true]),
+    ]
+    for row in table {
+        let r = try await drive(row.jobs, replies: row.replies.map { .success($0) })
+        #expect(r.emitted == row.emitted, "\(row.name)")
+        // Which partials were stable (or at a pause): what the stop fast path may act on.
+        #expect(r.partials.map { !$0.stable.isEmpty } == row.stops, "\(row.name)")
     }
 }

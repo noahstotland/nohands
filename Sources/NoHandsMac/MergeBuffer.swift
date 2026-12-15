@@ -14,9 +14,9 @@ actor MergeBuffer {
     private let merger: UtteranceMerger
     private let gate: AttentionGate
     private let isComplete: @Sendable (String, Mode) -> Bool
-    /// True when the transcript's parsed actions carry words the speaker may still be saying (typed text, a name).
-    /// The default answers true, so a buffer built without the grammar never closes early.
-    private let carriesSpokenText: @Sendable (String) -> Bool
+    /// How long `EndpointPolicy` says to wait after the words. The default answers `long`, so a buffer built without
+    /// the grammar never closes early.
+    private let wait: @Sendable (String, Mode) -> EndpointWait
     private let emit: @Sendable (String, LatencyTrace) -> Void
     private let onHold: @Sendable (String) -> Void
     private var pending: Pending?
@@ -24,46 +24,72 @@ actor MergeBuffer {
     private var mode: Mode = .command
     private var timer: Task<Void, Never>?
     private var generation = 0
+    /// A partial transcript is on the listening row: cleared if the speech is abandoned.
+    private var partialShown = false
     /// If speech started but no transcript or abandon notice ever arrives, flush anyway.
     static let safetyTimeout: Duration = .seconds(20)
 
     init(merger: UtteranceMerger,
          gate: AttentionGate = .off,
          isComplete: @escaping @Sendable (String, Mode) -> Bool,
-         carriesSpokenText: @escaping @Sendable (String) -> Bool = { _ in true },
+         wait: @escaping @Sendable (String, Mode) -> EndpointWait = { _, _ in .long },
          onHold: @escaping @Sendable (String) -> Void,
          emit: @escaping @Sendable (String, LatencyTrace) -> Void) {
         self.merger = merger
         self.gate = gate
         self.isComplete = isComplete
-        self.carriesSpokenText = carriesSpokenText
+        self.wait = wait
         self.onHold = onHold
         self.emit = emit
     }
 
     func set(mode: Mode) { self.mode = mode }
 
-    /// Only command mode gets an early ASR pass: in dictation and sleep nothing may close before the full silence.
-    var wantsEarlyPass: Bool { mode == .command }
+    /// The early ASR pass (the VAD's early silence): command mode, and dictation for its own commands. In sleep nothing
+    /// closes before the full silence.
+    var wantsEarlyPass: Bool { mode != .sleep }
+    /// The short-pause pass: command mode only (dictation commands never close on the short pause).
+    var wantsPausePass: Bool { mode == .command }
+    /// Partial transcripts while the user speaks: not in sleep, where nothing is shown or acted on.
+    var wantsPartials: Bool { mode != .sleep }
 
-    /// Text from the early pass, heard after a short silence while the utterance is still open. Accepted (released
-    /// through `transcript`) only when it can be acted on now: a stop phrase, or a complete grammar command with
-    /// nothing pending, nothing left hanging and no free text that may still be coming. Anything else returns false
-    /// and the full pass decides. Calls `isComplete` itself: a zero `holdDuration` also means "merge window off".
+    /// Text from the early pass, heard after the VAD's early silence while the utterance is still open. Accepted
+    /// (released through `transcript`) when it can be acted on now: a stop phrase in command mode, or, with nothing
+    /// pending, words the policy lets close at the middle wait or sooner. Anything else returns false and the full
+    /// pass decides.
     func earlyTranscript(_ text: String, trace: LatencyTrace) -> Bool {
+        accept(text, trace: trace, upTo: .middle)
+    }
+
+    /// Text decoded at the short pause. Accepted only for a stop phrase or words the policy lets close at the short
+    /// wait (command mode, nothing pending); released at once, with no merge hold.
+    func pauseTranscript(_ text: String, trace: LatencyTrace) -> Bool {
         guard mode == .command else { return false }
-        if !gate.isStop(text) {
-            guard pending == nil, isComplete(text, mode) else { return false }
-            var phrase = text
-            if case .addressed(let rest) = gate.check(text) { phrase = rest }
-            guard !UtteranceMerger.isUnfinished(phrase), !carriesSpokenText(text) else { return false }
+        return accept(text, trace: trace, upTo: .short)
+    }
+
+    private func accept(_ text: String, trace: LatencyTrace, upTo limit: EndpointWait) -> Bool {
+        guard mode != .sleep else { return false }
+        if !(mode == .command && gate.isStop(text)) {
+            guard pending == nil, wait(text, mode) <= limit else { return false }
         }
         transcript(text, trace: trace)
         return true
     }
 
+    /// Words heard so far of speech still going on: shown on the listening row after anything pending. Stray speech
+    /// with the attention word on is shown nowhere, as in `transcript`.
+    func partial(_ text: String) {
+        guard mode != .sleep, !text.isEmpty else { return }
+        let display = pending.map { UtteranceMerger.merge($0.transcript, text) } ?? text
+        if gated && gate.check(display) == .notAddressed { return }
+        partialShown = true
+        onHold(display)
+    }
+
     func transcript(_ text: String, trace: LatencyTrace) {
         speechActive = false
+        partialShown = false   // the words take over the row: released, or held and shown below
         // A stop phrase or a dictation command is never merged: it must reach the pipeline on its own, at once.
         if gate.isStop(text) {
             // In command mode a stop also cancels what was still being said; in dictation the words already
@@ -105,13 +131,20 @@ actor MergeBuffer {
 
     /// Speech ended without a usable transcript (too short, silent, ASR error): resume the normal window.
     func speechAbandoned() {
+        if pending == nil, partialShown {   // a partial opened a row for speech that came to nothing
+            partialShown = false
+            onHold("")
+        }
         guard speechActive, let p = pending else { return }
         speechActive = false
         let hold = holdDuration(for: p.transcript)
         if hold == .zero { flush() } else { schedule(after: hold) }
     }
 
-    func reset() { discardPending() }
+    func reset() {
+        discardPending()
+        partialShown = false
+    }
 
     /// Command mode with the attention word on.
     private var gated: Bool { gate.isOn && mode == .command }
