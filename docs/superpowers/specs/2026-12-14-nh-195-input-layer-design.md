@@ -1,8 +1,9 @@
 # NH-195: Make synthesized input follow the keyboard layout, the focus and the user
 
 **Date:** 2026-12-14
-**Status:** Approved
+**Status:** Shipped
 **Ticket:** [NH-195](https://github.com/noahstotland/nohands/issues/195)
+**Shipped:** in PR #197, with differences: [as-built](../as-built/2026-12-14-nh-195-input-layer.md)
 
 ## Goal
 
