@@ -1,5 +1,11 @@
 # Release notes
 
+## 2026-12-15 Apply the press check to labelled window buttons and click fallbacks (NH-222) (#225)
+
+Merged 2026-12-15 06:32 UTC.
+
+During a task, NoHands no longer lets the model close, minimize or zoom a window, or close a tab, unless you asked for it. This now holds however the button is pressed: by its number, by name, through agent-desktop, or when filling or checking a field falls back to a click. A saved route now only reuses your words in a web address on the site you started on, a known search site, or the well-known site you named.
+
 ## 2026-12-15 Only act on the enrolled voice; drop the app's own speech by sound (NH-220) (#223)
 
 Merged 2026-12-15 06:32 UTC.
