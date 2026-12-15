@@ -1,8 +1,9 @@
 # NH-192: A speech benchmark that scores accuracy, false triggers and latency
 
 **Date:** 2026-12-14
-**Status:** Approved
+**Status:** Shipped
 **Ticket:** [NH-192](https://github.com/noahstotland/nohands/issues/192)
+**Shipped:** in PR #198, with differences: [as-built](../as-built/2026-12-14-nh-192-speech-bench.md)
 
 ## Goal
 
