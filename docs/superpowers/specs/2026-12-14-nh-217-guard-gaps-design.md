@@ -1,8 +1,9 @@
 # NH-217: Close the guard gaps for model steps
 
 **Date:** 2026-12-14
-**Status:** Approved
+**Status:** Shipped
 **Ticket:** [NH-217](https://github.com/noahstotland/nohands/issues/217)
+**Shipped:** in PR #221, as specified
 
 ## Goal
 
