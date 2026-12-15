@@ -165,7 +165,7 @@ A pack with any problem is rejected whole, and the error names the first rule br
 - More than 200 commands, 500 phrases in all, or 8 actions in one command; a command with no phrases or no actions.
 - A phrase over 60 characters or 8 words, empty once punctuation is stripped, or repeated (after lowercasing and dropping `. , ! ?`).
 - A control character in any text.
-- A **reserved phrase**: "stop" and the other stop phrases, and every phrase that changes mode or lets go of the mouse ("go to sleep", "wake up", "dictation mode", "stop dictating", "release click", "hide numbers", "cancel" and similar). Those belong to NoHands.
+- A **reserved phrase**: "stop" and the other stop phrases ("stop" followed by up to three words such as "doing", "that", "it", "everything" or "right now"; "stop timer" is fine), and every phrase that changes mode or lets go of the mouse ("go to sleep", "wake up", "dictation mode", "stop dictating", "release click", "hide numbers", "cancel" and similar). Those belong to NoHands.
 - A command with more than 2 key presses that have no command or option, because single keys add up to typed text. Control-letter chords count toward the 2; only command and option chords are exempt.
 - A return-like press after a `menu_item`, or after any chord containing command, in the same command: `return` or `space` with any modifiers (option-return too), control-m or control-j. It could press the button the item or shortcut opened.
 - An `open_app` or `open_url` that is not the last action, since focus leaves the pack's app.
@@ -175,6 +175,8 @@ A pack with any problem is rejected whole, and the error names the first rule br
 - A command that closes or quits without saying so. Command-W, command-Q, and menu items such as "Close Window", "Quit Notes" or "Empty Trash" are allowed only when the phrase asks for it: "quit notes" can press command-Q, "zap" cannot.
 
 Other packs and built-ins: where two packs claim the same phrase in the same app, the built-in pack wins, then the pack installed first; the other is listed as not working in the install summary and in `pack list`. A pack may still replace an ordinary NoHands phrase inside its own apps (the summary lists each one), but never a reserved one. A leading `open`, `go to`, `a` or `the` is ignored when a phrase is looked up, as for built-in packs.
+
+Near misses: while its app is in front, a pack's phrases also match words one sound off (`docs/voice-commands.md`, Near misses), except a phrase that asks first, names close, quit, delete, send, cancel, archive, junk, mark and the like, or presses Return, Space without Command, Delete or command-X. Those, and any phrase that does the same as one of them, need the exact words.
 
 ## Publish a registry
 
