@@ -3,7 +3,8 @@ import AppKit
 import os
 import NoHandsCore
 
-/// mic -> VAD -> assembler -> (bounded queue, newest 4: early and full jobs) -> ASR -> (serial job stream) -> ModeMachine -> executor / resolver.
+/// mic -> SpeechFrontEnd (pause tracker, VAD, assembler) -> (recognizer queue: partial, pause, early and full passes) -> ASR
+/// -> MergeBuffer -> (transcript queue, never drops a stop) -> ModeMachine -> executor / resolver.
 ///
 /// Audio, VAD and ASR run off the main actor. Everything that touches the executor, overlay or mode machine
 /// runs in ONE main-actor consumer task, so utterances are executed strictly one after another.

@@ -41,9 +41,10 @@
 - **Small edit outside the owned files:** `Sources/nohands-cli/main.swift` gains `[--partials on|off]` in the usage
   line. (The `extends` check reads `CommandGrammar.packs` and `CommandGrammar.exact`, which NH-191 made internal.)
 - **In dictation, deletes and edits that name words wait the full silence** (`EndpointPolicy`, dictation branch):
-  the spec let every dictation command close at `middle`. As shipped only the escape phrases and edits that neither
-  delete nor name words do ("stop dictating", "command mode", "capitalize that"); "scratch that", "delete word",
-  "delete that" and "replace … with …" wait `long`, as destructive and open-ended commands do in command mode.
+  the spec let every dictation command close at `middle`. As shipped only the escape phrases, caret moves and case
+  changes do ("stop dictating", "command mode", "go to the end of the line", "capitalize that"); "scratch that",
+  "delete word", "delete that", selections ("select the line": the words after it would be typed over it) and
+  "replace … with …" wait `long`.
 - **The recognizer queue drops a closed utterance only past 8 waiting** (`BoundedQueue.hardLimit`), logged and
   shown in the HUD as `skipped (busy)`; the spec kept every closed utterance. The transcript queue holds 2, as on
   `main`, not 4.

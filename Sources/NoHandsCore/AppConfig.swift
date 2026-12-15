@@ -73,7 +73,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
     /// speakers play is removed before VAD and ASR. Capture goes on without it if macOS refuses.
     public var echoCancellation: Bool = true
     /// Decode the words while the user speaks: the HUD shows them, a stop phrase halts a running task at once, and an
-    /// easy-to-undo command acts after `shortPauseMs`. False goes back to waiting for the silence before decoding.
+    /// easy-to-undo command acts after `shortPauseMs`. False turns those three off; the waits by command stay.
     public var partialTranscripts: Bool = true
     /// The pause (ms) after which a complete, easy-to-undo command (scroll, move the pointer, show numbers, switch mode)
     /// acts. 0 turns it off. Measured in 16 ms steps from the audio level; ignored when `partialTranscripts` is false.

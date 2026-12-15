@@ -31,6 +31,9 @@ import Testing
         ("capitalize that", .dictation, "", .middle),
         ("scratch that", .dictation, "", .long),               // deletes: the full silence, as in command mode
         ("replace coffee with tea", .dictation, "", .long),    // names words that may go on
+        ("delete the last sentence", .dictation, "", .long),
+        ("select the line", .dictation, "", .long),            // what follows would be typed over it
+        ("go to the end of the line", .dictation, "", .middle),
         ("show numbers", .dictation, "", .long),               // dictated words
         ("stop", .dictation, "", .long),                       // typed in dictation
         ("show numbers", .sleep, "", .long),
