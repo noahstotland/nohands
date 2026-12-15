@@ -1,5 +1,11 @@
 # Release notes
 
+## 2026-12-15 synthesized input follows the keyboard layout, the focus and the user (NH-195) (#197)
+
+Merged 2026-12-15 02:57 UTC.
+
+Shortcuts now work on non-US keyboard layouts such as AZERTY and Dvorak. If you touch the keyboard, mouse or trackpad while a task runs, NoHands stops the task and its row shows `you took over` (turn this off with `stopOnUserInput`). Typing stops if another app comes to the front, a click on a number or named element checks the element is still there and uncovered, and the pointer glides visibly to clicks.
+
 ## 2026-12-15 read the screen completely: batched reads, Electron apps, states, untitled controls (NH-193) (#196)
 
 Merged 2026-12-15 02:38 UTC.
