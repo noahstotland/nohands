@@ -51,7 +51,7 @@ private actor ScriptedClaude: IntentResolving, ConversationTransport {
 
 @MainActor private func runner(_ claude: ScriptedClaude, input: FakeInput, ledger: ConversationLedger = ConversationLedger(),
                                shots: FakeScreenshots? = FakeScreenshots(), confirmDone: Bool = false, maxSteps: Int = 12,
-                               ax: FakeElements = FakeElements()) -> TaskRunner {
+                               ax: FakeElements = FakeElements(), routes: FakeRouteStore? = nil) -> TaskRunner {
     let overlay = FakeOverlay(), audio = FakeAudio(), clock = FakeClock()
     ax.front = "Safari"
     ax.elements = [UIElementInfo(id: 1, frame: CGRect(x: 100, y: 40, width: 80, height: 30), title: "Reload", role: "AXButton")]
@@ -64,7 +64,7 @@ private actor ScriptedClaude: IntentResolving, ConversationTransport {
     let executor = ActionExecutor(input: input, ax: ax, overlay: overlay, config: config, frontTimeout: .milliseconds(100), audio: audio)
     let r = TaskRunner(config: config, resolver: claude, executor: executor,
                        observer: ScreenObserver(ax: ax, maxElements: config.maxObservedElements, audio: audio),
-                       overlay: overlay, sleep: { _ in }, now: { clock.now() }, random: { 0 }, screenshots: shots)
+                       overlay: overlay, sleep: { _ in }, now: { clock.now() }, random: { 0 }, screenshots: shots, routes: routes)
     r.conversationLedger = ledger
     return r
 }
@@ -184,6 +184,19 @@ private let done = (name: "done", input: #"{"summary":"Typed both"}"#)
     #expect(await runner(claude, input: input, confirmDone: true).run(goal: "type alpha", mode: .command) == .done("Typed both"))
     #expect(input.calls.filter { $0.hasPrefix("type:") } == ["type:alpha"])
     #expect((await claude.bodies).count == 2)
+}
+
+@MainActor @Test func aRouteThatMissesHandsTheConversationItsHistory() async {
+    let store = FakeRouteStore()
+    let missing = CompiledStep(intent: "press Gone", actions: [RouteAction(.click, target: RouteTarget(role: "AXButton", title: "Gone"))],
+                               check: RouteCheck(kind: .mediaPlaying))
+    store.routes = [Route(goal: "type alpha", host: nil, steps: [], savedAt: Date(),
+                          compiled: CompiledRoute(pattern: ["type", "alpha"], slots: 0, start: RouteStart(app: "Safari"),
+                                                  steps: [missing, missing], done: "typed"))]
+    let claude = ScriptedClaude([.calls([done])])
+    #expect(await runner(claude, input: FakeInput(), routes: store).run(goal: "type alpha", mode: .command) == .done("Typed both"))
+    let first = await claude.bodies.first ?? ""
+    #expect(first.contains("History:") && first.contains("route step 1 found no unique target") && first.contains("Step: 1 of 12"))
 }
 
 @MainActor @Test func aReturnAfterAnOpenedAddressInTheSameTurnDoesNotRun() async {

@@ -76,7 +76,7 @@ Optional file `~/.config/nohands/config.json`. Every key may be omitted, and cha
 - Audio never leaves your machine.
 - Only commands the grammar can't match go to Claude (or the local model, which stays on your Mac), as text. The rewrite commands (`make that shorter`, `fix the grammar`) also send the text you selected, and, with Claude, each task step sends a screenshot of the focused window (`"taskScreenshots": false` turns it off; see [Privacy](docs/privacy.md)).
 - Without an API key nothing is sent off the Mac. The local backend talks only to Ollama on `127.0.0.1`.
-- Finished tasks are remembered as routes (your goal, the site and the names of what was clicked; typed text and answers are cut from the saved steps) in `~/.config/nohands/routes.json`, mode 600 on this Mac; say "forget all routes" to clear it.
+- Finished tasks are remembered as routes (your goal, the site and the names of what was clicked; typed text and answers are cut from the saved steps; a route that can replay without the model also keeps the window titles, element titles and web addresses it checked, see [Privacy](docs/privacy.md)) in `~/.config/nohands/routes.json`, mode 600 on this Mac; say "forget all routes" to clear it.
 - Packs use the network only when you open Packs > Browse…, check for pack updates or run `nohands-cli pack search`, `install` or `update`. The request carries only the registry's or pack's address and fixed headers, the registry host sees your IP address, nothing is fetched in the background, and installed packs work with the network off.
 - There is no wake-word model, so other people or loud playback can be acted on. Say "go to sleep" before leaving the desk or during calls.
 
