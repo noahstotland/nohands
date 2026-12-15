@@ -8,9 +8,16 @@
 
 - **The words an action carries are compared loosely.** The spec says a `command` or `dictation` entry is correct
   when what was heard "routes to the same outcome" as the spoken text. As built, the two outcomes also match when
-  they are equal after `SpeechScore.words`, which ignores case, punctuation and how numbers are written. The first
+  they are equal after `SpeechScore.words`. That ignores case, punctuation and whether a number is written in digits
+  or words. It keeps a number's sign: a minus before a digit (not after a word) reads "minus", so a step of -10 never
+  matches +10, while "F-16" is still "f sixteen". "%" reads "percent". The same words feed the word error rate. The first
   baseline run marked "type hello world" heard as "Type Hello World." wrong only for its capitals and full stop.
   Every dictation sentence would have failed on the recognizer's punctuation the same way.
+- **`speech-bench --verbose`** prints a line for every file. Without it, only files that are not `correct` get a line.
+- **Function names:** the plan is `SpeechCorpusPlan.renderings(...)`, not `entries(...)`. It is joined by
+  `pendingRecordings(...)` for `record-corpus`. `SpeechBench.outcomes` also takes `macros:`. With `--user-config`,
+  the user's macros are part of routing in the bench and in the phrase check, so a distractor that names a macro is
+  a false accept. Installed packs are still not loaded.
 - **235 phrases and 470 files, not about 175 and 350.** Covering every family in the voice command table took more
   phrases.
 
@@ -30,7 +37,8 @@ model" is the share of `command` utterances whose words went to the model instea
 reference words. p50 and p95 are end of speech to action: endpoint delay (audio time) + recognizer compute + merge
 hold, over files where something was released.
 
-A rerun at `99e240b`, after the review fixes, gave the same verdict for every file (timings within a few ms).
+A rerun at `0425e6b`, after all the review fixes and with `origin/main` merged in, gave the same verdict for every
+file and the same word errors (timings within a few ms).
 
 Overall: 470 files, 379 correct (80.6%), 66 sent to the model instead of acting (61 commands, 5 stops), 17 wrong,
 2 missed, 6 false accepts out of 68 distractors, no invalid entries. Endpoint delay p50 1156 ms, p95 1356 ms.
