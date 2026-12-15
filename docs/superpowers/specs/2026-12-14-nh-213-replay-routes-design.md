@@ -1,8 +1,9 @@
 # NH-213: Replay a task done before without the model, checking each step
 
 **Date:** 2026-12-14
-**Status:** Approved
+**Status:** Shipped
 **Ticket:** [NH-213](https://github.com/noahstotland/nohands/issues/213)
+**Shipped:** in PR #215, as specified
 
 ## Goal
 
