@@ -1,9 +1,16 @@
 #!/usr/bin/env bash
 # Sets up Ollama and a local model for NoHands natural-language commands.
-# Usage: scripts/setup-local-model.sh [model]
+# Usage: scripts/setup-local-model.sh [--check] [model]
+#   --check  install nothing; exit 0 only if Ollama is running and already has the model.
 set -euo pipefail
 
 URL="http://127.0.0.1:11434"
+
+CHECK=0
+if [ "${1:-}" = "--check" ]; then
+  CHECK=1
+  shift
+fi
 
 if [ $# -ge 1 ] && [ -n "$1" ]; then
   MODEL="$1"
@@ -15,6 +22,12 @@ else
   else
     MODEL="qwen2.5:3b-instruct"
   fi
+fi
+
+if [ "$CHECK" -eq 1 ]; then
+  TAGS="$(curl -sf --max-time 2 "$URL/api/tags" 2>/dev/null)" || exit 1
+  case "$MODEL" in *:*) WANTED="$MODEL" ;; *) WANTED="$MODEL:latest" ;; esac
+  case "$TAGS" in *"\"name\":\"$WANTED\""*) exit 0 ;; *) exit 1 ;; esac
 fi
 
 INSTALLED_BY_BREW=0

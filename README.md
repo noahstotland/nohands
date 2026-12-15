@@ -32,6 +32,8 @@ A deterministic grammar matches common commands in under a millisecond. Anything
 scripts/bundle.sh && open build/NoHands.app
 ```
 
+The first time, it asks whether to set up Ollama and the local model for natural-language commands. Press Enter to accept, and it runs `scripts/setup-local-model.sh` after the build (2-5 GB). It asks once per Mac and doesn't ask if the model is already there. `--local-model` or `--no-local-model` answers without asking.
+
 Build from an up-to-date `main`. The first build downloads and compiles [FluidAudio](https://github.com/FluidInference/FluidAudio), and the speech models download on first use. NoHands is a menu-bar app with no Dock icon. The menu bar shows `CMD`, `DICT` or `ZZZ` for the mode.
 
 1. **Microphone:** macOS asks at start. If you say no, the menu shows "Microphone denied" with an item that opens Settings.
@@ -63,7 +65,7 @@ Say something the grammar does not know, such as "show me the weather in Toronto
 The grammar works with no setup. Natural-language commands need a model: with no Claude key they use the local model, and show `local model not running: start Ollama` until it is set up. Pick one:
 
 - **Claude:** choose **Set Claude API key…** in the menu, paste your key and restart. The default model is `claude-haiku-5-5`.
-- **A local model:** run `scripts/setup-local-model.sh`. It installs Ollama with Homebrew if needed, pulls a model sized to your RAM and smoke tests it. Nothing leaves the Mac.
+- **A local model:** say yes when `scripts/bundle.sh` asks on first install, or run `scripts/setup-local-model.sh` at any time. It installs Ollama with Homebrew if needed, pulls a model sized to your RAM and smoke tests it. Nothing leaves the Mac.
 
 The menu's **Model** item switches between Claude and the local model with no restart. Use Claude for tasks. The local model is slow and has not completed a task in testing. Details are in [Configuration](docs/configuration.md#local-model-no-api-key).
 

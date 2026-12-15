@@ -14,7 +14,7 @@ On a Mac with only the Command Line Tools (no Xcode), run `scripts/test.sh` inst
 
 `swift test` must pass on a Mac with no permissions granted and no Ollama running. A test that needs the microphone, Accessibility, a real app or a running model is not a unit test (see the manual checks below).
 
-`scripts/bundle.sh` builds the menu-bar app and warns when your branch is behind `origin/main`. Every ad-hoc rebuild is a new app to macOS, so you grant Microphone and Accessibility again each time. Sign with a stable identity to avoid that:
+`scripts/bundle.sh` builds the menu-bar app and warns when your branch is behind `origin/main`. The first time, it offers to set up Ollama and the local model; `--no-local-model` skips the question. Every ad-hoc rebuild is a new app to macOS, so you grant Microphone and Accessibility again each time. Sign with a stable identity to avoid that:
 
 ```bash
 CODESIGN_IDENTITY="Apple Development: Your Name (TEAMID)" scripts/bundle.sh
