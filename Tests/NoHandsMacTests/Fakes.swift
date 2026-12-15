@@ -25,6 +25,9 @@ final class FakeInput: InputSynthesizing, @unchecked Sendable {
     func scroll(_ direction: Direction, lines: Int) throws { calls.append("scroll") }
     func currentMouseLocation() -> CGPoint? { location }
     func releaseAll() { calls.append("releaseAll") }
+    /// A button the user (or an earlier step) holds down.
+    var holding = false
+    func isHoldingButton() -> Bool { holding }
 }
 
 final class FakeVolume: VolumeControlling, @unchecked Sendable {

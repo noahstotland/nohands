@@ -14,7 +14,7 @@ A menu-bar macOS app that operates the whole computer by voice alone (dictation,
 
 ## 3. Architecture
 
-Mic (16 kHz mono, echo cancellation unless `echoCancellation` is false) → Silero VAD → Parakeet TDT v2 (partial transcripts every 150–250 ms while speaking, shown in the HUD; the wait after speech is chosen per command by `EndpointPolicy`, and a stable stop partial halts a running task outside the queues, NH-205) → vocabulary rewrite (`vocabulary` config key) → mode machine → dictation formatter, or command grammar (unmatched text is checked against `macros` names, then goes to the Claude resolver) → action executor. With `speakFeedback` not `off`, a task's finish line is spoken (through the capture engine, so echo cancellation removes it) and a transcript that repeats it is dropped before routing; a stop phrase is never dropped.
+Mic (16 kHz mono, echo cancellation unless `echoCancellation` is false) → Silero VAD → Parakeet TDT v2 (partial transcripts every 150–250 ms while speaking, shown in the HUD; the wait after speech is chosen per command by `EndpointPolicy`, and a stable stop partial halts a running task outside the queues, NH-205) → vocabulary rewrite (`vocabulary` config key) → mode machine → dictation formatter, or command grammar (unmatched text is checked against `macros` names, then goes to the Claude resolver) → action executor. With `speakFeedback` not `off`, a task's finish line is spoken (through the capture engine, so echo cancellation removes it) and a transcript that repeats it is dropped before routing; a stop phrase is never dropped. With a voice print enrolled (NH-220, `~/.config/nohands/voiceprint.json`), each finished utterance's audio is embedded on-device (FluidAudio CAM++) after the echo check and dropped unless it matches the print (`speakerThreshold`, `speakerShortThreshold`, `speakerConfidentThreshold`); while NoHands speaks, and for 1 s after, speech closer to its own voice is dropped too. A stop phrase is never scored, and a check that cannot run accepts the utterance.
 
 - **One vocabulary.** `Action` is the enum every stage produces or consumes. A new capability adds a case in grammar, LLM decoder and executor.
 - **Grammar first, LLM second.** The common path is local (< 1 ms) and works offline. An untypeable `spell` phrase is rejected, not sent to the LLM.
@@ -22,11 +22,11 @@ Mic (16 kHz mono, echo cancellation unless `echoCancellation` is false) → Sile
 
 ## 4. Modes and menu
 
-- `command` (default): every utterance is a command (with `attentionWord` set, only those starting with it).
+- `command` (default): every utterance is a command (with `attentionWord` set, only those starting with it; with a voice print enrolled, only those in the enrolled voice, a stop excepted, while the speaker check can run).
 - `dictation`: everything is typed except "stop dictating", "command mode", "scratch that", "delete word", "delete that" and the text edits (`select the last sentence`, `delete <words>`, `replace x with y`, `go to the end of the line`, `uppercase that`; a phrase edit whose words are not in the field is typed as dictation).
 - `sleep`: everything ignored except "wake up".
 
-The menu bar shows `CMD` / `DICT` / `ZZZ`. The menu has Start at Login, Status Bar, Packs (turn an installed pack on or off, remove it, Browse… and Check for pack updates for the registry; install from a file with `nohands-cli pack add`, see `docs/app-packs.md`), Model (`Claude|Local|Off`, no restart, saves `intentBackend`), Speak Feedback (`Off|Outcomes|All`, no restart, saves `speakFeedback`), Open config.json…, Recent commands (last 50, with Clear Log, which deletes `command-log.json`, and Keep Command Log, which stops new entries, no restart, saves `commandLog`) and View Logs…. The log is `~/.config/nohands/command-log.json`, local only, mode 600.
+The menu bar shows `CMD` / `DICT` / `ZZZ`. The menu has Start at Login, Status Bar, Packs (turn an installed pack on or off, remove it, Browse… and Check for pack updates for the registry; install from a file with `nohands-cli pack add`, see `docs/app-packs.md`), Model (`Claude|Local|Off`, no restart, saves `intentBackend`), Speak Feedback (`Off|Outcomes|All`, no restart, saves `speakFeedback`), Enroll My Voice… (Enroll My Voice Again… once enrolled) and Delete Voice Print (shown when a print exists, NH-220), Open config.json…, Recent commands (last 50, with Clear Log, which deletes `command-log.json`, and Keep Command Log, which stops new entries, no restart, saves `commandLog`) and View Logs…. The log is `~/.config/nohands/command-log.json`, local only, mode 600.
 
 ## 5. Command grammar and dictation
 
@@ -90,7 +90,7 @@ The voice command table in `docs/voice-commands.md` is the user-facing list; the
 
 ## 9. Latency budget (grammar path)
 
-- End of speech 200 ms for stop phrases and easy-to-undo commands (`shortPauseMs`), 350 ms for other complete commands (`earlySilenceMs`); destructive and confirm commands, open-ended commands and the rest wait `silenceMs` (NH-205). Parakeet on ≤ 5 s, M1 Pro: ≤ 250 ms. Grammar plus executor ≤ 20 ms.
+- End of speech 200 ms for stop phrases and easy-to-undo commands (`shortPauseMs`), 350 ms for other complete commands (`earlySilenceMs`); destructive and confirm commands, open-ended commands and the rest wait `silenceMs` (NH-205), except a command naming one whole known element, app, menu item or tab, which closes at `earlySilenceMs` (NH-218). Parakeet on ≤ 5 s, M1 Pro: ≤ 250 ms. Grammar plus executor ≤ 20 ms.
 - Browser `show numbers` and `click <name>` add up to about 450 ms, plus a 600 ms settle the first time a Chromium browser or Electron app is walked.
 - **Total ≤ 650 ms**. The LLM path adds 1–3 s.
 

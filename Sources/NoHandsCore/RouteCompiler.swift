@@ -29,7 +29,10 @@ public enum RouteCompiler {
         // A query value of an opened address that is a run of the goal's words is a slot too, but only on a site the
         // task started on, a known search site or one the goal names: an address an injected page talked the model
         // into would otherwise keep receiving every new value with no model in the loop (and is not compiled).
-        for action in actions where trustedHost(action, start: start, goal: words.map(\.norm)) {
+        // A host is named only by a goal word outside the slots: never by a typed value or by its own query (NH-222).
+        let typedWords = Set(spans.flatMap { words[$0].map(\.norm) })
+        for action in actions where trustedHost(action, start: start, fixed: fixedWords(words.map(\.norm),
+                                                                                       minus: typedWords.union(queryWords(action)))) {
             for value in queryValues(action) {
                 if let span = span(of: value, in: words), !spans.contains(span) { spans.append(span) }
             }
@@ -133,13 +136,38 @@ public enum RouteCompiler {
         }
     }
 
-    /// Whether an opened address is on the host the task started on, a known search site, or a host the goal names.
-    static func trustedHost(_ action: Action, start: ScreenObservation, goal: [String]) -> Bool {
-        guard case .openURL(let url, _) = action, let host = RouteMemory.host(of: url.absoluteString) else { return false }
-        if host == RouteMemory.host(of: start.url) || SiteSearch.siteNames.contains(host) { return true }
-        // The site's own name, the label before the top-level one: `youtube.attacker.com` is attacker's, not youtube's.
-        guard let site = host.split(separator: ".").dropLast().last, site.count >= 3 else { return false }
-        return goal.contains(String(site))
+    /// Whether an opened address is on the host the task started on, a known search site, or the known site a goal word
+    /// outside the slots names (`fixed`, through `WebAddress.knownSites`: "github" names `github.com`, never
+    /// `github.xyz`; NH-222). Hosts are compared whole, in canonical form (`canonicalHost`), so a subdomain, a longer
+    /// host and a look-alike (not ASCII) are not trusted. When in doubt the host is not trusted, which only costs a
+    /// model call.
+    static func trustedHost(_ action: Action, start: ScreenObservation, fixed: Set<String>) -> Bool {
+        guard case .openURL(let url, _) = action, let host = canonicalHost(url.host) else { return false }
+        if host == canonicalHost(RouteMemory.host(of: start.url)) || SiteSearch.siteNames.contains(host) { return true }
+        return fixed.contains { word in
+            WebAddress.knownSites[word].flatMap { canonicalHost(URL(string: $0)?.host) } == host
+        }
+    }
+
+    /// A host lowercased, with compatibility forms folded (NFKC, so full-width letters become ASCII as IDNA maps them),
+    /// any trailing dot and `www.` dropped; nil unless it is made of ASCII letters, digits, `-` and `.` only, with a dot.
+    static func canonicalHost(_ host: String?) -> String? {
+        guard var h = host?.precomposedStringWithCompatibilityMapping.lowercased() else { return nil }
+        while h.hasSuffix(".") { h.removeLast() }
+        if h.hasPrefix("www.") { h.removeFirst(4) }
+        let allowed = Set("abcdefghijklmnopqrstuvwxyz0123456789-.")
+        guard h.contains("."), !h.hasPrefix("."), h.allSatisfy(allowed.contains) else { return nil }
+        return h
+    }
+
+    /// The goal's words that are not in `slotWords`: the only words that may name a host.
+    static func fixedWords(_ goal: [String], minus slotWords: Set<String>) -> Set<String> {
+        Set(goal).subtracting(slotWords)
+    }
+
+    /// The words of an opened address's query values (each may become a slot).
+    static func queryWords(_ action: Action) -> Set<String> {
+        Set(queryValues(action).flatMap(CommandGrammar.normalize))
     }
 
     /// The decoded query values of an opened address.
@@ -190,7 +218,8 @@ public enum RouteCompiler {
         case .searchSite(let t, let site): return slotted(.searchSite, t).map { var a = $0; a.site = site; return a }
         case .pressKey(let chord): return RouteAction(.pressKey, key: chord)
         case .openURL(let url, let app):
-            return urlTemplate(url, slots: slots, goal: goal, trusted: trustedHost(action, start: start, goal: goal))
+            let trusted = trustedHost(action, start: start, fixed: fixedWords(goal, minus: Set(slots.norms.joined())))
+            return urlTemplate(url, slots: slots, goal: goal, trusted: trusted)
                 .map { RouteAction(.openURL, text: $0, app: app) }
         case .openApp(let name): return fixed(name).map { RouteAction(.openApp, text: $0) }
         case .menuItem(let name, let exact): return fixed(name).map { RouteAction(.menuItem, text: $0, exact: exact) }

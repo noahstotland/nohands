@@ -78,6 +78,13 @@ public struct AppConfig: Codable, Equatable, Sendable {
     /// The pause (ms) after which a complete, easy-to-undo command (scroll, move the pointer, show numbers, switch mode)
     /// acts. 0 turns it off. Measured in 16 ms steps from the audio level; ignored when `partialTranscripts` is false.
     public var shortPauseMs: Int = 200
+    /// Speaker verification (NH-220), used only once a voice is enrolled: the score against the voice print (cosine,
+    /// 0 to 1) an utterance needs to act. `speakerShortThreshold` is the lower bar for under a second of speech, where
+    /// scores are lower; `speakerConfidentThreshold` the bar for commands that close, delete, send, lock or ask first.
+    /// `load` keeps short ≤ threshold ≤ confident.
+    public var speakerThreshold: Double = 0.55
+    public var speakerShortThreshold: Double = 0.5
+    public var speakerConfidentThreshold: Double = 0.57
     /// What NoHands says out loud: `off`, `outcomes` (a task's finish line) or `all` (also questions and readings).
     /// Unlike the other keys it takes effect without a restart when the menu or a voice phrase changes it.
     public var speakFeedback: SpeakLevel = .off
@@ -127,6 +134,12 @@ public struct AppConfig: Codable, Equatable, Sendable {
 
     public init() {}
 
+    /// The speaker check's bars from the three `speaker…Threshold` keys.
+    public var speakerThresholds: SpeakerThresholds {
+        SpeakerThresholds(accept: Float(speakerThreshold), short: Float(speakerShortThreshold),
+                          confident: Float(speakerConfidentThreshold))
+    }
+
     private enum CodingKeys: String, CodingKey {
         case anthropicAPIKey, intentModel, intentEffort, asrModelVersion, silenceMs, earlySilenceMs, mergeWindowMs, mergeWindowUnfinishedMs, mergeWindowCompleteMs
         case gridColumns, gridRows, moveStepPx, scrollStepLines, pointerGlideMs, stopOnUserInput
@@ -138,6 +151,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         case confirmDone, taskLoop, taskScreenshots
         case packRegistryURL, packRegistryKey
         case partialTranscripts, shortPauseMs
+        case speakerThreshold, speakerShortThreshold, speakerConfidentThreshold
         case acousticScoring, acousticMargin, acousticRunnerUpMargin
     }
 
@@ -193,6 +207,9 @@ public struct AppConfig: Codable, Equatable, Sendable {
         d.confirmDone = (try? c.decodeIfPresent(Bool.self, forKey: .confirmDone)) ?? d.confirmDone
         d.partialTranscripts = (try? c.decodeIfPresent(Bool.self, forKey: .partialTranscripts)) ?? d.partialTranscripts
         d.shortPauseMs = (try? c.decodeIfPresent(Int.self, forKey: .shortPauseMs)) ?? d.shortPauseMs
+        d.speakerThreshold = (try? c.decodeIfPresent(Double.self, forKey: .speakerThreshold)) ?? d.speakerThreshold
+        d.speakerShortThreshold = (try? c.decodeIfPresent(Double.self, forKey: .speakerShortThreshold)) ?? d.speakerShortThreshold
+        d.speakerConfidentThreshold = (try? c.decodeIfPresent(Double.self, forKey: .speakerConfidentThreshold)) ?? d.speakerConfidentThreshold
         d.taskScreenshots = (try? c.decodeIfPresent(Bool.self, forKey: .taskScreenshots)) ?? d.taskScreenshots
         // Lenient: a value of the wrong type keeps the default.
         d.acousticScoring = (try? c.decodeIfPresent(Bool.self, forKey: .acousticScoring)) ?? d.acousticScoring
@@ -240,6 +257,9 @@ public struct AppConfig: Codable, Equatable, Sendable {
         config.agentDesktopTimeoutMs = min(max(config.agentDesktopTimeoutMs, 1000), 60000)
         config.agentDesktopSnapshotMs = min(max(config.agentDesktopSnapshotMs, 500), 10000)
         config.shortPauseMs = min(max(config.shortPauseMs, 0), 1000)
+        config.speakerThreshold = min(max(config.speakerThreshold, 0), 1)
+        config.speakerShortThreshold = min(max(config.speakerShortThreshold, 0), config.speakerThreshold)
+        config.speakerConfidentThreshold = min(max(config.speakerConfidentThreshold, config.speakerThreshold), 1)
         config.acousticMargin = config.acousticMargin.isFinite ? min(max(config.acousticMargin, -2), 2) : AppConfig().acousticMargin
         config.acousticRunnerUpMargin = config.acousticRunnerUpMargin.isFinite
             ? min(max(config.acousticRunnerUpMargin, 0), 2) : AppConfig().acousticRunnerUpMargin

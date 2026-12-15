@@ -74,6 +74,7 @@ public enum EndpointReplay {
     /// window then never runs out inside a file). `trueEnd` (seconds) replaces the RMS estimate of the end of speech.
     public static func run(samples original: [Float], config: AppConfig, transcriber: any Transcribing,
                            mode: Mode = .command, realTime: Bool = true, trueEnd knownEnd: Double? = nil,
+                           known: KnownTargets = .none,
                            rescore: (@Sendable (String, [Float]) async -> String)? = nil) async throws -> Report {
         var samples = original
         var trueEnd = 0
@@ -92,10 +93,11 @@ public enum EndpointReplay {
         let log = OSAllocatedUnfairLock<[Event]>(initialState: [])
         let policy = EndpointPolicy(grammar: grammar, attention: attention, macros: config.macros)
         let merge = MergeBuffer(
-            merger: UtteranceMerger(windowMs: config.mergeWindowMs, unfinishedWindowMs: config.mergeWindowUnfinishedMs),
+            merger: UtteranceMerger(windowMs: config.mergeWindowMs, unfinishedWindowMs: config.mergeWindowUnfinishedMs,
+                                    completeWindowMs: config.mergeWindowCompleteMs),
             gate: attention,
             isComplete: { VoicePipeline.isComplete($0, mode: $1, grammar: grammar, attention: attention) },
-            wait: { policy.wait(for: $0, mode: $1) },
+            wait: { policy.wait(for: $0, mode: $1, known: known) },
             heldForSafety: { policy.isHeldForSafety($0, mode: $1) },
             onHold: { _ in },
             emit: { text, _ in log.withLock { $0.append(.emit(text, at: .now)) } })
@@ -133,13 +135,10 @@ public enum EndpointReplay {
                 closedSegments.append((segment, chunkEnd))
             }
             for job in step.jobs {
-                if job.kind != .full { openPasses.append((job.kind, job.segment.id, job.segment.samples.count, chunkEnd)) }
-                let priority: BoundedQueue<VoicePipeline.ASRJob>.Priority = switch job.kind {
-                case .full: .keep
-                case .early, .pause: .normal
-                case .partial: realTime ? .latest : .normal
+                if job.kind != .full, job.kind != .abandoned {
+                    openPasses.append((job.kind, job.segment.id, job.segment.samples.count, chunkEnd))
                 }
-                jobs.push(job, priority)
+                jobs.push(job, VoicePipeline.queuePriority(job.kind, realTime: realTime))
             }
             i += piece
         }

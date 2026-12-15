@@ -31,6 +31,8 @@ public struct SpeechPhrase: Codable, Equatable, Sendable {
     public var focused: Bool?
     /// Phrases routed first, not spoken ("scratch that" needs something to scratch).
     public var after: [String]?
+    /// The names at hand when it is said (elements on screen, apps, menu items), for the known-target close (NH-218).
+    public var known: KnownTargets.Names? = nil
     /// Names on the screen (and apps) the acoustic scorer may choose among (NH-219).
     public var screenNames: [String]?
 
@@ -57,6 +59,7 @@ public struct SpeechCorpusEntry: Codable, Equatable, Sendable {
     public var app: String?
     public var focused: Bool?
     public var after: [String]?
+    public var known: KnownTargets.Names? = nil
     public var screenNames: [String]?
     /// The `say` voice, or "own" for a recording.
     public var voice: String
@@ -76,6 +79,7 @@ public struct SpeechCorpusEntry: Codable, Equatable, Sendable {
         app = phrase.app
         focused = phrase.focused
         after = phrase.after
+        known = phrase.known
         screenNames = phrase.screenNames
         self.voice = voice
         self.rate = rate
@@ -84,8 +88,10 @@ public struct SpeechCorpusEntry: Codable, Equatable, Sendable {
     }
 
     public var phrase: SpeechPhrase {
-        SpeechPhrase(text: text, expect: expect, family: family, mode: mode, app: app, focused: focused, after: after,
-                     screenNames: screenNames)
+        var p = SpeechPhrase(text: text, expect: expect, family: family, mode: mode, app: app, focused: focused, after: after,
+                             screenNames: screenNames)
+        p.known = known
+        return p
     }
 }
 

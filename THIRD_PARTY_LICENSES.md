@@ -2,11 +2,11 @@
 
 NoHands ships no model and no third-party binary in this repo. Models are downloaded at run time, by FluidAudio or by the user through Ollama. FluidAudio is the only compiled-in dependency: it comes in through SwiftPM, pinned to 0.18.2 (commit `e396cf780c4abf8e395087467c0585d3b0d17f68`), from <https://github.com/FluidInference/FluidAudio>, under Apache-2.0.
 
-NoHands uses only `VadManager` and `AsrManager` / `AsrModels` from FluidAudio. It uses no diarizer and no text-to-speech.
+NoHands uses only `VadManager`, `AsrManager` / `AsrModels`, `CampPlusEmbedder` and `AudioConverter` from FluidAudio. It uses no diarizer and no text-to-speech.
 
 NoHands itself is under Apache-2.0, see [LICENSE](LICENSE). Anyone who hands out a built `NoHands.app` must include `LICENSE` and this file with it. `scripts/bundle.sh` does not copy them into the app today.
 
-All licence facts below were checked against the upstream pages on 2026-11-08.
+All licence facts below were checked against the upstream pages on 2026-11-08 (CAM++ on 2026-12-15).
 
 ## Components
 
@@ -16,6 +16,7 @@ All licence facts below were checked against the upstream pages on 2026-11-08.
 | Silero VAD, via `FluidInference/silero-vad-coreml` | Downloaded at run time | MIT, Copyright (c) 2020-present Silero Team (see note 1) | <https://huggingface.co/FluidInference/silero-vad-coreml>, <https://github.com/snakers4/silero-vad/blob/master/LICENSE> | Yes | Keep the MIT notice with any copy of the model |
 | Parakeet TDT 0.6b v2, via `FluidInference/parakeet-tdt-0.6b-v2-coreml`. The default (`asrModelVersion: "v2"`) | Downloaded at run time | CC-BY-4.0 (<https://creativecommons.org/licenses/by/4.0/>). Commercial use is allowed, per the NVIDIA page | <https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v2-coreml>, original <https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2> | Yes, as a separately downloaded model | Credit NVIDIA as the author, name the model, link the licence, and say the Core ML conversion is by FluidInference and was changed from the original |
 | Parakeet TDT 0.6b v3, via `FluidInference/parakeet-tdt-0.6b-v3-coreml` (`asrModelVersion: "v3"`) | Downloaded at run time | CC-BY-4.0 (see note 2) | <https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml>, original <https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3> | Yes, as a separately downloaded model | Same as v2 |
+| CAM++ speaker embedding (FunASR / 3D-Speaker, Tongyi Lab), via `FluidInference/campplus-coreml`. Used only after a voice is enrolled (NH-220) | Downloaded at run time, on first enrollment or launch with a voice print | Apache-2.0, per the upstream cards (see note 4) | <https://huggingface.co/FluidInference/campplus-coreml>, original <https://huggingface.co/funasr/campplus> and ModelScope `iic/speech_campplus_sv_zh-cn_16k-common` | Yes, as a separately downloaded model | Keep the model name CAM++ and credit the upstream authors with any copy of the model |
 | `qwen2.5:7b-instruct` (Ollama) | Pulled by the user with `scripts/setup-local-model.sh`. The default on Macs with 12 GB of RAM or more | Apache-2.0 | <https://ollama.com/library/qwen2.5:7b-instruct>, <https://huggingface.co/Qwen/Qwen2.5-7B-Instruct> | Yes | None for NoHands, which does not redistribute the model |
 | `qwen2.5:3b-instruct` (Ollama) | Pulled by the user. The default on Macs with under 12 GB of RAM (`Sources/NoHandsCore/AppConfig.swift`, `defaultLocalModel`, which reads `physicalMemory`) | Qwen Research License Agreement, release date September 19, 2024. **Research and evaluation only** (see note 3) | <https://ollama.com/library/qwen2.5:3b-instruct>, <https://huggingface.co/Qwen/Qwen2.5-3B-Instruct/blob/main/LICENSE> | Not applicable: NoHands ships and redistributes nothing of it. **Flagged**: it limits commercial use | See note 3 |
 
@@ -31,6 +32,8 @@ All licence facts below were checked against the upstream pages on 2026-11-08.
    - Section 4(b) requires "Built with Qwen" or "Improved using Qwen" only when the Materials or their outputs are used to create, train, fine-tune or improve a distributed AI model. NoHands does not do that.
 
    NoHands does not conflict with this licence, because it does not ship or redistribute the model: the user downloads it from Ollama. But a person who uses NoHands commercially on a Mac with under 12 GB of RAM, on the 3B model, is outside its terms. That person should set `localModel` to `qwen2.5:7b-instruct` in `~/.config/nohands/config.json` (see Configuration in [README.md](README.md)), use Claude, or get a licence from Alibaba Cloud. The 3B model stays the low-memory default for now. Changing it needs its own ticket.
+
+4. **CAM++.** The FluidInference Core ML page has the tag `license:other` ("campplus-upstream") and says only that the upstream licence applies, linking the FunASR repo, which holds both an MIT code licence and a separate model licence. The upstream weights are tagged Apache-2.0 on Hugging Face (`funasr/campplus`) and on ModelScope ("Apache License 2.0"), and neither card links the FunASR model licence, so NoHands treats the model as Apache-2.0. Checked 2026-12-15.
 
 ## FluidAudio licence
 

@@ -27,6 +27,9 @@ extension ActionExecutor {
         var ref: String?
         var frame: CGRect
         var value: String?
+        /// The element it came from, for the press check (NH-222): a label, a native match, or agent-desktop's find
+        /// (whose subrole is unknown).
+        var info: UIElementInfo?
         var centre: CGPoint? { frame == .zero ? nil : CGPoint(x: frame.midX, y: frame.midY) }
     }
 
@@ -36,16 +39,19 @@ extension ActionExecutor {
         switch target {
         case .label(let n):
             guard let e = labelSnapshot?[n] else { return .failure(Unresolved(message: "no label \(n)")) }
-            return .success(Resolved(title: e.title, ref: e.ref, frame: e.frame, value: e.value))
+            return .success(Resolved(title: e.title, ref: e.ref, frame: e.frame, value: e.value, info: e))
         case .named(let name):
             if let harness, let m = await harness.find(app: ax.frontmostAppName(), surface: surface, name: name) {
-                return .success(Resolved(title: m.name, ref: m.ref, frame: .zero, value: nil))
+                // The listed element with the same ref knows its frame, subrole and tab for the press check (NH-222).
+                let listed = labelSnapshot?.values.first { $0.ref == m.ref }
+                return .success(Resolved(title: m.name, ref: m.ref, frame: .zero, value: nil,
+                                         info: listed ?? UIElementInfo(id: 0, frame: .zero, title: m.name, role: m.role, ref: m.ref)))
             }
             keptRead = nil   // this walk replaces `ax`'s ids: the kept read must not outlive it (NH-204)
             guard let e = LabelAssigner.find(named: name, in: ax.actionableElements()) else {
                 return .failure(Unresolved(message: "no element named '\(name)'"))
             }
-            return .success(Resolved(title: e.title, ref: e.ref, frame: e.frame, value: e.value))
+            return .success(Resolved(title: e.title, ref: e.ref, frame: e.frame, value: e.value, info: e))
         }
     }
 
@@ -69,7 +75,18 @@ extension ActionExecutor {
         return nil
     }
 
-    private func clickCentre(_ p: CGPoint) throws { try input.click(at: p, button: .left, count: 1) }
+    /// An element action's fallback click on `r` at `p`: the press check runs at the click point first (the live hit
+    /// test and what is known about `r`), as a click by point gets (NH-222). Throws `PressRefused` on a refusal.
+    private func pressAt(_ r: Resolved, _ p: CGPoint) throws {
+        if let why = pressRefusal(r.info, at: p, pointLike: false) { throw PressRefused(reason: why) }
+        try input.click(at: p, button: .left, count: 1)
+    }
+
+    /// agent-desktop's `check`, `toggle` and `expand` press the element: checked on what is known about it first.
+    private func harnessPressRefusal(_ r: Resolved) -> String? {
+        guard harness != nil, r.ref != nil else { return nil }
+        return pressRefusal(r.info, at: nil, pointLike: false)
+    }
     private func selectAll() throws { try input.press(KeyChord(.a, [.command])) }
 
     enum MenuPress { case pressed, disabled(String), refused(String), noMatch }
@@ -90,16 +107,16 @@ extension ActionExecutor {
             let r = try await element(t)
             if r.centre == nil, harness == nil || r.ref == nil { return "no label \(label(t)) on screen" }
             return try await act(.setValue(ref: r.ref ?? "", text: text), on: r) { p in
-                try clickCentre(p); try selectAll(); try input.type(text)
+                try pressAt(r, p); try selectAll(); try input.type(text)
             }
         case .typeInto(let t, let text):
             guard text.count <= Self.maxTypedCharacters else { return "text too long" }
             let r = try await element(t)
-            return try await act(.type(ref: r.ref ?? "", text: text), on: r) { p in try clickCentre(p); try input.type(text) }
+            return try await act(.type(ref: r.ref ?? "", text: text), on: r) { p in try pressAt(r, p); try input.type(text) }
         case .clearField(let t):
             let r = try await element(t)
             return try await act(.clear(ref: r.ref ?? ""), on: r) { p in
-                try clickCentre(p); try selectAll(); try input.press(KeyChord(.delete, []))
+                try pressAt(r, p); try selectAll(); try input.press(KeyChord(.delete, []))
             }
         case .selectOption(let t, let option):
             let r = try await element(t)
@@ -108,13 +125,15 @@ extension ActionExecutor {
         case .setChecked(let t, let on):
             let r = try await element(t)
             let command: DesktopCommand = on.map { .check(ref: r.ref ?? "", $0) } ?? .toggle(ref: r.ref ?? "")
-            return try await act(command, on: r, fallback: clickCentre)
+            if let refusal = harnessPressRefusal(r) { return refusal }
+            return try await act(command, on: r) { p in try pressAt(r, p) }
         case .setExpanded(let t, let open):
             let r = try await element(t)
-            return try await act(.expand(ref: r.ref ?? "", open), on: r, fallback: clickCentre)
+            if let refusal = harnessPressRefusal(r) { return refusal }
+            return try await act(.expand(ref: r.ref ?? "", open), on: r) { p in try pressAt(r, p) }
         case .focusElement(let t):
             let r = try await element(t)
-            return try await act(.focus(ref: r.ref ?? ""), on: r, fallback: clickCentre)
+            return try await act(.focus(ref: r.ref ?? ""), on: r) { p in try pressAt(r, p) }
         case .scrollTo(let t):
             let r = try await element(t)
             guard let ref = r.ref else { return Self.needsHarness }
@@ -123,6 +142,7 @@ extension ActionExecutor {
             guard (1...100).contains(amount) else { return "bad scroll amount" }
             let r = try await element(t)
             return try await act(.scroll(ref: r.ref ?? "", direction, amount: amount), on: r) { p in
+                if let why = heldMoveRefusal(r.info, at: p, pointLike: false) { throw PressRefused(reason: why) }
                 try input.moveMouse(to: p); try input.scroll(direction, lines: amount)
             }
         case .drag(let from, let to):
@@ -262,8 +282,10 @@ extension ActionExecutor {
             if let m = a.failure ?? b.failure { return m }
             // A release on a guarded button presses it: checked before anything moves.
             if let xy = b.xy {
-                if let refusal = pressRefusal(at: xy, pointLike: Self.isPointLike(to, overlay: overlayState)) { return refusal }
-            } else if let ref = b.ref, let refusal = pressRefusal(title: labelSnapshot?.values.first(where: { $0.ref == ref })?.title) {
+                if let refusal = pressRefusal(knownElement(to, named: nil), at: xy, pointLike: Self.isPointLike(to, overlay: overlayState)) {
+                    return refusal
+                }
+            } else if let ref = b.ref, let refusal = pressRefusal(labelSnapshot?.values.first(where: { $0.ref == ref }), at: nil, pointLike: false) {
                 return refusal
             }
             let m = outcome(await act(harness, .drag(fromRef: a.ref, fromXY: a.xy, toRef: b.ref, toXY: b.xy)))
@@ -273,7 +295,11 @@ extension ActionExecutor {
         guard case .point(let p1) = resolveMove(from) else { return "can't resolve drag start" }
         guard case .point(let p2) = resolveMove(to) else { return "can't resolve drag end" }
         // Checked before the button goes down: a release on a guarded button presses it.
-        if let refusal = pressRefusal(at: p2, pointLike: Self.isPointLike(to, overlay: overlayState)) { return refusal }
+        if let refusal = pressRefusal(knownElement(to, named: nil), at: p2, pointLike: Self.isPointLike(to, overlay: overlayState)) { return refusal }
+        // A button already held is carried to the drag's start: checked there too.
+        if let refusal = heldMoveRefusal(knownElement(from, named: nil), at: p1, pointLike: Self.isPointLike(from, overlay: overlayState)) {
+            return refusal
+        }
         // Finder and most apps ignore a drag that arrives in one jump: press, wait, move in steps, wait, release.
         try input.moveMouse(to: p1)
         dragInFlight = true
@@ -314,5 +340,7 @@ extension ActionExecutor {
     }
 
     struct Unresolved: Error { var message: String }
+    /// A click fallback the press check refused; the step fails with `reason`.
+    struct PressRefused: Error { var reason: String }
     struct HarnessOnly: Error {}
 }

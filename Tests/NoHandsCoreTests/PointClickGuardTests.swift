@@ -68,11 +68,98 @@ import CoreGraphics
         ([.click(.label(1), button: .left, count: 1)], .none, p, []),   // a label: its element is known
         ([.moveCursor(.label(1)), .click(.cursor, button: .left, count: 1)], .none, nil, [CGPoint(x: 50, y: 20)]),
         ([.click(.cursor, button: .left, count: 1)], .none, nil, []),    // pointer unknown: left to the press-time check
-        ([.pressMouse(.left), .moveCursor(.relative(dx: 10, dy: 0)), .releaseMouse(.left)], .none, p, [p, CGPoint(x: 15, y: 5)]),
+        // a move with the button held is a press point too: the release, or any `releaseAll`, lands there
+        ([.pressMouse(.left), .moveCursor(.relative(dx: 10, dy: 0)), .releaseMouse(.left)], .none, p,
+         [p, CGPoint(x: 15, y: 5), CGPoint(x: 15, y: 5)]),
+        ([.moveCursor(.relative(dx: 10, dy: 0))], .none, p, []),
         ([.drag(from: .label(1), to: .point(p))], .none, nil, [p]),
         ([.click(.numbered(5), button: .left, count: 1)], .grid(grid), nil, [CGPoint(x: 150, y: 150)]),
     ]
     for (actions, overlay, cursor, expected) in table {
         #expect(IrreversibleGuard.pressPoints(actions, labels: [1: send], overlay: overlay, cursor: cursor) == expected, "\(actions)")
+    }
+}
+
+@Test func everyRouteToAWindowButtonGetsTheSameVerdict() {
+    let frame = CGRect(x: 0, y: 0, width: 20, height: 20)
+    func judge(_ actions: [Action], _ e: UIElementInfo, live: [PointHit] = [.unreadable], goal: String) -> PointClickGuard.Verdict {
+        let targets = IrreversibleGuard.pressTargets(actions, labels: [1: e], cursor: nil)
+        return PointClickGuard.verdict(targets.map { PointClickGuard.hits(known: $0.element, at: $0.point) { _ in live } },
+                                       goal: goal, pointLike: true)
+    }
+    let label: [Action] = [.click(.label(1), button: .left, count: 1)], fallback: [Action] = [.setChecked(.label(1), true)]
+    // (subrole, AX's name for it, in a tab, a request that allows it, the refusal)
+    let kinds: [(String, String, Bool, String, PointClickGuard.Kind)] = [
+        ("AXCloseButton", "close button", false, "close this window", .windowClose),
+        ("AXMinimizeButton", "minimize button", false, "minimize Safari", .minimize),
+        ("AXZoomButton", "zoom button", false, "zoom the window", .zoom),
+        ("AXCloseButton", "close button", true, "close the ad tab", .tabClose),
+    ]
+    for (subrole, name, inTab, allowing, kind) in kinds {
+        let native = UIElementInfo(id: 1, frame: frame, title: "", role: "AXButton", subrole: subrole, inTab: inTab)
+        let desktop = UIElementInfo(id: 1, frame: frame, title: "", role: "button", ref: "@s:e1", inTab: inTab)   // no subrole reported
+        let named = UIElementInfo(id: 1, frame: .zero, title: name, role: "button", ref: "@s:e1", inTab: inTab)
+        let live: [PointHit] = [.element(HitElement(role: "AXButton", subrole: subrole, inTab: inTab))]
+        // (route, verdict for "reply to Anna", verdict for the allowing request)
+        let routes: [(String, (String) -> PointClickGuard.Verdict)] = [
+            ("point", { PointClickGuard.verdict([live], goal: $0, pointLike: true) }),
+            ("native label", { judge(label, native, goal: $0) }),
+            ("native click fallback", { judge(fallback, native, goal: $0) }),
+            ("agent-desktop label, read at its centre", { judge(label, desktop, live: live, goal: $0) }),
+            ("by name, agent-desktop", { judge([.click(.element(named: name), button: .left, count: 1)], named, goal: $0) }),
+            ("click fallback by name", { judge([.focusElement(.named(name))], named, goal: $0) }),
+        ]
+        for (route, verdict) in routes {
+            #expect(verdict("reply to Anna") == .refuse(kind.reason), "\(route) / \(subrole) / tab \(inTab)")
+            #expect(verdict(allowing) == .run, "\(route) / \(subrole) / tab \(inTab) / \(allowing)")
+        }
+    }
+    let unknown = UIElementInfo(id: 1, frame: frame, title: "", role: "button", ref: "@s:e1")
+    let offscreen = UIElementInfo(id: 1, frame: frame, title: "Load more", role: "button", ref: "@s:e1", states: ["offscreen"])
+    let box = UIElementInfo(id: 1, frame: .zero, title: "Remember me", role: "checkbox", ref: "@s:e1")
+    let composer = UIElementInfo(id: 1, frame: frame, title: "Send a message", role: "AXTextField", subrole: "")
+    let send = UIElementInfo(id: 1, frame: frame, title: "Send", role: "AXButton", subrole: "")
+    // (actions, element, what is at its centre, goal, verdict)
+    let rest: [([Action], UIElementInfo, [PointHit], String, PointClickGuard.Verdict)] = [
+        // a button whose subrole nobody could read, with nothing readable where it is: the unreadable-point rule
+        (label, unknown, [.unreadable], "reply to Anna", .refuse(PointClickGuard.unreadableReason)),
+        (label, unknown, [.unreadable], "close the popup", .ask(PointClickGuard.unknownClick)),
+        (label, unknown, [.element(HitElement(role: "AXButton"))], "reply to Anna", .run),
+        // no live hit test can read it (off screen, or no frame): judged by its name, as AX names a window's buttons
+        (label, offscreen, [.unreadable], "reply to Anna", .run),
+        (label, UIElementInfo(id: 1, frame: .zero, title: "Load more", role: "button", ref: "@s:e1"), [.unreadable], "reply to Anna", .run),
+        (label, UIElementInfo(id: 1, frame: .zero, title: "close button", role: "button", ref: "@s:e1"), [.unreadable], "reply to Anna",
+         .refuse(PointClickGuard.Kind.windowClose.reason)),
+        // a close box off screen whose tab nobody reported (a tab as a radio button) counts as a tab's close box
+        (label, UIElementInfo(id: 1, frame: frame, title: "×", role: "button", ref: "@s:e1", states: ["offscreen"]), [.unreadable],
+         "reply to Anna", .refuse(PointClickGuard.Kind.tabClose.reason)),
+        (fallback, box, [.unreadable], "reply to Anna", .run),   // only a button can be a window's button
+        ([.typeInto(.label(1), "hi")], composer, [.unreadable], "reply to Anna", .run),   // a field's title presses nothing
+        (label, send, [.unreadable], "reply to Anna", .ask("send")),
+    ]
+    for (actions, e, live, goal, expected) in rest { #expect(judge(actions, e, live: live, goal: goal) == expected, "\(e.title) / \(goal)") }
+    // a click fallback into a field lands on the text inside it, named like the field: it presses nothing
+    let draft = PointClickGuard.element(from: [HitNode(role: "AXStaticText", value: "Send a message"), HitNode(role: "AXTextArea")])
+    #expect(PointClickGuard.verdict([PointClickGuard.hits(known: composer, at: .zero) { _ in [.element(draft)] }],
+                                    goal: "reply to Anna", pointLike: false) == .run)
+}
+
+@Test func pressTargetsFindEveryPress() {
+    func e(_ n: Int, _ title: String, x: CGFloat) -> UIElementInfo {
+        UIElementInfo(id: n, frame: CGRect(x: x, y: 0, width: 10, height: 10), title: title, role: "AXButton", subrole: "")
+    }
+    let labels = [1: e(1, "Save", x: 0), 2: e(2, "Save draft", x: 20)]
+    let held: [Action] = [.pressMouse(.left), .moveCursor(.label(2))]
+    // (actions, overlay, what each press lands on: a point "x,y" or an element's title)
+    let table: [([Action], OverlayState, [String])] = [
+        ([.drag(from: .point(.zero), to: .label(2))], .none, ["Save draft"]),
+        ([.drag(from: .point(.zero), to: .element(named: "Save draft"))], .none, ["Save draft"]),
+        ([.click(.numbered(7), button: .left, count: 1)], .labels([7: labels[2]!]), ["Save draft"]),   // a badge number
+        ([.focusElement(.named("Save"))], .none, ["Save", "Save", "Save draft"]),   // and what agent-desktop's contains may pick
+        (held, .none, ["5,5", "Save draft"]), ([.moveCursor(.label(2))], .none, []),
+    ]
+    for (actions, overlay, expected) in table {
+        let found = IrreversibleGuard.pressTargets(actions, labels: labels, overlay: overlay, cursor: CGPoint(x: 5, y: 5))
+        #expect(found.map { $0.element?.title ?? $0.point.map { "\(Int($0.x)),\(Int($0.y))" } ?? "" } == expected, "\(actions)")
     }
 }

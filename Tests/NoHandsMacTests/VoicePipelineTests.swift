@@ -46,9 +46,11 @@ private let reloadButton = UIElementInfo(id: 1, frame: CGRect(x: 100, y: 100, wi
 /// would run a `done` step's actions again.
 @MainActor private func rig(withResolver: Bool = true, attentionWord: String = "", macros: String = "{}",
                             commandLog: CommandLogStore? = nil, routes: FakeRouteStore? = nil, confirmDone: Bool = false,
+                            hardware: (any HardwareInputReading)? = nil,
                             sleep: @escaping @Sendable (Duration) async -> Void = { _ in }) -> Rig {
     let input = FakeInput(), ax = FakeElements(), overlay = FakeOverlay()
-    let executor = ActionExecutor(input: input, ax: ax, overlay: overlay, config: AppConfig(), frontTimeout: .milliseconds(100))
+    let executor = ActionExecutor(input: input, ax: ax, overlay: overlay, config: AppConfig(), frontTimeout: .milliseconds(100),
+                                  hardware: hardware)
     let resolver = withResolver ? FakeResolver() : nil
     var config = try! AppConfig.load(from: Data(#"{"macros":\#(macros)}"#.utf8), environment: [:])
     config.attentionWord = attentionWord
@@ -801,4 +803,62 @@ private func presses(_ r: Rig) -> Int { r.input.calls.filter { $0 == "press" }.c
         #expect(r.overlay.statuses.contains("step 1 of 2 · say yes to send message"))
         #expect(presses(r) == count && lastStatus(r) == ending, "\(reply): \(lastStatus(r) ?? "")")
     }
+}
+
+// MARK: - Left open by NH-191, NH-195, NH-205 and NH-210 (NH-218)
+
+@MainActor @Test func installedPacksReachTheTaskRunnerAndARunnerMadeLater() async {
+    let r = rig()
+    #expect(!r.runner!.packs.guardedChords.isEmpty)                      // the built-in packs guard Mail's chords
+    r.pipeline.setPacks([])
+    #expect(r.runner!.packs.guardedChords.isEmpty)
+    let later = newRunner(r, FakeResolver())
+    r.pipeline.replaceRunner(later)
+    #expect(later.packs.guardedChords.isEmpty)
+}
+
+@MainActor @Test func aNearMissIsInTheCommandLogWithThePhraseItWasTakenFor() async {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("nohands-log-\(UUID().uuidString).json")
+    defer { try? FileManager.default.removeItem(at: url) }
+    let log = CommandLogStore(url: url)
+    let r = rig(commandLog: log)
+    for (spoken, near) in [("hide grit", true), ("hide grid", false)] {
+        await r.pipeline.handle(transcript: spoken, trace: trace())
+        let action = log.log.entries.first?.steps.first?.action ?? ""
+        #expect(action.hasSuffix("(near miss of \"hide grid\")") == near, "\(spoken): \(action)")
+    }
+}
+
+@MainActor @Test func aStopPartialThatIsNoHandsOwnLineHeardBackNeitherCutsTheSpeechNorStopsTheTask() async {
+    let (r, fake, _) = talking(.outcomes)
+    await r.pipeline.handle(transcript: "spoken feedback on", trace: trace())
+    let entered = Gate(), release = Gate()
+    r.resolver?.scripted = [step("type a", .continue, [.typeText("a")]), step("type b", .done, [.typeText("b")])]
+    r.resolver?.onResolve = { n in if n == 2 { entered.open(); await release.wait() } }
+    await r.pipeline.handle(transcript: "play the newest video", trace: trace())
+    await entered.wait()
+    fake.current = SpokenLine(text: "Stop the video now?", start: .now.advanced(by: .seconds(-1)))
+    let cuts = fake.cuts
+    r.pipeline.partialHeard(PartialTranscript(text: "stop", stable: "stop"), trace: trace())
+    #expect(fake.cuts == cuts && r.pipeline.isTaskActive)
+    await r.pipeline.handle(transcript: "stop", trace: trace())          // the whole utterance still stops it
+    release.open()
+    await r.pipeline.waitForTask()
+    #expect(r.pipeline.lastTaskOutcome == .stopped)
+}
+
+/// A keyboard the user is typing on right now.
+private struct Typing: HardwareInputReading {
+    func secondsSince(_ kind: InputKind) -> Double { kind == .key ? 0 : 1000 }
+    func pointer() -> CGPoint? { .zero }
+    func now() -> Double { ProcessInfo.processInfo.systemUptime }
+}
+
+@MainActor @Test func aMacroStepTheUserTookOverEndsTheMacroSayingSo() async {
+    let r = rig(macros: nightGame, hardware: Typing())
+    r.resolver?.onResolve = { _ in for _ in 0..<200 where !Task.isCancelled { try? await Task.sleep(for: .milliseconds(10)) } }
+    await r.pipeline.handle(transcript: "night game", trace: trace())
+    await r.pipeline.waitForTask()
+    #expect(r.overlay.reports.last { $0.id == 1 }?.status == .stopped(UserTakeover.tookOver))
+    #expect(!r.input.calls.contains("scroll"))                           // step 3 never ran
 }
