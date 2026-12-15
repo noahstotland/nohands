@@ -490,6 +490,7 @@ public final class AXQuery: WalkReporting, @unchecked Sendable {
         }
         let appEl = AXUIElementCreateApplication(app.processIdentifier)
         AXUIElementSetMessagingTimeout(appEl, Self.readTimeout)
+        let exposedBefore = lock.withLock { exposedPids.contains(app.processIdentifier) }
         let web = exposeWebContent(app, appEl)   // may block briefly; must precede the walk deadline
         phase("expose", 0)
         let policy = WalkPolicy.pick(isBrowser: frontmostIsBrowser() || web,
@@ -497,7 +498,7 @@ public final class AXQuery: WalkReporting, @unchecked Sendable {
         let deadline = ContinuousClock.now.advanced(by: policy.budget)
         var walker = Walker(screens: screens, maxNodes: policy.maxNodes, deadline: deadline)
         let v = Self.batch(appEl, [kAXMenuBarAttribute, kAXFocusedWindowAttribute, kAXWindowsAttribute, kAXChildrenAttribute])
-        walker.calls += 2 + (web ? 1 : 0)
+        walker.calls += 1 + (web && !exposedBefore ? 1 : 0)   // the app batch, and `AXManualAccessibility` when first set
         let focused = Self.axElement(v[1])
         var focusedFrame: CGRect?
         if let focused {
@@ -519,10 +520,13 @@ public final class AXQuery: WalkReporting, @unchecked Sendable {
             walker.calls += seen
         }
         phase("page", walker.visited)
+        // The app lists its windows front to back: only one after the focused window can be behind it.
+        var afterFocused = false
         for w in Self.axElements(v[2]) {
             walker.lastText = nil
             let front = focused.map { CFEqual($0, w) } ?? false
-            walker.visit(w, Walker.Context(surface: front ? .focusedWindow : .otherWindow))
+            walker.visit(w, Walker.Context(surface: front ? .focusedWindow : .otherWindow, behindFocused: afterFocused))
+            if front { afterFocused = true }
         }
         for c in Self.axElements(v[3]) {
             walker.lastText = nil
@@ -765,6 +769,10 @@ public final class AXQuery: WalkReporting, @unchecked Sendable {
             var stopAtMenuBarItems = false
             var inField = false
             var insidePressable = false
+            /// Inside a web area: an overlay there (an ARIA menu) narrows the page's clip instead of replacing it.
+            var inWeb = false
+            /// A window listed after the focused one: its elements wholly inside the focused window are hidden.
+            var behindFocused = false
         }
 
         let screens: [CGRect]
@@ -782,6 +790,9 @@ public final class AXQuery: WalkReporting, @unchecked Sendable {
         /// The latest visible static text or heading passed in this window, so an untitled control or a generic link
         /// or button can say what it sits next to (`PageText.near`).
         var lastText: String?
+        /// Visible texts passed, in walk order: an untitled press-only element (a clickable group) is named after the
+        /// first text inside it.
+        var texts: [String] = []
 
         init(screens: [CGRect], maxNodes: Int, deadline: ContinuousClock.Instant) {
             self.screens = screens
@@ -816,11 +827,16 @@ public final class AXQuery: WalkReporting, @unchecked Sendable {
             let frame = AXQuery.frame(position: v[4], size: v[5])
             switch role {
             case "AXSheet", "AXPopover", "AXMenu":
-                // Drawn over the window (a menu or popover can reach past it): its own frame is the clip.
+                // Drawn over the window (a native menu or popover can reach past it): its own frame is the clip. On a
+                // page it stays inside the page; with no usable frame the inherited clip stands.
                 ctx.surface = .overlay
-                ctx.clip = frame.flatMap { VisibleArea.usable($0) ? $0 : nil }
-            case "AXWindow", "AXScrollArea", "AXWebArea":
+                if let frame, VisibleArea.usable(frame) { ctx.clip = ctx.inWeb ? VisibleArea.narrow(ctx.clip, by: frame) : frame }
+            case "AXWindow":
                 ctx.clip = VisibleArea.narrow(ctx.clip, by: frame)
+                ctx.behindFocused = VisibleArea.mayBeCovered(listedAfterFocused: ctx.behindFocused, subrole: subrole)
+            case "AXScrollArea", "AXWebArea":
+                ctx.clip = VisibleArea.narrow(ctx.clip, by: frame)
+                if role == "AXWebArea" { ctx.inWeb = true }
             default: break
             }
             let probes = ElementRules.probesPress(role: role, insidePressable: ctx.insidePressable)
@@ -833,15 +849,18 @@ public final class AXQuery: WalkReporting, @unchecked Sendable {
                 pressable = AXUIElementCopyActionNames(el, &names) == .success
                     && ((names as? [String]) ?? []).contains(kAXPressAction as String)
             }
+            var listed: Int?
             if let shown, ElementRules.isActionable(role: role, pressable: pressable, insidePressable: ctx.insidePressable) {
-                if ctx.surface != .otherWindow || !VisibleArea.covered(shown, by: cover) {
+                if !ctx.behindFocused || !VisibleArea.covered(shown, by: cover) {
                     add(el, role: role, subrole: subrole, frame: shown, node: v, surface: ctx.surface)
+                    listed = found.count - 1
                 }
                 ctx.insidePressable = true
             } else if shown != nil, AXQuery.pageTextRoles.contains(role) {
                 calls += 1
                 if let t = AXQuery.string(el, kAXValueAttribute, limit: AXQuery.pageTextRunLimit) ?? AXQuery.str(v[2], limit: AXQuery.pageTextRunLimit) {
                     lastText = t
+                    texts.append(t)
                 }
             }
             // Menu bar items open menus whose contents are not on screen; do not descend into them.
@@ -852,9 +871,13 @@ public final class AXQuery: WalkReporting, @unchecked Sendable {
             // Under a field its children are the user's own text (a contenteditable draft): never a `near:` source.
             ctx.inField = ctx.inField || AXQuery.textEntryRoles.contains(role)
             ctx.depth += 1
+            let mark = texts.count
             for c in AXQuery.axElements(v[6]) {
-                if exhausted { cut = true; return }
+                if exhausted { cut = true; break }
                 visit(c, ctx)
+            }
+            if let listed, found[listed].title.isEmpty, ElementRules.namedByContent(role: role), texts.count > mark {
+                found[listed].title = String(texts[mark].prefix(120))
             }
         }
 
@@ -869,9 +892,8 @@ public final class AXQuery: WalkReporting, @unchecked Sendable {
                                  enabled: AXQuery.bool(v[7]), focused: AXQuery.bool(v[8]), selected: AXQuery.bool(v[9]),
                                  expanded: AXQuery.bool(d[2]))
             let shown = ElementRules.describe(raw)
-            // An untitled element, or a generic link or button ("Read more"), says what it sits next to.
-            let generic = AXQuery.findContainerRoles.contains(role) && PageText.isGeneric(shown.title)
-            let near = shown.title.isEmpty || generic ? lastText.flatMap(PageText.near) : nil
+            // An untitled control, or a generic link or button ("Read more"), says what it sits next to.
+            let near = ElementRules.wantsNear(role: role, title: shown.title) ? lastText.flatMap(PageText.near) : nil
             found.append(Found(element: el, frame: frame, title: shown.title, role: role, near: near, value: shown.value,
                                states: shown.states, surface: surface))
         }

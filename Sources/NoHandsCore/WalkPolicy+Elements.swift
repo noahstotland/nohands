@@ -63,7 +63,7 @@ public enum ElementRules {
     /// or expanded. Never a password field, and never a text area (a document, which can be megabytes).
     public static func readsValue(role: String, subrole: String?) -> Bool {
         guard !RawElement(role: role, subrole: subrole).isSecure else { return false }
-        return valueRoles.contains(role) || subrole == "AXSearchField" || checkRoles.contains(role)
+        return valueRoles.contains(role) || subrole == "AXSearchField" || checkRoles.contains(role) || role == "AXStaticText"
             || role == "AXDisclosureTriangle" || TitleSource.allowsValueFallback(role: role, subrole: subrole)
     }
 
@@ -74,7 +74,7 @@ public enum ElementRules {
         if e.isSecure { return TitleSource.secureFieldTitle }
         let fallback = TitleSource.allowsValueFallback(role: e.role, subrole: e.subrole)
         if !fallback, let p = nonBlank(e.placeholder) { return p }
-        if fallback, case .text(let v)? = e.value, let v = nonBlank(v) { return v }
+        if fallback || e.role == "AXStaticText", case .text(let v)? = e.value, let v = nonBlank(v) { return v }
         return nonBlank(e.help) ?? ""
     }
 
@@ -112,10 +112,21 @@ public enum ElementRules {
         return (title, v == title ? nil : v, states(e))
     }
 
-    /// Listed: anything named, an untitled control, or an untitled element with a `near:` hint.
-    public static func keeps(role: String, title: String, near: String?) -> Bool {
-        nonBlank(title) != nil || untitledControlRoles.contains(role) || nonBlank(near) != nil
+    /// Listed: anything named, or an untitled control. An untitled row, cell or press-only element says nothing the
+    /// model can use.
+    public static func keeps(role: String, title: String) -> Bool {
+        nonBlank(title) != nil || untitledControlRoles.contains(role)
     }
+
+    /// Gets a `near:` hint (the nearest text before it): an untitled control, or a link or button with a generic
+    /// title ("Read more"). Never a row, cell or group, whose text before it is another row's.
+    public static func wantsNear(role: String, title: String) -> Bool {
+        nonBlank(title) == nil ? untitledControlRoles.contains(role)
+            : (role == "AXLink" || role == "AXButton") && PageText.isGeneric(title)
+    }
+
+    /// An untitled press-only group or image is named after the first text inside it (a clickable card's label).
+    public static func namedByContent(role: String) -> Bool { role == "AXGroup" || role == "AXImage" }
 
     static func nonBlank(_ s: String?) -> String? {
         guard let t = s?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else { return nil }
@@ -149,6 +160,12 @@ public enum VisibleArea {
     }
 
     public static func onScreen(_ r: CGRect, screens: [CGRect]) -> Bool { screens.contains { $0.intersects(r) } }
+
+    /// Whether a window's elements can be hidden behind the focused window: listed after it (apps list windows front
+    /// to back) and not a floating panel, which stays in front of the focused window.
+    public static func mayBeCovered(listedAfterFocused: Bool, subrole: String?) -> Bool {
+        listedAfterFocused && subrole != "AXFloatingWindow" && subrole != "AXSystemFloatingWindow"
+    }
 
     /// Wholly inside one of `above` (a window in front of it).
     public static func covered(_ r: CGRect, by above: [CGRect]) -> Bool { above.contains { $0.contains(r) } }

@@ -66,7 +66,7 @@ private func script(_ body: String) -> URL {
 }
 
 @Test func aChildThatIgnoresTerminateIsKilledAfterTheGrace() async {
-    let c = AgentDesktopClient(binary: script("trap '' TERM; sleep 20"), defaultDeadline: .milliseconds(200))
+    let c = AgentDesktopClient(binary: script("trap '' TERM; exec sleep 20"), defaultDeadline: .milliseconds(200))
     let t = ContinuousClock.now
     let e = await c.run(["snapshot"], isObservation: true)
     #expect(e.error?.code == "TIMEOUT" && t.duration(to: .now) < .seconds(3))

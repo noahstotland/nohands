@@ -86,7 +86,7 @@ public struct ScreenObserver: Sendable {
         return (o, labels)
     }
 
-    static func keeps(_ e: UIElementInfo) -> Bool { ElementRules.keeps(role: e.role, title: e.title, near: e.near) }
+    static func keeps(_ e: UIElementInfo) -> Bool { ElementRules.keeps(role: e.role, title: e.title) }
 
     /// The model's line for an element: role without `AX`, lower case; title, value, states and hint as read.
     static func observed(_ n: Int, _ e: UIElementInfo) -> ObservedElement {

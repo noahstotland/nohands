@@ -58,14 +58,18 @@ import CoreGraphics
         (RawElement(role: "AXButton"), "", nil, [], false, true),                      // untitled control: kept
         (RawElement(role: "AXCell", value: .text("row data")), "", nil, [], false, false), // untitled cell: dropped
         (RawElement(role: "AXGroup", description: "Card"), "Card", nil, [], false, true),
+        (RawElement(role: "AXStaticText", value: .text("Inbox")), "Inbox", nil, [], true, true),   // a clickable text
     ]
     for (raw, title, value, states, reads, kept) in table {
         let d = ElementRules.describe(raw)
         #expect(d.title == title && d.value == value && d.states == states, "\(raw)")
         #expect(ElementRules.readsValue(role: raw.role, subrole: raw.subrole) == reads, "\(raw.role)")
-        #expect(ElementRules.keeps(role: raw.role, title: d.title, near: nil) == kept, "\(raw.role)")
+        #expect(ElementRules.keeps(role: raw.role, title: d.title) == kept, "\(raw.role)")
     }
-    #expect(ElementRules.keeps(role: "AXCell", title: "", near: "Price"))         // a hint keeps an untitled element
+    // role, title -> gets a near: hint (never a row or cell, whose text before it is another row's)
+    let near: [(String, String, Bool)] = [("AXButton", "", true), ("AXLink", "Read more", true), ("AXLink", "Pricing", false),
+                                          ("AXCell", "", false), ("AXGroup", "", false)]
+    for (role, title, wants) in near { #expect(ElementRules.wantsNear(role: role, title: title) == wants, "\(role) \(title)") }
 }
 
 @Test func visibilityClipsToContainersAndScreensAndDropsCoveredWindows() {
@@ -86,6 +90,10 @@ import CoreGraphics
     #expect(VisibleArea.onScreen(window, screens: screens) && !VisibleArea.onScreen(CGRect(x: 2000, y: 0, width: 5, height: 5), screens: screens))
     #expect(VisibleArea.covered(CGRect(x: 10, y: 10, width: 5, height: 5), by: [window]))
     #expect(!VisibleArea.covered(CGRect(x: 390, y: 10, width: 50, height: 5), by: [window]))   // partly out: stays
+    // listed after the focused window, subrole -> may be hidden behind it (a floating panel stays in front)
+    let behind: [(Bool, String?, Bool)] = [(true, "AXStandardWindow", true), (false, "AXStandardWindow", false),
+                                           (true, "AXFloatingWindow", false), (true, "AXSystemFloatingWindow", false)]
+    for (after, subrole, may) in behind { #expect(VisibleArea.mayBeCovered(listedAfterFocused: after, subrole: subrole) == may) }
 }
 
 @Test func pressGuardHitTestsTheAppOwningTheWindowUnderThePoint() {
