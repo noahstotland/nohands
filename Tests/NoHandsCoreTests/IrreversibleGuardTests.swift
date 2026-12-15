@@ -38,9 +38,9 @@ private func el(_ id: Int, _ title: String, role: String = "AXButton", states: [
         (click(7), labels, "he paid", nil),
         (click(5), labels, "buy a lamp", "place order"), (click(5), labels, "order a lamp", nil),
         (click(8), labels, "empty the trash", nil), (click(8), labels, "empty it", "empty trash"),
-        // Return presses the focused button; no focused button or a focused text field is not held
+        // Return presses the focused button; command-Return in a text field sends in mail and chat apps (NH-210)
         (enter, labels, "reply to Anna", "send"),
-        (enter, labels.filter { $0.key != 9 }, "reply to Anna", nil),
+        (enter, labels.filter { $0.key != 9 }, "reply to Anna", "send"),
         // the executor matches a partial name ("order" finds "Place order"), so the element it will press is checked
         ([.click(.element(named: "order"), button: .left, count: 1)], labels, "reply to Anna", "place order"),
         ([.click(.element(named: "Sen"), button: .left, count: 1)], labels, "reply to Anna", "send"),

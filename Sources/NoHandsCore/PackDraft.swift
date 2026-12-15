@@ -61,7 +61,7 @@ public enum PackDraft {
             let menuItem = Action.menuItem(item)
             let action = entry.shortcut.map(Action.pressKey) ?? menuItem
             // The title is checked as a menu item too, so a shortcut cannot hide an irreversible item.
-            guard IrreversibleGuard.held([action, menuItem], labels: [:], goal: "") == nil else { skip("irreversible"); continue }
+            guard IrreversibleGuard.held([action, menuItem], labels: [:], goal: "", app: bundleID) == nil else { skip("irreversible"); continue }
             do {
                 _ = try PackFile.parse(PackFile.encode(AppPack(id: probe.id, name: probe.name, bundleIDs: [bundleID],
                                                                phrases: [words: [action]])))

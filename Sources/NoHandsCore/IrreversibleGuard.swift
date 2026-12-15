@@ -57,13 +57,17 @@ public enum IrreversibleGuard {
     /// "trash", as whole words once punctuation splits them ("send-it" is "send it"). Used to force the spoken yes on
     /// a pack phrase.
     static func namesVerb(_ phraseWords: [String]) -> Bool {
+        words(phraseWords.joined(separator: " ")).contains("trash") || verbNamed(phraseWords) != nil
+    }
+
+    /// The guarded verb the words of a spoken phrase name ("send", "place order"), else nil; `namesVerb` without "trash".
+    static func verbNamed(_ phraseWords: [String]) -> String? {
         let tokens = words(phraseWords.joined(separator: " "))
-        if tokens.contains("trash") { return true }
-        return verbs.contains { verb in
+        return verbs.first { verb in
             let name = mergeCheckOut(verb.name.split(separator: " ").map(String.init))
             // Past forms ("sent", "deleted") name something already done, and "posts" is a noun: neither is a command.
             return name.count == 1 ? tokens.contains { verb.allowedBy[0].contains($0) && !isPast($0) } : contains(tokens, name)
-        }
+        }?.name
     }
 
     /// Forms that are not a command: past ("sent"), and third person or plural ("posts", "purchases" are nouns too).
@@ -114,23 +118,52 @@ public enum IrreversibleGuard {
     /// when the step may run. One yes then covers exactly the verbs it was asked about. A press is checked by every
     /// route that reaches a button, in order: its name, its label, a grid cell or label badge, the cursor (where a
     /// move in this step or `cursor`, the real pointer, left it), a point, a drag's end, and Return or Space on the
-    /// focused button.
+    /// focused button. A key chord that sends or deletes (`ShortcutGuard.guardedChords`, plus the rows `packs` add) is
+    /// asked about like its button, in `app` (nil: the front app is unknown, so every row applies), and a plain Return
+    /// in a compose field presses the field's send button.
     public static func held(_ actions: [Action], labels: [Int: UIElementInfo], goal: String,
-                            overlay: OverlayState = .none, cursor: CGPoint? = nil) -> String? {
+                            overlay: OverlayState = .none, cursor: CGPoint? = nil,
+                            app: String? = nil, packs: PackSet = .builtIns) -> String? {
+        held(actions, labels: labels, goal: goal, overlay: overlay, cursor: cursor, shortcuts: ShortcutContext(app: app, packs: packs))
+    }
+
+    /// The front app and packs the chord check reads.
+    struct ShortcutContext {
+        let app: String?
+        let packs: PackSet
+    }
+
+    /// `held`, with the chord check left out when `shortcuts` is nil (a pack phrase the user says is judged as before).
+    static func held(_ actions: [Action], labels: [Int: UIElementInfo], goal: String, overlay: OverlayState = .none,
+                     cursor: CGPoint? = nil, shortcuts: ShortcutContext?) -> String? {
         let goalWords = goalVerbs(goal)
         var asked: [String] = []
-        var walk = Walk(labels: labels, overlay: overlay, pointer: cursor)
+        var walk = Walk(labels: labels, overlay: overlay, pointer: cursor, app: shortcuts?.app)
         for action in actions {
             if case .menuItem(let path, _) = action, MenuMatch.leaf(of: path) == nil {
                 if !asked.contains(unnamedMenuItem) { asked.append(unnamedMenuItem) }
                 continue
             }
-            guard let name = walk.step(action) else { continue }
-            // The executor finds a named target by exact title, else a partial match ("order" finds "Place order"), in a
-            // live walk that may differ from `labels`, so every label it could pick is checked too.
-            var candidates = [words(name)]
-            if isNamed(action) {
-                candidates += tier(of: name, in: Array(labels.values)).map { words($0.title) }
+            if let shortcuts, let verb = ShortcutGuard.heldVerb(action, goalWords: goalWords, app: walk.app, packs: shortcuts.packs),
+               !asked.contains(verb) {
+                asked.append(verb)
+            }
+            let pressed = walk.step(action)
+            // A line break in typed text also presses what Return would, besides the element typed into.
+            let alsoPressed = walk.returnPress
+            walk.returnPress = nil
+            defer { walk.clickedField = nil }
+            // An action that may bring another app forward leaves the rest of the step in an app the check cannot see:
+            // unknown (every chord row applies), or the app it opened when the guard knows it.
+            if shortcuts != nil, !walk.keepsFrontApp(action) {
+                walk.switchApp(to: ShortcutGuard.bundleID(opening: action), forward: Walk.bringsAppForward(action))
+            }
+            var candidates = alsoPressed.map { [words($0)] } ?? []
+            if let name = pressed {
+                // The executor finds a named target by exact title, else a partial match ("order" finds "Place order"), in
+                // a live walk that may differ from `labels`, so every label it could pick is checked too.
+                candidates.append(words(name))
+                if isNamed(action) { candidates += tier(of: name, in: Array(labels.values)).map { words($0.title) } }
             }
             for nameWords in candidates {
                 for verb in verbs where contains(nameWords, words(verb.name)) && !asked.contains(verb.name) {
@@ -162,8 +195,168 @@ public enum IrreversibleGuard {
         let labels: [Int: UIElementInfo]
         let overlay: OverlayState
         var pointer: CGPoint?
+        /// The front app's bundle ID, nil when unknown.
+        var app: String?
+        /// An earlier action in the step may have brought another app forward: the chord rows then apply everywhere.
+        var switched = false
+        /// An earlier action did bring an app forward: the labels' focus no longer counts for a Return.
+        var returnSwitched = false
         var focusedByStep = false
         var focus: UIElementInfo?
+
+        /// The app a Return is judged in: unchanged by a switch that rarely changes apps (a menu item, a point click),
+        /// so those do not make every later Return ask. `returnAppUnknown` marks a real switch to an app the guard cannot
+        /// name, where a Return may be Send.
+        var returnApp: String?
+        var returnAppUnknown = false
+
+        /// `forward`: the action is one that does bring an app forward (`bringsAppForward`), not just one that might.
+        /// A switch that only might change apps (a menu item, a click on nothing listed) keeps the focus for the Return
+        /// rule, since the cursor usually stays where it was.
+        mutating func switchApp(to bundleID: String?, forward: Bool) {
+            app = bundleID
+            switched = true
+            if forward {
+                returnApp = bundleID
+                returnAppUnknown = bundleID == nil
+                returnSwitched = true
+                focusedByStep = false
+                focus = nil
+            }
+            if let clickedField {
+                focusedByStep = true
+                focus = clickedField
+            }
+        }
+
+        /// Actions that do bring an app forward: opening an app, file, URL or search, a Dock click, a window action on a
+        /// named app, quitting an app (whatever is behind comes forward), command-Tab,
+        /// command-H, and Space with a modifier (Spotlight and launchers such as Raycast and Alfred), or control-arrow.
+        static func bringsAppForward(_ action: Action) -> Bool {
+            switch action {
+            case .openApp, .openURL, .openFile, .search, .searchSite, .clickIn(.dock, _), .closeApp: return true
+            case .windowAction(_, let app, _): return app != nil   // activates the named app
+            case .pressKey(let chord):
+                let mods = chord.modifiers.subtracting([.function, .shift])
+                switch chord.key {
+                case .space: return !mods.isEmpty
+                case .tab: return mods.contains(.command)
+                case .h: return mods.contains(.command)
+                case .left, .right, .up, .down: return mods.contains(.control)
+                default: return false
+                }
+            default: return false
+            }
+        }
+
+        /// What a typed line break pressed in the current action, read and cleared by `held` after each step.
+        var returnPress: String?
+        /// Whether the last click by point, cursor or grid cell landed on an element of `labels` (the front app's walk).
+        var clickHitLabel = false
+
+        /// A click by point, cursor or number: note whether it hit a listed element of the focused window or an open
+        /// sheet or menu (a background window may sit under another app's), and focus it when it is a field. After a
+        /// switch the listed elements are another app's, so the click counts as neither.
+        /// A click on a background window's field brings that window forward with the cursor in the field: the chord
+        /// rows then apply everywhere, but a Return is still judged against the field (kept through `switchApp`).
+        mutating func clicked(_ e: UIElementInfo?) {
+            clickHitLabel = !switched && e.map { $0.surface != .otherWindow } == true
+            guard !returnSwitched, let e else { return }
+            focusIfField(e)
+            if !clickHitLabel, Walk.isField(e) { clickedField = e }
+        }
+
+        /// A field a click in this action focused, kept through the switch it may cause.
+        var clickedField: UIElementInfo?
+
+        /// What a plain Return (a key press or a typed line break) presses now: the focused button; the compose target of
+        /// the focused field; Send when focus is unknown in an app whose field sends on Return, or in an app the step
+        /// brought forward that the guard cannot name (fail closed); else nil.
+        func returnTarget() -> String? {
+            let sendsOnReturn = returnApp.map(ShortcutGuard.returnSendsApps.contains) ?? returnAppUnknown
+            if focusedByStep {
+                guard let focus else { return sendsOnReturn ? "send" : nil }
+                if Walk.isField(focus) { return composeTarget(focus) ?? focus.title }
+                return sendsOnReturn ? focus.title + " / send" : focus.title
+            }
+            let listed = labels.keys.sorted().compactMap { labels[$0] }.filter { $0.states.contains("focused") }
+            // A focused button is checked even after a switch (asking too often is the safe side); a field is not once
+            // another app came forward.
+            // In an app whose field sends on Return, the snapshot's focus may be stale, so Send is asked about too.
+            if let button = listed.first(where: { $0.role.lowercased().contains("button") }) {
+                return sendsOnReturn ? button.title + " / send" : button.title
+            }
+            if !returnSwitched, let field = listed.first(where: Walk.isField) { return composeTarget(field) }
+            // With no known field, any possible switch may have put the cursor in a message box.
+            return (switched || listed.isEmpty) && sendsOnReturn ? "send" : nil
+        }
+
+        /// Actions that act inside the app in front and cannot bring another one forward. Anything else may: opening an
+        /// app, file or URL, a click at a point, the cursor or a grid cell, a menu item, a `click_in`, and any chord with
+        /// command or control outside a short list of in-app editing chords (command-Space, command-H, command-Tab and
+        /// control-arrow all switch).
+        func keepsFrontApp(_ action: Action) -> Bool {
+            switch action {
+            case .pressKey(let chord):
+                if Walk.bringsAppForward(action) { return false }
+                let mods = chord.modifiers.subtracting([.function, .shift])
+                if mods.isEmpty || mods == [.option] { return true }
+                return mods == [.command] && Walk.inAppCommandKeys.contains(chord.key)
+            // A click on a point, the cursor or a grid cell that lands on an element of the front app's walk stays there.
+            case .click(.numbered, _, _): if case .grid = overlay { return clickHitLabel } else { return true }
+            case .click(.point, _, _), .click(.cursor, _, _): return clickHitLabel
+            case .click(.label, _, _), .click(.element, _, _): return true
+            case .typeText, .moveCursor, .scroll, .wait, .showGrid, .zoomGrid, .showLabels, .hideOverlay, .setValue, .typeInto,
+                 .clearField, .selectOption, .setChecked, .setExpanded, .focusElement, .scrollTo, .scrollIn, .clipboardSet,
+                 .readClipboard, .readPage, .readValue, .findOnPage, .waitFor, .checkMedia, .editText, .rewriteText, .look,
+                 .listTabs:
+                return true
+            default: return false
+            }
+        }
+
+        /// Command chords that edit or move inside the app in front (select all, copy, paste, cut, undo, find, bold, the
+        /// address bar, a quick switcher, a new tab or note, line and word moves).
+        static let inAppCommandKeys: Set<Key> = [.a, .c, .v, .x, .z, .f, .g, .b, .i, .u, .l, .k, .t, .n, .s, .left, .right, .up, .down,
+                                                 .delete, .forwardDelete, .return]
+
+        init(labels: [Int: UIElementInfo], overlay: OverlayState, pointer: CGPoint?, app: String? = nil) {
+            self.labels = labels
+            self.overlay = overlay
+            self.pointer = pointer
+            self.app = app
+            returnApp = app
+        }
+
+        /// A click or typing into a text field moves focus there, as `focus` does.
+        mutating func focusIfField(_ e: UIElementInfo?) {
+            guard let e, Walk.isField(e) else { return }
+            focusedByStep = true
+            focus = e
+        }
+
+        /// A text field or text area (native `AXTextField`, agent-desktop `textfield`), not a search field.
+        static func isField(_ e: UIElementInfo) -> Bool {
+            var role = e.role.lowercased()
+            if role.hasPrefix("ax") { role.removeFirst(2) }
+            return ["textfield", "textarea"].contains(role) && !words(e.title).contains("search")
+        }
+
+        /// What a plain Return in a compose field presses: Send in an app whose message field sends on Return, else
+        /// the first guarded button within 80 points of the field on both axes. Nil when neither.
+        func composeTarget(_ field: UIElementInfo) -> String? {
+            if let returnApp, ShortcutGuard.returnSendsApps.contains(returnApp) { return "send" }
+            let reach: CGFloat = 80
+            func near(_ b: CGRect) -> Bool {
+                let a = field.frame
+                guard a != .zero, b != .zero else { return false }
+                return max(0, b.minX - a.maxX, a.minX - b.maxX) <= reach && max(0, b.minY - a.maxY, a.minY - b.maxY) <= reach
+            }
+            return labels.keys.sorted().compactMap { labels[$0] }.first { e in
+                e.role.lowercased().contains("button") && near(e.frame)
+                    && verbs.contains { IrreversibleGuard.contains(words(e.title), words($0.name)) }
+            }?.title
+        }
 
         func under(_ p: CGPoint?) -> UIElementInfo? { p.flatMap { elementUnder($0, in: Array(labels.values)) } }
 
@@ -208,18 +401,34 @@ public enum IrreversibleGuard {
         /// pointer and focus as the action would.
         mutating func step(_ action: Action) -> String? {
             switch action {
-            case .click(.label(let n), _, _): pointer = centre(labels[n]) ?? pointer; return labels[n]?.title
+            case .click(.label(let n), _, _): pointer = centre(labels[n]) ?? pointer; focusIfField(labels[n]); return labels[n]?.title
             case .click(.numbered(let n), _, _):
                 let e = numbered(n)
                 pointer = point(.numbered(n)) ?? pointer
+                clicked(e)
                 return e?.title
-            case .click(.element(let name), _, _), .clickIn(_, let name): return name
-            case .click(.cursor, _, _), .releaseMouse: return under(pointer)?.title
-            case .click(.point(let p), _, _): pointer = p; return under(p)?.title
+            case .click(.element(let name), _, _):
+                focusIfField(tier(of: name, in: Array(labels.values)).first)
+                return name
+            case .clickIn(_, let name): return name
+            // A line break in typed text is a Return key press (`TextSegmenter`).
+            case .typeText(let text) where breaksLine(text): returnPress = returnTarget(); return nil
+            case .typeInto(.label(let n), let text):
+                focusIfField(labels[n])
+                if breaksLine(text) { returnPress = returnTarget() }
+                return nil
+            case .click(.cursor, _, _): let e = under(pointer); clicked(e); return e?.title
+            case .releaseMouse: return under(pointer)?.title
+            case .click(.point(let p), _, _): pointer = p; let e = under(p); clicked(e); return e?.title
             case .menuItem(let path, _): return MenuMatch.leaf(of: path)
-            case .setValue(.label(let n), _): return labels[n]?.title
-            case .setValue(.named(let name), _), .selectOption(.named(let name), _), .typeInto(.named(let name), _),
-                 .setChecked(.named(let name), _): return name
+            case .setValue(.label(let n), let text):
+                if breaksLine(text) { focusIfField(labels[n]); returnPress = returnTarget() }
+                return labels[n]?.title
+            case .typeInto(.named(let name), let text), .setValue(.named(let name), let text):
+                if case .typeInto = action { focusIfField(tier(of: name, in: Array(labels.values)).first) }
+                if breaksLine(text) { focusIfField(tier(of: name, in: Array(labels.values)).first); returnPress = returnTarget() }
+                return name
+            case .selectOption(.named(let name), _), .setChecked(.named(let name), _): return name
             // Moving the cursor or focus onto the button is the first half of pressing it (click at the cursor, Return, Space).
             case .moveCursor(let target):
                 let name: String?
@@ -243,6 +452,8 @@ public enum IrreversibleGuard {
                 pointer = point(to)
                 return name
             case .pressKey(let chord) where chord.key == .return || (chord.key == .space && chord.modifiers.isEmpty):
+                // A plain Return in a compose field presses its send button (a chat app's field sends on Return).
+                if chord.key == .return, chord.modifiers.subtracting([.function]).isEmpty { return returnTarget() }
                 if focusedByStep { return focus?.title }
                 return labels.keys.sorted().compactMap { labels[$0] }
                     .first { $0.states.contains("focused") && $0.role.lowercased().contains("button") }?.title
@@ -251,8 +462,18 @@ public enum IrreversibleGuard {
         }
     }
 
+    /// A line break, or U+0003 (Enter), which AppKit binds to `insertNewline:` like Return.
+    private static func breaksLine(_ text: String) -> Bool {
+        text.contains { $0 == "\n" || $0 == "\r" || $0 == "\r\n" || $0 == "\u{3}" }
+    }
+
     private static func allows(_ verb: Verb, _ goalWords: Set<String>) -> Bool {
         verb.allowedBy.allSatisfy { !$0.isDisjoint(with: goalWords) }
+    }
+
+    /// Whether the goal's words allow the verb called `name`; a name that is not a guarded verb allows nothing.
+    static func allows(verbNamed name: String, goalWords: Set<String>) -> Bool {
+        verbs.first { $0.name == name }.map { allows($0, goalWords) } ?? false
     }
 
     /// What a menu title with no name in it ("", ">", " > ") is called when it is held: the executor has nothing to
