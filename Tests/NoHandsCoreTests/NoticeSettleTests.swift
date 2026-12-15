@@ -13,8 +13,9 @@ import Testing
         ([1020], 1100, true, .wait(untilMs: 1170)),        // wait for 150 ms of quiet after the newest notice
         ([1020], 1170, true, .readNow),
         ([1020, 1150, 1100], 1200, true, .wait(untilMs: 1300)),
-        ([800], 1000, true, .readNow),                     // sent while the action ran, already quiet
-        ([800], 1000, false, .readNow),                    // a first notice counts even before the app was known
+        ([800], 1000, true, .wait(untilMs: 1150)),         // sent while the action ran: quiet counts from the start
+        ([800], 1150, true, .readNow),
+        ([800], 1150, false, .readNow),                    // a first notice counts even before the app was known
         ([3950], 3960, true, .wait(untilMs: 4000)),        // a storm is cut at the limit
         ([3990], 4000, true, .readNow),
     ]
@@ -29,6 +30,7 @@ import Testing
 @Test func keptReadIsDroppedByEveryNoticeAndByAnAppSwitch() {
     var base = NoticeLog()
     base.follow(7)
+    base.listening()
     base.record(.valueChanged, pid: 7, atMs: 0)            // the app is one that notifies
     let stamp = KeptStamp(pid: 7, generation: base.generation, atMs: 100)
     #expect(base.mayReuse(stamp, frontmost: 7, nowMs: 200))
@@ -53,13 +55,21 @@ import Testing
     // An app that never sent a notice never bumps the generation, so its walk is never reused.
     var silent = NoticeLog()
     silent.follow(7)
+    silent.listening()
     #expect(!silent.mayReuse(KeptStamp(pid: 7, generation: silent.generation, atMs: 0), frontmost: 7, nowMs: 1))
+    // An app heard before whose subscription is not in place (yet) is not one that notifies: its silence means nothing.
+    var again = base
+    again.follow(9); again.follow(7)
+    #expect(!again.notifies(7))
+    again.listening()
+    #expect(again.notifies(7))
 }
 
 @Test func keptReadIsNeverReusedAfterAScroll() {
     let table: [([Action], Bool)] = [
         ([.click(.label(3), button: .left, count: 1)], true),
-        ([.typeText("hi"), .pressKey(KeyChord(.tab))], true),
+        ([.typeText("hi")], true),
+        ([.pressKey(KeyChord(.pageDown))], false),
         ([.click(.label(3), button: .left, count: 1), .scroll(.down, amount: 3)], false),
         ([.scrollTo(.label(2))], false),
         ([.findOnPage("price", movePointer: false)], false),

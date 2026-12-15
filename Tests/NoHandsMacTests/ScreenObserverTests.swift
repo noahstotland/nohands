@@ -162,6 +162,7 @@ final class FakeWatcher: ScreenWatching {
     init(notifies: Bool = true, notices: [Int] = []) {
         state.withLock {
             $0.log.follow(7)
+            $0.log.listening()
             if notifies { $0.log.record(.valueChanged, pid: 7, atMs: 0) }
             $0.pending = notices
         }
@@ -180,9 +181,10 @@ final class FakeWatcher: ScreenWatching {
     }
     @MainActor func followFrontmost() -> Bool {
         state.withLock { s in
-            let moved = s.log.pid != s.front
             s.log.follow(s.front)
-            return moved
+            guard !s.log.isListening else { return false }
+            s.log.listening()
+            return true
         }
     }
     func log() -> NoticeLog { state.withLock { $0.log } }

@@ -101,6 +101,8 @@ public struct ScreenObserver: Sendable {
         } else {
             walked = (screens.map { ax.actionableElements(screens: $0) } ?? ax.actionableElements(), true)
         }
+        // The front app may have changed during the walk: then it is not the stamped app's walk.
+        if let pid = stamp?.pid, watcher?.frontmostPID() != pid { stamp = nil }
         let fresh = KeptWalk(app: app, window: window, url: url, elements: walked.elements, complete: walked.complete,
                              stamp: stamp, screens: screens)
         if watcher != nil { kept.withLock { $0 = fresh } }

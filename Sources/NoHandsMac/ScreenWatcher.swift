@@ -8,7 +8,8 @@ import NoHandsCore
 /// and skip a walk when nothing changed. Not an input hook: it reads no keyboard or mouse events and no element
 /// contents, only which notice came from which app and when.
 public protocol ScreenWatching: Sendable {
-    /// Points the subscription at the frontmost app; true when that moved it to a different app.
+    /// Points the subscription at the frontmost app, retrying one that failed before. True when the subscription
+    /// was started just now (another app, or a retry): notices sent before that were missed.
     @MainActor func followFrontmost() -> Bool
     /// A copy of what has been heard.
     func log() -> NoticeLog
@@ -32,13 +33,16 @@ public final class ScreenWatcher: ScreenWatching {
     @MainActor public func followFrontmost() -> Bool {
         let front = frontmostPID()
         let pid = front == ownPID ? nil : front
-        let moved = state.withLock { log in
+        let (moved, listening) = state.withLock { log in
             let before = log.pid
             log.follow(pid)
-            return before != pid
+            return (before != pid, log.isListening)
         }
-        if moved { subscription.watch(pid: pid, context: Unmanaged.passUnretained(self).toOpaque()) }
-        return moved
+        guard moved || !listening else { return false }
+        if subscription.watch(pid: pid, context: Unmanaged.passUnretained(self).toOpaque()) {
+            state.withLock { if $0.pid == pid { $0.listening() } }
+        }
+        return true
     }
 
     public func log() -> NoticeLog { state.withLock { $0 } }
@@ -72,19 +76,27 @@ private func screenNoticeCallback(_ observer: AXObserver, _ element: AXUIElement
 
     nonisolated init() {}
 
-    /// Subscribes to every `ScreenNotice` of `pid`, after dropping the previous app's. Without Accessibility
-    /// permission the observer cannot be created and nothing is heard (every step then polls).
-    func watch(pid: Int32?, context: UnsafeMutableRawPointer) {
+    /// The notices an app must accept for its silence to mean "nothing changed".
+    static let required: [ScreenNotice] = [.valueChanged, .focusedElementChanged, .elementDestroyed]
+
+    /// Subscribes to every `ScreenNotice` of `pid`, after dropping the previous app's; true when the `required`
+    /// ones registered. Without Accessibility permission, or for an app still launching, the observer cannot be
+    /// created or registered, nothing is heard, the step polls, and the next settle tries again.
+    func watch(pid: Int32?, context: UnsafeMutableRawPointer) -> Bool {
         stop()
-        guard let pid else { return }
+        guard let pid else { return false }
         var created: AXObserver?
-        guard AXObserverCreate(pid, screenNoticeCallback, &created) == .success, let created else { return }
+        guard AXObserverCreate(pid, screenNoticeCallback, &created) == .success, let created else { return false }
         let app = AXUIElementCreateApplication(pid)
-        for notice in ScreenNotice.allCases {
-            _ = AXObserverAddNotification(created, app, notice.rawValue as CFString, context)
+        var accepted: Set<ScreenNotice> = []
+        for notice in ScreenNotice.allCases
+        where AXObserverAddNotification(created, app, notice.rawValue as CFString, context) == .success {
+            accepted.insert(notice)
         }
         CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(created), .commonModes)
         (observer, self.app) = (created, app)
+        guard accepted.isSuperset(of: Self.required) else { stop(); return false }
+        return true
     }
 
     private func stop() {

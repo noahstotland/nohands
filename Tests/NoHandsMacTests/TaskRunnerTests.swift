@@ -320,6 +320,8 @@ private func step(_ intent: String, _ status: StepStatus, _ actions: [Action] = 
         ("no notice: the kept walk", true, [], click, true, 0, 300),
         ("no notice after a scroll: a fresh walk", true, [], [.scroll(.down, amount: 3)], true, 1, 300),
         ("a notice: read 150 ms after it", true, [10_200], click, true, 1, 350),
+        ("notices that never stop: a one-look step waits 450 ms at most", true, Array(stride(from: 10_100, to: 11_000, by: 100)),
+         [.typeText("a")], false, 1, 450),
         ("an app never heard from: polls as before", false, [], click, false, 3, 500),
     ]
     for (name, notifies, notices, actions, primed, walks, slept) in table {

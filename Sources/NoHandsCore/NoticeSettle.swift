@@ -19,6 +19,13 @@ public enum ScreenNotice: String, CaseIterable, Sendable {
     case windowMoved = "AXWindowMoved"
     case windowResized = "AXWindowResized"
     case selectedChildrenChanged = "AXSelectedChildrenChanged"
+    /// Tables and lists often send only these when the selection moves (selected is a state in the read).
+    case selectedRowsChanged = "AXSelectedRowsChanged"
+    case selectedCellsChanged = "AXSelectedCellsChanged"
+    case selectedColumnsChanged = "AXSelectedColumnsChanged"
+    case mainWindowChanged = "AXMainWindowChanged"
+    case windowMiniaturized = "AXWindowMiniaturized"
+    case windowDeminiaturized = "AXWindowDeminiaturized"
     case rowCountChanged = "AXRowCountChanged"
     case rowExpanded = "AXRowExpanded"
     case rowCollapsed = "AXRowCollapsed"
@@ -48,6 +55,8 @@ public struct NoticeLog: Equatable, Sendable {
     public private(set) var generation = 0
     /// The newest notice times from the followed app.
     public private(set) var times: [Int] = []
+    /// Whether the subscription to the followed app is in place (`listening()`); cleared by a change of app.
+    public private(set) var isListening = false
     /// Apps that have sent at least one notice this session.
     private var heard: Set<Int32> = []
 
@@ -59,7 +68,11 @@ public struct NoticeLog: Equatable, Sendable {
         self.pid = pid
         generation += 1
         times = []
+        isListening = false
     }
+
+    /// The subscription to the followed app is in place: its notices will be heard from now on.
+    public mutating func listening() { isListening = pid != nil }
 
     /// A notice from the followed app; one from any other pid (a late one from the app just left) is ignored.
     public mutating func record(_ notice: ScreenNotice, pid: Int32, atMs: Int) {
@@ -70,8 +83,12 @@ public struct NoticeLog: Equatable, Sendable {
         if times.count > Self.timesKept { times.removeFirst(times.count - Self.timesKept) }
     }
 
-    /// Whether `pid` has sent a notice this session.
-    public func notifies(_ pid: Int32?) -> Bool { pid.map(heard.contains) ?? false }
+    /// Whether `pid` is the followed app, is being listened to, and has sent a notice this session. An app that was
+    /// heard before but whose subscription failed this time does not count: its silence means nothing.
+    public func notifies(_ pid: Int32?) -> Bool {
+        guard let pid, pid == self.pid else { return false }
+        return isListening && heard.contains(pid)
+    }
 
     public func times(since ms: Int) -> [Int] { times.filter { $0 >= ms } }
 
@@ -114,16 +131,19 @@ public struct NoticeSettle: Equatable, Sendable {
             return nowMs >= grace ? .nothingChanged : .wait(untilMs: grace)
         }
         let end = startMs + max(0, limitMs)
-        let quiet = newest + max(0, quietMs)
+        // Quiet counts from the start of the wait at the earliest: the last action's own notices may not have
+        // arrived yet when it returns.
+        let quiet = max(newest, startMs) + max(0, quietMs)
         return nowMs >= min(quiet, end) ? .readNow : .wait(untilMs: min(quiet, end))
     }
 
     /// Whether a "nothing changed" read after `actions` may be the kept one. Scrolling moves every frame in the read
-    /// and apps do not reliably notify it, so after a scroll, a find on the page (which scrolls) or a drag it may not.
+    /// and apps do not reliably notify it, so after a scroll, a find on the page (which scrolls), a drag or a key
+    /// press (Page Down, Space, arrows, Home and End scroll) it may not.
     public static func mayReuse(after actions: [Action]) -> Bool {
         !actions.contains {
             switch $0 {
-            case .scroll, .scrollIn, .scrollTo, .findOnPage, .drag: true
+            case .scroll, .scrollIn, .scrollTo, .findOnPage, .drag, .pressKey: true
             default: false
             }
         }

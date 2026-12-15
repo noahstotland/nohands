@@ -585,10 +585,14 @@ public enum TaskOutcome: Equatable, Sendable {
         let policy = actions.map(SettlePolicy.for) ?? .full
         if limit == 0 || policy == .none {
             if let first { return first.result }
-            return await observeTimed(mode: mode, readings: readings, found: found, reuse: true).result
+            return await observeTimed(mode: mode, readings: readings, found: found, reuse: policy == .none).result
         }
+        // A one-look step waited 300 ms before: an app that keeps notifying (a playing video's clock) must not hold
+        // it to the whole `settleMs`.
+        let noticeLimit = policy == .oneLook ? min(limit, Self.minSettleMs + config.settleQuietMs) : limit
         if first == nil, let actions,
-           let settled = await settleOnNotices(mode: mode, readings: readings, actions: actions, found: found, limit: limit) {
+           let settled = await settleOnNotices(mode: mode, readings: readings, actions: actions, found: found,
+                                               limit: noticeLimit) {
             return settled
         }
         if policy == .oneLook {
@@ -624,8 +628,9 @@ public enum TaskOutcome: Equatable, Sendable {
 
     /// Settles a step from the app's Accessibility notices (NH-200): reads once they have been quiet for
     /// `settleQuietMs`, or after `NoticeSettle.defaultGraceMs` with none ("nothing changed", which may serve the kept
-    /// walk), never later than `limit`. Nil, and the caller polls, when there is no watcher, the key is 0, the step
-    /// moved to another app (its first notices came before the subscription), or the app has never sent a notice.
+    /// walk), never later than `limit`. Nil, and the caller polls, when there is no watcher, the key is 0, the
+    /// subscription was only started now (another app, or a retry: the step's notices came before it), or the app
+    /// has never sent a notice.
     private func settleOnNotices(mode: Mode, readings: [String], actions: [Action], found: UIElementInfo?,
                                  limit: Int) async -> Observed? {
         guard config.settleQuietMs > 0, let watcher = observer.watcher, !watcher.followFrontmost() else { return nil }
