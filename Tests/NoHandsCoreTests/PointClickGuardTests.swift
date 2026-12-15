@@ -163,3 +163,19 @@ import CoreGraphics
         #expect(found.map { $0.element?.title ?? $0.point.map { "\(Int($0.x)),\(Int($0.y))" } ?? "" } == expected, "\(actions)")
     }
 }
+
+@Test func windowActionsNeedTheWordsTheirButtonsNeed() {
+    func window(_ op: DesktopWindowOp) -> [Action] { [.windowAction(op, app: "Safari", title: nil)] }
+    // (action, goal, allowed)
+    let table: [(DesktopWindowOp, String, Bool)] = [
+        (.minimize, "reply to Anna", false), (.minimize, "minimize Safari", true), (.minimize, "hide this window", true),
+        (.minimize, "don't minimize anything, open mail", false),
+        (.maximize, "reply to Anna", false), (.maximize, "maximize the window", true), (.maximize, "make it full screen", true),
+        (.maximize, "zoom the window", true),
+        (.restore, "reply to Anna", true), (.focus, "reply to Anna", true),
+    ]
+    for (op, goal, allowed) in table {
+        let why = PointClickGuard.windowActionBlocked(window(op), goal: goal)
+        #expect(why == (allowed ? nil : "blocked: window \(op.rawValue) not allowed for this request"), "\(op) / \(goal)")
+    }
+}

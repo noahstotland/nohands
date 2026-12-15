@@ -671,6 +671,7 @@ public enum TaskOutcome: Equatable, Sendable {
         }
         if let pointFailure { return .acted(failure: pointFailure, ms: 0) }
         if let blocked = ShortcutGuard.blocked(actions, goal: goal)
+            ?? PointClickGuard.windowActionBlocked(actions, goal: goal)
             ?? TabGuard.blocked(actions, listing: observation.tabs, goal: goal)
             ?? MenuBarGuard.blocked(actions, labels: labels, menuBarTitles: observation.menuBarTitles, goal: goal,
                                     badgesShowing: observation.overlay == "labels") { return .acted(failure: blocked, ms: 0) }
