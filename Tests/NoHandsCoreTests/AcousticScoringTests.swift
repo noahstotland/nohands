@@ -61,11 +61,11 @@ private let names = ["Pricing", "Sign in", "pricing", "Contact our sales team ab
     for phrase in refused + allowed {
         #expect(mail.first { $0.text == phrase }?.refused == refused.contains(phrase), "\(phrase)")
     }
-    // Screen names keep their case; a name that closes, quits or archives is refused all the same.
-    let screen = AcousticContext(screenNames: ["Close", "Quit", "Archive", "Pricing"])
+    // Screen names keep their case and punctuation; a name that is hard to take back is refused all the same.
+    let screen = AcousticContext(screenNames: ["Close", "Quit", "Archive", "Don't Save", "Log Out", "Restart", "Close…", "Pricing"])
     let named = AcousticCandidates.build(for: "Click clothes.", context: screen, grammar: grammar).filter { $0.source == .name }
-    #expect(named.map(\.text) == ["click Close", "click Quit", "click Archive", "click Pricing"])
-    #expect(named.map(\.refused) == [true, true, true, false])
+    #expect(named.map(\.text) == screen.screenNames.map { "click \($0)" })
+    #expect(named.map(\.refused) == [true, true, true, true, true, true, true, false])
 }
 
 @Test func acceptRuleReplacesTheTranscriptOnlyWithAnAllowedClearWinner() {

@@ -146,9 +146,11 @@ public enum AcousticCandidates {
     /// `text` as the grammar does it, or nil when it does nothing.
     static func command(_ text: String, source: AcousticSource, grammar: CommandGrammar, frontmost: String?) -> AcousticCandidate? {
         guard let hit = grammar.match(text, frontmost: frontmost) else { return nil }
-        // The refused check reads the grammar's words: a screen name keeps its case ("click Close").
+        // The refused check reads the grammar's words, as a screen name keeps its case ("click Close"), and adds what a
+        // guessed click may not reach by name, as NH-191 does (Don't Save, Log Out, Restart, "Close…").
         let words = CommandGrammar.normalize(text).joined(separator: " ")
         let refused = !CommandGrammar.allowsNear(words, hit.actions, asksFirst: hit.confirm != nil)
+            || grammar.inflectedRefuses(hit.actions, frontmost: frontmost)
         return AcousticCandidate(text: text, source: source, outcome: "\(hit.actions)", refused: refused)
     }
 
