@@ -70,7 +70,7 @@ The voice command table in `docs/voice-commands.md` is the user-facing list; the
 ## 6. Mouse targeting
 
 - **Grid:** 10×8 on the screen with the pointer, cells 1–80; zoomed cells are about 15×12 px.
-- **Labels:** numbered badges on actionable accessibility elements of the frontmost app. Depth limit 12, budget 150 ms and 2000 nodes (browser: 600 ms and 5000, web area first), deduplicated by frame, capped at 200.
+- **Labels:** numbered badges on actionable accessibility elements of the frontmost app: named ones plus untitled controls (buttons, pop-ups, checkboxes, radios, fields, sliders, links, tabs), each covering only its visible part (clipped to its window, scroll area and web page). Elements of a window behind the focused one that it wholly covers are dropped; floating panels never are. Depth limit 30, budget 150 ms and 2000 nodes (a browser, or any app that ships an Electron or Chromium framework: 600 ms and 5000, web area first, with `AXManualAccessibility` set). Deduplicated by frame, ordered menu bar, overlays (sheet, popover, open menu), focused window, other windows, then capped at 200.
 - **By name:** `click <name>` matches title, description or value: exact, then prefix, then contains.
 - **Typing:** `CGEvent` Unicode events, at most 20 UTF-16 units per chunk, split on `Character` boundaries so emoji are never torn. No clipboard use.
 
@@ -90,7 +90,7 @@ The voice command table in `docs/voice-commands.md` is the user-facing list; the
 ## 9. Latency budget (grammar path)
 
 - End of speech 350 ms (`earlySilenceMs`; others wait `silenceMs`). Parakeet on ≤ 5 s, M1 Pro: ≤ 250 ms. Grammar plus executor ≤ 20 ms.
-- Browser `show numbers` and `click <name>` add up to about 450 ms, plus a 600 ms settle the first time a Chromium browser is walked.
+- Browser `show numbers` and `click <name>` add up to about 450 ms, plus a 600 ms settle the first time a Chromium browser or Electron app is walked.
 - **Total ≤ 650 ms**. The LLM path adds 1–3 s.
 
 ## 10. Permissions and packaging

@@ -274,6 +274,23 @@ import Foundation
     #expect(s.contains("Read:\n  clipboard: hi\n\nRequest: g"))
 }
 
+@Test func requestSaysWhenTheElementListWasCut() {
+    // left out, complete -> the line after the list (nil: none)
+    let table: [(Int, Bool, String?)] = [
+        (0, true, nil),
+        (1, true, "  (1 more element not listed)\n"),
+        (12, true, "  (12 more elements not listed)\n"),
+        (0, false, "  (the screen read stopped early; more elements may exist)\n"),
+        (3, false, "  (3 more elements not listed; the screen read stopped early, so more may exist)\n"),
+    ]
+    for (leftOut, complete, line) in table {
+        var o = ScreenObservation(app: "Notes", mode: .command, elements: [ObservedElement(number: 1, role: "button", title: "Save")])
+        o.leftOut = leftOut; o.complete = complete
+        let s = ClaudeRequestBuilder.userMessage(request: StepRequest(goal: "g", step: 1, maxSteps: 3, history: [], observation: o))
+        #expect(s.contains("  1 [button] Save\n" + (line ?? "\nRequest: g")), "\(leftOut) \(complete)")
+    }
+}
+
 @Test func requestCutsValuesAndReadings() {
     var o = ScreenObservation(app: "Notes", mode: .command, elements: [
         ObservedElement(number: 1, role: "textfield", title: "Body", value: String(repeating: "v", count: 100))])

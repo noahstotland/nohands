@@ -53,10 +53,26 @@ public struct ScreenObservation: Equatable, Sendable {
     /// Every menu-bar title found, before the element list's cap cut any off. Not shown to the model; the menu-bar
     /// guard and name binding read it. Empty under agent-desktop, whose window snapshots hold no menu bar.
     public var menuBarTitles: [String] = []
+    /// Elements the read found but the list leaves out (the cap); 0 when every one is listed.
+    public var leftOut: Int = 0
+    /// False when the read stopped before it finished (the walk's time or node budget, or an incomplete
+    /// agent-desktop snapshot): the screen may hold more than was found.
+    public var complete: Bool = true
     public init(app: String, windowTitle: String = "", url: String? = nil, mode: Mode,
                 overlay: String = "none", elements: [ObservedElement] = []) {
         self.app = app; self.windowTitle = windowTitle; self.url = url
         self.mode = mode; self.overlay = overlay; self.elements = elements
+    }
+
+    /// The one line the prompt shows after the element list when it was cut; nil when nothing was.
+    public var truncationNote: String? {
+        let more = leftOut == 1 ? "1 more element not listed" : "\(leftOut) more elements not listed"
+        switch (leftOut > 0, complete) {
+        case (false, true): return nil
+        case (true, true): return "  (\(more))"
+        case (false, false): return "  (the screen read stopped early; more elements may exist)"
+        case (true, false): return "  (\(more); the screen read stopped early, so more may exist)"
+        }
     }
 
     /// Adapter for the one-shot `IntentContext`, which carries no window title, URL or roles.
