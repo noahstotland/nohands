@@ -125,6 +125,8 @@ public enum TaskOutcome: Equatable, Sendable {
     var runGoal = ""
     /// The commands that ran before the current run (NH-235), as its requests carry them.
     var runRecent: [RecentCommand] = []
+    /// The fast reading that found nothing and sent the current run's goal here (NH-240), as its requests carry it.
+    var runMisread: Misread?
     /// The route this task was hinted with, and the one it saved (NH-46); both nil at the start of every task. "Forget
     /// that route" drops both.
     public internal(set) var lastMatched: Route?
@@ -312,9 +314,11 @@ public enum TaskOutcome: Equatable, Sendable {
     /// `earlier` is the task this one follows up on (see `FollowUp.memory`); it goes on every request, and a follow-up
     /// is never planned (the plan prompt cannot see the earlier task). `recent` is what ran before this request
     /// (NH-235), sent with every step's request.
-    public func run(goal: String, mode: Mode, earlier: EarlierTask? = nil, recent: [RecentCommand] = []) async -> TaskOutcome {
+    public func run(goal: String, mode: Mode, earlier: EarlierTask? = nil, recent: [RecentCommand] = [],
+                    misread: Misread? = nil) async -> TaskOutcome {
         cancelled = false
         runRecent = recent
+        runMisread = misread
         steered = []
         pauseRequested = false
         interrupting = false
@@ -381,6 +385,15 @@ public enum TaskOutcome: Equatable, Sendable {
         }
         if observer.didJustExpose() { first = (await settle(mode: mode, from: first), first.ms, first.fromHarness) }
         var (observation, labels) = first.result
+        // What the misread name may stand for goes first in the list (NH-240), as a find's match does; badges that
+        // are showing keep the numbers the user can see.
+        if overlay.state.kindName == "labels" {
+            runMisread = runMisread?.unlisted()
+        } else {
+            for element in (runMisread?.related ?? []).reversed() {
+                (observation, labels) = ScreenObserver.pinned((observation, labels), found: element, limit: planLimit ?? observer.elementCap)
+            }
+        }
         if let early {
             let same = early.at.duration(to: .now) <= .milliseconds(NoticeLog.keptMaxAgeMs) && Settle.same(early.observation, observation)
             if same { earlyPicture = early.picture }
@@ -463,7 +476,8 @@ public enum TaskOutcome: Equatable, Sendable {
             }
             lastSeen = observation
             var request = StepRequest(goal: goal, step: min(n, maxSteps), maxSteps: maxSteps, history: history,
-                                      observation: observation, earlier: earlier, pastRoute: lastMatched, recent: runRecent)
+                                      observation: observation, earlier: earlier, pastRoute: lastMatched, recent: runRecent,
+                                      misread: runMisread)
             var step: IntentStep
             if let planned {
                 step = planned

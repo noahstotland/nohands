@@ -78,6 +78,8 @@ private func el(_ id: Int, _ title: String, x: CGFloat = 100) -> UIElementInfo {
     let runner = TaskRunner(config: config, resolver: resolver, executor: executor,
                             observer: ScreenObserver(ax: ax, maxElements: config.maxObservedElements, audio: audio),
                             overlay: overlay, sleep: sleep, now: { clock.now() }, random: { 0 }, screenshots: vision, routes: routes)
+    // Never the app really in front: with Slack or Mail there, a step's Return is a guarded send.
+    runner.frontmostBundleID = { nil }
     let log = StatusLog()
     runner.onStatus = { log.texts.append($0.text) }
     runner.onTrail = { log.trails.append($0) }
@@ -584,6 +586,8 @@ private func harnessSnapshot() -> DesktopSnapshot {
     let runner = TaskRunner(config: config, resolver: resolver, executor: executor,
                             observer: ScreenObserver(ax: ax, maxElements: 120, harness: harness),
                             overlay: overlay, sleep: sleep, now: { clock.now() }, harness: harness, screenshots: vision)
+    // Never the app really in front: with Slack or Mail there, a step's Return is a guarded send.
+    runner.frontmostBundleID = { nil }
     let log = StatusLog()
     runner.onStatus = { log.texts.append($0.text) }
     runner.onTrail = { log.trails.append($0) }

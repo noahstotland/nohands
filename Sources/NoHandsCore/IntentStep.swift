@@ -144,12 +144,15 @@ public struct StepRequest: Sendable {
     /// The commands that ran before this request (NH-235), oldest first; empty when none or `recentMemory` is off.
     /// The same on every step of a task, before the goal.
     public var recent: [RecentCommand] = []
+    /// The fast reading of the goal that found nothing (NH-240); nil for every other request. Sent on every step,
+    /// under the goal.
+    public var misread: Misread? = nil
     public init(goal: String, step: Int, maxSteps: Int, history: [StepRecord], observation: ScreenObservation,
                 vision: VisionInput? = nil, earlier: EarlierTask? = nil, pastRoute: Route? = nil,
-                recent: [RecentCommand] = []) {
+                recent: [RecentCommand] = [], misread: Misread? = nil) {
         self.goal = goal; self.step = step; self.maxSteps = maxSteps
         self.history = history; self.observation = observation; self.vision = vision; self.earlier = earlier
-        self.pastRoute = pastRoute; self.recent = recent
+        self.pastRoute = pastRoute; self.recent = recent; self.misread = misread
     }
 
     /// Step 1 of a one-shot request (eval, CLI, legacy callers).

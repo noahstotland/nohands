@@ -22,12 +22,12 @@ Everything NoHands understands without a model. Anything else goes to Claude or 
 | `left half`, `right half`, `snap left`, `top left`, `maximize`, `center window` | Moves and resizes the front window; richer phrasing such as `make the window half width and snap to the left side of the screen` goes to the model |
 | `go back`, `go forward`, `next tab`, `previous tab` | Browser and tab navigation |
 | `tab 3`, `tab number 3`, `switch to tab 3`, `go to tab 3`, `first tab`, `last tab` | Tab 1 to 99; outside a browser `no browser in front` |
-| `switch to the YouTube tab`, `go to the YouTube tab`, `open the YouTube tab` | Tab by title; miss: `no tab called …` |
+| `switch to the YouTube tab`, `go to the YouTube tab`, `open the YouTube tab` | Tab by title. No such tab, or no browser in front: the name is looked for on the screen instead (see [Names that are not there](#names-that-are-not-there)), so `open the pins tab` works in Slack; with nothing to find and no model: `no tab called …` |
 | `open that tab`, `switch to that tab`, `go to the latest tab`, `open the newest tab`, `the most recent tab`, `go to the tab that just opened`, `go to the new tab`, `switch to the new tab` | The tab that opened last, as NoHands saw it open after a command or a task (a link that opened in a new tab). None, or it is already in front: `no new tab to go to: say list tabs`. Needs `recentMemory` |
 | `open the new tab` | That same tab when it opened in the last 2 minutes and is not in front; otherwise a new tab, as before. `open a new tab` and `new tab` always open one |
 | `close the other tabs`, `close other tabs`, `close all other tabs` | Close Other Tabs menu item; none (Chrome): `no Close Other Tabs menu item in …` |
 | `list tabs`, `list the tabs`, `list my tabs` | Board line for a few seconds: `1 YouTube · 2* Inbox · 3 GitHub` |
-| `go to <site>` | Site or domain in the default browser; other text goes to the address bar |
+| `go to <site>` | Site or domain in the default browser; other text goes to the address bar when a browser is in front. In any other app nothing is typed: the words name something on the screen (`go to the website channel`, see [Names that are not there](#names-that-are-not-there)) |
 | `search for <words>` | The page's or app's search box, else a known results page (YouTube, Google, Amazon, Reddit, Wikipedia…), else the address bar. Refused: `javascript:`, `file:`, `chrome:`, any `scheme:text`: `can't search for that` |
 | `search for <words> on <site>`, `search <site> for <words>` | That site's search box if in front, else its results page |
 | `is it playing`, `is the video playing`, `is anything playing` | Row says `playing`, `paused` or `none` |
@@ -67,7 +67,7 @@ Everything NoHands understands without a model. Anything else goes to Claude or 
 | `scroll to the bottom`, `scroll to bottom`, `bottom of page`, `bottom of the page` | Jumps to the bottom of the page (command-down) |
 | `grid`, `zoom 35`, `show numbers`, `hide` | Targeting overlays; `zoom <n>` is the grid |
 | `zoom in`, `zoom out`, `actual size`, `reset zoom` | Makes the page bigger or smaller (command-equals, command-minus), or back to normal size (command-0), in browsers, Preview and most apps; always the page, never the grid. `zoom out` and `actual size` undo `zoom in` |
-| `open safari` | Opens or focuses an app |
+| `open safari` | Opens or focuses an app. With no app of that name, the words name something on the screen: `open the website channel` in Slack opens #website (see [Names that are not there](#names-that-are-not-there)) |
 | `open youtube`, `open youtube.com`, `open reddit in safari` | Website in the default or named browser (any `name.com` works) |
 | `open the downloads folder`, `open my documents folder` | Opens a standard folder in Finder: Desktop, Documents, Downloads, Pictures, Music, Movies, Home (`home folder`), Applications (`apps folder`) or Trash; singular or plural |
 | `open the trash`, `open trash` | Opens the Trash in Finder. No other folder has a bare form: `open music`, `open home` and `open photos` stay apps |
@@ -89,6 +89,16 @@ Everything NoHands understands without a model. Anything else goes to Claude or 
 | `spoken feedback off`, `turn off spoken feedback` | Stops all speech. Each of these changes the `speakFeedback` setting at once and saves it ([Configuration](configuration.md)) |
 | `menu <words>` | Presses the front app's menu item through Accessibility, e.g. `menu bookmark this tab`, `menu save as`; none: `no menu item called <words>`; greyed: `menu item <title> is disabled`; the Apple menu is never searched (no `menu shut down`) |
 | `<macro name>` (from `macros` in config) | Runs its steps in order on one row (`step 2 of 4 · go to …`); a failure or a stop ends it at that step |
+
+### Names that are not there
+
+`open <words>`, `go to <words>`, `click <name>` and `open the <name> tab` read the verb, not the screen. When the thing they name is not there (no app of that name, no address bar because the app in front is not a browser, no element with that title, no such browser tab), nothing runs from that reading and the words are tried as a name for something on the screen, in any app:
+
+1. **On the Mac, at once.** If an element's whole title is the name, it is clicked. A leading `the`, `my`, `this` or `that` and a closing kind word are ignored (`channel`, `tab`, `folder`, `page`, `menu`, `section`, `conversation`, `chat`, `thread`, `item`, `list`, `view`, `panel`, `pane`, `window`, `project`, `file`, `document`, `note`, `playlist`, `mailbox`, `board`, `workspace`, `group`, `row`, `option`, `button`, `link`, `field`, `checkbox`, `icon`), so `open the website channel` clicks the row titled `website`. Two elements with the same title: the first, as `click <name>` picks. Failing that, the one title that starts with the name (`website, 2 unread`). A title that sends, deletes, closes or quits is never clicked this way.
+2. **Otherwise the model.** The words go to the model as a task, with a line saying what was tried and with the elements whose titles share a word with the name listed first. It clicks the one that fits, asks when two fit equally (`Which one, website-redesign or website launch?`), and says it is stuck rather than click something with another name.
+3. **No model.** The row shows the failure as before (`no app named …`, `no element named …`, `no tab called …`); `go to <words>` outside a browser says `nothing called <words> here: say show numbers`.
+
+`open safari`, `go to youtube`, `go to <words>` in a browser, `click save` and `menu <words>` are unchanged, and a name that sounds like two elements still asks for the label number.
 
 **What the recognizer writes.** A phrase still works when the recognizer writes it differently: case, punctuation, `uh` and `um`, a leading `okay`, `ok`, `alright`, `so`, `now`, `just` or `please` and a closing `please`, `thanks` or `thank you` are ignored (`Okay, go back please.`); a hyphen or colon between words is a space (`Right-click.`, `Page-down.`, `wi-fi`); accents fold; and a compound written split or joined means the phrase's own spelling, for any word of the phrases (an app's phrases too while it is in front): `fullscreen`, `screen shot`, `back space`, `pagedown`, `doubleclick`, `un mute`, `show desk top` and, in Terminal, `clear scroll back` mean `full screen`, `screenshot`, `backspace`, `page down`, `double click`, `unmute`, `show desktop` and `clear scrollback` (words that already work as heard stay as they are, so `click screen shot` still clicks Screen Shot). A hesitation or backchannel sound on its own (`hmm`, `mm`, `mhm`, `uh huh`, `huh`, `oh`, `ah`, `er`) is never a command, so `hmm` never presses Home. After `type`, `spell`, `select`, `delete`, `replace`, `go before`, `go after`, `find`, `search`, `menu`, `translate`, `rewrite` and `say` the words are kept exactly as spoken and never guessed at. After `click`, `scroll`, `go to` and an app's typing phrases (`jump to` in Slack) only a closing `please` is dropped, so `click no thanks` is the No Thanks button and `jump to thanks` opens #thanks.
 

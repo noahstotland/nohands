@@ -43,6 +43,8 @@ import NoHandsCore
         var macro: Macro?
         /// Set for a fixed phrase marked as asking first: it waits in the task slot for a spoken yes (NH-149).
         var confirm: HeldPhrase?
+        /// Set when the fast reading named something that is not there (NH-240): the model is told what was tried.
+        var misread: Misread?
     }
 
     let config: AppConfig
@@ -1169,7 +1171,32 @@ import NoHandsCore
             let nearMiss = modeBefore == .command ? self.nearMiss(text, textFocused: textFocused) : nil
             let began = Date(), clock = ContinuousClock.now
             let app = ax.frontmostAppName()
-            let failure = await executor.execute(actions, files: .spoken)
+            // A reading that names something that is not there (NH-240: "open the website channel" is no app) has run
+            // nothing. The one element of that name is clicked; otherwise the model gets the words and the screen.
+            var actions = actions
+            let ax = self.ax
+            var said = text
+            if case .addressed(let rest) = attention.check(text) { said = rest }
+            let phrase = CommandGrammar.normalize(said)
+            var misread = modeBefore == .command
+                ? Misread.beforeRunning(actions, phrase: phrase, browserInFront: { ax.frontmostIsBrowser() }) : nil
+            var failure = misread.map(\.noModelHint)
+            if misread == nil {
+                failure = await executor.execute(actions, files: .spoken)
+                if modeBefore == .command, let failure { misread = Misread.afterFailure(actions, failure: failure) }
+            }
+            if let misread {
+                let elements = await executor.lookupElements().elements
+                if let element = misread.onScreen(elements), canExecute {
+                    PipelineLog.info("misread: \(misread.reading.rawValue), one element has the name")
+                    actions = misread.click(element)
+                    failure = await executor.execute(actions, files: .spoken)
+                } else if runner != nil, canExecute {
+                    PipelineLog.info("misread: \(misread.reading.rawValue), asking the model")
+                    return PendingTask(id: job.id, goal: phrase.joined(separator: " "), transcript: text, trace: trace,
+                                       misread: misread.noting(elements))
+                }
+            }
             if failure == nil { knownTargets.refresh(after: actions, ax: ax) }
             let offer = failure == nil ? executor.takeFileOffer() : nil
             // An edit moved the caret or the text: "scratch that" no longer matches the screen. Dictation that an edit
@@ -1325,14 +1352,14 @@ import NoHandsCore
         let outcome: TaskOutcome
         if pausable {
             outcome = await watchingTask(row: id, text: text, runner: runner) {
-                await runner.run(goal: pending.goal, mode: mode, earlier: earlier, recent: before)
+                await runner.run(goal: pending.goal, mode: mode, earlier: earlier, recent: before, misread: pending.misread)
             }
         } else {
             outcome = await executor.watchingForTakeover(row: id, text: text, stop: { [weak self] in
                 self?.tookOver = true   // the watch calls this only when the user took over
                 runner.cancel()
             }) {
-                await runner.run(goal: pending.goal, mode: mode, earlier: earlier, recent: before)
+                await runner.run(goal: pending.goal, mode: mode, earlier: earlier, recent: before, misread: pending.misread)
             }
         }
         // Words added to the task that it ended before sending (its reply in flight was the last): held, to run next,
