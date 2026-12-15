@@ -12,7 +12,8 @@ public enum VoicePrintStore {
     /// verification off; it is left on disk for the user to delete or replace).
     public static func load(from url: URL = defaultURL) -> VoicePrint? {
         do {
-            guard let data = try ConfigFile.readPrivateFile(at: url) else { return nil }
+            // Read no more than a valid print can be: a larger file is refused by `decode` without being read whole.
+            guard let data = try ConfigFile.readRegularFile(url.path, limit: VoicePrint.maxBytes + 1)?.data else { return nil }
             guard let print = VoicePrint.decode(data) else {
                 PipelineLog.warning("voice print unreadable: speaker verification is off until you enroll again")
                 return nil

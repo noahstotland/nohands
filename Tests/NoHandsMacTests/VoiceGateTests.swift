@@ -80,3 +80,29 @@ private final class FakeEmbedder: SpeakerEmbedding, @unchecked Sendable {
     #expect(try VoicePrintStore.delete(at: url) && !fm.fileExists(atPath: url.path))
     #expect(try !VoicePrintStore.delete(at: url))
 }
+
+/// Fails to make its voice sample the first `failures` times it is asked.
+@MainActor private final class SampleSpeaker: FeedbackSpeaking {
+    var current: SpokenLine?
+    var asked = 0
+    let failures: Int
+    init(failures: Int) { self.failures = failures }
+    func speak(_ text: String) {}
+    func cut() {}
+    func voiceSample() async -> [Float]? {
+        asked += 1
+        return asked > failures ? [Float](repeating: 0.2, count: 16_000) : nil
+    }
+}
+
+@MainActor @Test func aFailedOwnVoiceSampleIsTriedAgainOnTheNextLine() async throws {
+    let gate = VoiceGate(print: try #require(VoicePrint(embeddings: [FakeEmbedder.voice(0)])), embedder: FakeEmbedder(),
+                         thresholds: .standard, tap: SpeakerTap())
+    let speaker = SampleSpeaker(failures: 1)
+    // (lines said, sample asks so far, a print made)
+    for (line, asks, made) in [(1, 1, false), (2, 2, true), (3, 2, true)] {
+        gate.warmOwnVoice(speaker)   // NoHands starts a line
+        let own = await gate.ownPrint?.value
+        #expect(speaker.asked == asks && (own != nil) == made, "line \(line)")
+    }
+}

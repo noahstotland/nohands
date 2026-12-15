@@ -67,7 +67,10 @@ final class SpeakerTap: Sendable {
     private let embedder: any SpeakerEmbedding
     private let thresholds: SpeakerThresholds
     /// NoHands' own voice, embedded once from the speaker's sample; started by `warmOwnVoice` when NoHands first speaks.
-    private var ownPrint: Task<[Float]?, Never>?
+    /// Internal so tests can await it.
+    private(set) var ownPrint: Task<[Float]?, Never>?
+    /// Counts attempts at `ownPrint`, so a failed attempt clears only itself.
+    private var ownPrintAttempt = 0
 
     init(print: VoicePrint, embedder: any SpeakerEmbedding, thresholds: SpeakerThresholds, tap: SpeakerTap) {
         self.print = print
@@ -116,18 +119,19 @@ final class SpeakerTap: Sendable {
     func warmOwnVoice(_ speaker: any FeedbackSpeaking) {
         guard ownPrint == nil else { return }
         let embedder = self.embedder
-        ownPrint = Task { @MainActor in
-            guard let sample = await speaker.voiceSample() else { return nil }
-            return try? await embedder.embedIfReady(sample)
+        ownPrintAttempt += 1
+        let attempt = ownPrintAttempt
+        ownPrint = Task { @MainActor [weak self] in
+            var made: [Float]?
+            if let sample = await speaker.voiceSample() { made = try? await embedder.embedIfReady(sample) }
+            // No sample or no model yet: tried again at the next need (the next line or check), not never (NH-231).
+            if made == nil, let self, self.ownPrintAttempt == attempt { self.ownPrint = nil }
+            return made
         }
     }
 
     private func ownVoice(_ speaker: any FeedbackSpeaking) async -> [Float]? {
         warmOwnVoice(speaker)
-        guard let own = await ownPrint?.value else {
-            ownPrint = nil   // no sample or no model yet: tried again on the next line
-            return nil
-        }
-        return own
+        return await ownPrint?.value
     }
 }
