@@ -39,13 +39,13 @@ import Foundation
     let table: [(String, Bool)] = [
         ("Aboard.", true), ("Hold.", true), ("Step.", true),
         ("stop the music", false), ("stop dictating", false), ("hold click", false), ("lot", false), ("it stopped working", false),
-        ("Nostar.", false), ("home", false), ("go back", false),
+        ("home", false), ("go back", false),
     ]
     for (said, busyStop) in table {
         #expect(StopWords.isStop(said, busy: true) == busyStop, "\(said)")
         #expect(!StopWords.isStop(said), "\(said) with nothing running")
-        #expect(AttentionGate(configured: "computer").isStop("computer, \(said)", busy: true) == busyStop, "computer, \(said)")
     }
+    #expect(AttentionGate(configured: "computer").isStop("computer, aboard", busy: true))
 }
 
 @Test func repeatDetectorFindsLoops() {

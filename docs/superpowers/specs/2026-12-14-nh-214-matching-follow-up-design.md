@@ -111,7 +111,7 @@ Today a transcript that starts with a verbatim lead (`select`, `delete`, `find`,
 near pass. Now it may, but only against candidates whose words start with the same lead words, as heard, and never
 the number-slot pass. `select hall` with no text field focused (so `select <words>` did not parse) reaches
 `select all`; the words after the lead are never rewritten into a payload, because only whole table phrases are
-candidates. `spell`, `type`, `search`, `go before` and `go after` have no such phrases, so nothing changes for them.
+candidates. `spell`, `type`, `go before` and `go after` have no such phrases, so nothing changes for them; `search` does only in a pack (`search mail` in Mail), and those phrases open its search (a shortcut, never typed words).
 
 ### 6. Near-miss stop words while busy (`TaskGuards.swift` § `StopWords`, `AttentionGate.swift`, `SpeechBench.swift`)
 

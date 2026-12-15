@@ -87,9 +87,13 @@ private func click(_ t: ClickTarget, _ b: MouseButton = .left, _ n: Int = 1) -> 
         "start dictation", "go to sleeve", "hold clique",   // a mode or a held button
         "quick app", "close tap", "lock screem", "empty trast", "delete ward", "forward delet",   // destructive
         "stop doing that", "cansel",                        // a stop, or one sound off one
+        "spell hall", "type hall", "go before tall",        // NH-214: a verbatim lead's words are never guessed at
     ] {
         #expect(grammar.match(said)?.kind.isApproximate != true, "\(said)")
     }
+    // With a text field focused, "select hall" selects those words: the near miss of "select all" only runs when the
+    // exact words did not parse.
+    #expect(grammar.match("select hall", textFocused: true)?.actions == [.editText(.selectPhrase("hall"), otherwise: nil)])
     // Closest to an asks-first phrase ("send message"): refused, not passed on to the next closest ("sent messages").
     #expect(grammar.match("sent message", frontmost: "com.apple.mail") == nil)
     // Return sends in Slack (its asks-first "send"): a near miss of "enter" never presses it.
@@ -194,17 +198,19 @@ private func click(_ t: ClickTarget, _ b: MouseButton = .left, _ n: Int = 1) -> 
 
 @Test func compoundsReachThePhraseJoinedOrSplit() {
     let terminal = "com.apple.Terminal"
-    let table: [(String, String?, [Action]?)] = [
-        ("Clear scroll back.", terminal, chord(.k, [.command, .option])),   // a pack phrase's compound
-        ("press back space", nil, chord(.delete)), ("skip a head", nil, [.media(.skip(seconds: 10))]),
-        ("show desk top", nil, [.system(.showDesktop)]), ("lockscreen", nil, [.system(.lockScreen)]), ("Page-up.", nil, chord(.pageUp)), ("re do", nil, chord(.z, [.command, .shift])),
+    let table: [(String, String?, [Action], MatchKind)] = [
+        ("Clear scroll back.", terminal, chord(.k, [.command, .option]), .canonical),   // a pack phrase's compound
+        ("press back space", nil, chord(.delete), .canonical), ("skip a head", nil, [.media(.skip(seconds: 10))], .canonical),
+        ("show desk top", nil, [.system(.showDesktop)], .canonical), ("lockscreen", nil, [.system(.lockScreen)], .canonical),
+        ("Page-up.", nil, chord(.pageUp), .canonical), ("re do", nil, chord(.z, [.command, .shift]), .canonical),
         // Kept: a name that parses as heard, and typed words.
-        ("click screen shot", nil, click(.element(named: "screen shot"))), ("type back space", nil, [.typeText("Back space")]),
+        ("click screen shot", nil, click(.element(named: "screen shot")), .exact),
+        ("type back space", nil, [.typeText("Back space")], .exact),
     ]
-    for (said, app, actions) in table {
+    for (said, app, actions, kind) in table {
         let m = grammar.match(said, frontmost: app)
         #expect(m?.actions == actions, "\(said)")
-        if actions != nil, said != "click screen shot", said != "type back space" { #expect(m?.kind == .canonical, "\(said)") }
+        #expect(m?.kind == kind, "\(said)")
     }
 }
 
@@ -214,9 +220,10 @@ private func click(_ t: ClickTarget, _ b: MouseButton = .left, _ n: Int = 1) -> 
         ("Skipped ahead 30 seconds.", [.media(.skip(seconds: 30))]), ("Clicked save", click(.element(named: "save"))),
         ("Scrolled down", [.scroll(.down, amount: 5)]), ("Switches to tab 3", [.goToTab(.number(3))]),
         ("Presses command s", chord(.s, [.command])), ("Opened the reports folder", [.openFile(.named("reports", kind: .folder))]),
+        ("Clicked no thanks.", click(.element(named: "no thanks"))), ("Okay, scrolled down please", [.scroll(.down, amount: 5)]),
         // Never into what a near miss may not run: a hard word, a mode, typed text, Return; and never out of a stop.
         ("Closed tab.", nil), ("Deleted word.", nil), ("Stopped dictating.", nil), ("Typed hello", nil), ("Pressed enter", nil),
-        ("Clicked send", nil), ("cancels", nil),
+        ("Clicked send", nil), ("cancels", nil), ("Opened the", nil),
     ]
     for (said, actions) in table {
         let m = grammar.match(said)

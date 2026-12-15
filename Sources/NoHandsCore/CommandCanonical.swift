@@ -87,7 +87,7 @@ public enum CommandCanonical {
     /// ("hm", "hmm", "mm", "mhm", "mm-hmm", "uh-huh"). "yeah", "okay" and "home" are words.
     public static func isBackchannel(_ transcript: String) -> Bool {
         let words = transcript.lowercased().split(whereSeparator: { $0.isWhitespace || $0 == "-" })
-            .map { $0.filter(\.isLetter) }.filter { !$0.isEmpty }
+            .map { $0.filter { !$0.isPunctuation } }.filter { !$0.isEmpty }
         return !words.isEmpty && words.allSatisfy { w in
             backchannels.contains(w) || (w.contains("m") && w.allSatisfy { $0 == "h" || $0 == "m" })
         }
@@ -100,7 +100,8 @@ public enum CommandCanonical {
     /// looked at.
     public static func compounds(_ folded: String, vocabulary: PhraseVocabulary) -> String {
         var tokens = folded.split(separator: " ").map(String.init)
-        let end = payloadLead(tokens.prefix(2).map { $0 }) > 0 ? payloadLead(tokens.prefix(2).map { $0 }) : tokens.count
+        let lead = payloadLead(Array(tokens.prefix(2)))
+        let end = lead > 0 ? lead : tokens.count
         var out: [String] = []
         var i = 0
         while i < end {
@@ -121,19 +122,23 @@ public enum CommandCanonical {
         return tokens.joined(separator: " ")
     }
 
-    /// The transcript with its first word in its base form ("Dragged 5 to 12." to "drag 5 to 12."), every other word
-    /// as spoken, when the word is not in `starts` and a base form of it is: `-ied` to `-y`, `-ed`, `-d`, `-ed` with a
-    /// doubled consonant, `-ies` to `-y`, `-es`, `-s`, in that order. Never to a stop word: "stopped" stays a stop. nil
-    /// when nothing changes.
+    /// The transcript with its first word (after leading hesitations and openers such as "okay") in its base form
+    /// ("Dragged 5 to 12." to "drag 5 to 12."), every other word as spoken, when the word is not in `starts` and a base
+    /// form of it is: `-ied` to `-y`, `-ed`, `-d`, `-ed` with a doubled consonant, `-ies` to `-y`, `-es`, `-s`, in that
+    /// order. Never to a stop word: "stopped" stays a stop. nil when nothing changes. Run before `tidy`, so the base
+    /// verb's own rules for closing words apply ("clicked no thanks" keeps its "thanks").
     public static func baseVerb(_ transcript: String, starts: Set<String>) -> String? {
         var words = transcript.split(whereSeparator: { $0.isWhitespace }).map(String.init)
-        guard let first = words.first.map({ bare(Substring($0)) }), first.count > 3, !starts.contains(first) else { return nil }
+        guard let at = words.firstIndex(where: { !hesitations.contains(bare(Substring($0))) && !leadFillers.contains(bare(Substring($0))) })
+        else { return nil }
+        let first = bare(Substring(words[at]))
+        guard first.count > 3, !starts.contains(first) else { return nil }
         func drop(_ suffix: String) -> String? { first.hasSuffix(suffix) ? String(first.dropLast(suffix.count)) : nil }
         let doubled = drop("ed").flatMap { s in s.count > 2 && s.last == s.dropLast().last ? String(s.dropLast()) : nil }
         let forms = [drop("ied").map { $0 + "y" }, drop("ed"), drop("d"), doubled, drop("ies").map { $0 + "y" }, drop("es"), drop("s")]
         guard let base = forms.compactMap({ $0 }).first(where: starts.contains), !stopVerbs.contains(base) else { return nil }
-        let trailing = words[0].reversed().prefix { !$0.isLetter && !$0.isNumber }
-        words[0] = base + String(trailing.reversed())
+        let trailing = words[at].reversed().prefix { !$0.isLetter && !$0.isNumber }
+        words[at] = base + String(trailing.reversed())
         return words.joined(separator: " ")
     }
 

@@ -225,15 +225,16 @@ public struct CommandGrammar: Sendable {
         let folded = CommandCanonical.fold(tidy)
         let vocabulary = phraseVocabulary(stop ? nil : bundleID)
         let joined = CommandCanonical.compounds(folded, vocabulary: vocabulary)
-        for form in [folded, joined] where Self.normalize(form) != Self.normalize(tidy) && (form == folded || joined != folded) {
+        for form in joined == folded ? [folded] : [folded, joined] where Self.normalize(form) != Self.normalize(tidy) {
             if var hit = matchRules(form, frontmost: bundleID, textFocused: textFocused, stop: stop) {
                 hit.kind = .canonical
                 return hit
             }
         }
         guard !stop else { return nil }
-        if let base = CommandCanonical.baseVerb(tidy, starts: startWords(bundleID)),
-           let hit = inflected(base, vocabulary: vocabulary, frontmost: bundleID, textFocused: textFocused) {
+        if let base = CommandCanonical.baseVerb(transcript, starts: startWords(bundleID)),
+           let hit = inflected(CommandCanonical.tidy(base, nameLeads: typingLeads), vocabulary: vocabulary,
+                               frontmost: bundleID, textFocused: textFocused) {
             return hit
         }
         // Words after a verbatim lead ("select …", "spell …") are the user's own: never guessed at. Only a phrase that

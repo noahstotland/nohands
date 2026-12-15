@@ -134,6 +134,8 @@ extension CommandGrammar {
     /// near miss of the base-form words: "Closed tab." is not "close tab".
     func inflected(_ base: String, vocabulary: PhraseVocabulary, frontmost bundleID: String?, textFocused: Bool) -> GrammarMatch? {
         let folded = CommandCanonical.fold(base)
+        // Like any near miss: never words left hanging on "the", "to" and the like.
+        guard let last = Self.normalize(folded).last, !UtteranceMerger.functionWords.contains(last) else { return nil }
         let phrase = Self.normalize(folded).joined(separator: " ")
         var forms = [base, folded]
         let joined = CommandCanonical.compounds(folded, vocabulary: vocabulary)
