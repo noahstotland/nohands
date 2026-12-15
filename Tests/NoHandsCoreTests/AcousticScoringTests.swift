@@ -28,6 +28,9 @@ private let names = ["Pricing", "Sign in", "pricing", "Contact our sales team ab
     }
     // While NoHands speaks, the words may be its own echo: left for the echo check as heard.
     #expect(!AcousticCandidates.shouldScore("Time.", seconds: 0.8, context: AcousticContext(speaking: true), grammar: grammar))
+    // While a task runs, a word that sounds like a stop is a stop (NH-227): never rescored into something else.
+    #expect(!AcousticCandidates.shouldScore("Aboard.", seconds: 0.8, context: AcousticContext(taskRunning: true), grammar: grammar))
+    #expect(AcousticCandidates.shouldScore("Aboard.", seconds: 0.8, context: AcousticContext(), grammar: grammar))
 }
 
 @Test func candidateSetIsRankedCappedAndKeepsNamesToTheirLead() {

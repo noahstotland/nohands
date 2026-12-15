@@ -94,7 +94,7 @@ public enum AcousticCandidates {
                                    macros: Macros = Macros()) -> Bool {
         let words = CommandGrammar.normalize(transcript)
         guard context.mode == .command, !context.speaking, !words.isEmpty, words.count <= maxWords, seconds <= maxSeconds,
-              !StopWords.isStop(transcript), macros.match(transcript) == nil else { return false }
+              !StopWords.isStop(transcript, busy: context.taskRunning), macros.match(transcript) == nil else { return false }
         guard let hit = grammar.match(transcript, frontmost: context.frontmost) else { return true }
         if case .approximate = hit.kind { return true }
         guard let (lead, name) = nameSlot(transcript) else { return false }
