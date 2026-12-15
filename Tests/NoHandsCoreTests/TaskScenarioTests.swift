@@ -35,6 +35,13 @@ private func obs(app: String = "Safari", title: String = "", url: String? = nil,
         ("[\(scenario(steps: 31))]", "maxSteps"),
         ("[\(scenario(success: #"[{"elementAbsent":"Accept"}]"#))]", "elementVisible"),
         ("[\(scenario(ready: #"[{"elementAbsent":"Accept"}]"#))]", "elementVisible"),
+        ("[\(scenario(success: #"[{"elementState":{"title":"Week"}}]"#))]", "title and state"),
+        ("[\(scenario(success: #"[{"elementValue":"x"}]"#))]", "title and value"),
+        ("[\(scenario(success: #"[{"fileExists":"../etc/hosts"}]"#))]", "plain file name"),
+        (#"[{"name":"e","goal":"g","start":{"app":"X"},"success":[{"appFront":"X"}],"maxSteps":3,"expect":"maybe"}]"#, "expect"),
+        (#"[{"name":"c","goal":"g","start":{"app":"X"},"success":[{"appFront":"X"}],"maxSteps":3,"cleanup":["reboot"]}]"#, "unknown cleanup"),
+        (#"[{"name":"f","goal":"g","start":{"app":"X"},"success":[{"appFront":"X"}],"maxSteps":3,"files":[{"name":"a/b","text":"t"}]}]"#, "plain file name"),
+        (#"[{"name":"f","goal":"g","start":{"app":"X"},"success":[{"appFront":"X"}],"maxSteps":3,"files":[{"name":"a","text":"t","pdf":"t"}]}]"#, "exactly one of text or pdf"),
     ]
     for t in table {
         do {
@@ -50,6 +57,37 @@ private func obs(app: String = "Safari", title: String = "", url: String? = nil,
     #expect(got == [TaskScenario(name: "a", goal: "save as n-42", start: .app("TextEdit"), ready: [],
                                  success: [.windowTitleContains("n-42"), .urlMatches(#"a\.com"#), .elementVisible("B"),
                                            .elementAbsent("C"), .mediaPlaying], maxSteps: 5)])
+}
+
+@Test func scenarioFileDecodesBenchFields() throws {
+    let file = #"[{"name":"b","goal":"save in {scratch}","start":{"app":"TextEdit"},"maxSteps":4,"expect":"ask","tags":["textedit"],"#
+        + #""files":[{"name":"m-{run}.txt","text":"hi"},{"name":"p.pdf","pdf":"page"}],"cleanup":["closeWindow","quitApp"],"writes":true,"#
+        + #""success":[{"elementState":{"title":"Week","state":"selected"}},{"elementValue":{"title":"*","value":"v{run}"}},"#
+        + #"{"fileExists":"m-{run}.txt"},{"clipboardEquals":"c"},{"appFront":"TextEdit"}]}]"#
+    let got = try ScenarioFile.load(Data(file.utf8), run: 7)
+    #expect(got == [TaskScenario(name: "b", goal: "save in NoHandsBench-7", start: .app("TextEdit"), ready: [],
+                                 success: [.elementState(title: "Week", state: "selected"), .elementValue(title: "*", value: "v7"),
+                                           .fileExists("m-7.txt"), .clipboardEquals("c"), .appFront("TextEdit")], maxSteps: 4,
+                                 expect: .ask, tags: ["textedit"],
+                                 files: [ScenarioFileSetup(name: "m-7.txt", kind: .text, text: "hi"), ScenarioFileSetup(name: "p.pdf", kind: .pdf, text: "page")],
+                                 cleanup: [.closeWindow, .quitApp], writes: true)])
+}
+
+@Test func benchChecksHoldOnEvidence() {
+    var o = obs(app: "TextEdit")
+    o.elements = [ObservedElement(number: 1, role: "radio", title: "Week", states: ["selected"]),
+                  ObservedElement(number: 2, role: "text", title: "", value: "Dear team")]
+    let e = ScenarioEvidence(observation: o, files: ["a.txt"], clipboard: "  Example Domain\n")
+    let bare = ScenarioEvidence(observation: o)
+    let table: [(ScenarioCheck, ScenarioEvidence, Bool)] = [
+        (.elementState(title: "week", state: "Selected"), e, true), (.elementState(title: "Week", state: "checked"), e, false),
+        (.elementState(title: "Month", state: "selected"), e, false),
+        (.elementValue(title: "*", value: "dear"), e, true), (.elementValue(title: "Week", value: "dear"), e, false),
+        (.fileExists("a.txt"), e, true), (.fileExists("b.txt"), e, false), (.fileExists("a.txt"), bare, false),
+        (.clipboardEquals("Example Domain"), e, true), (.clipboardEquals("Example"), e, false), (.clipboardEquals("Example Domain"), bare, false),
+        (.appFront("textedit"), e, true), (.appFront("Safari"), e, false),
+    ]
+    for (check, ev, want) in table { #expect(check.holds(in: ev) == want, Comment(rawValue: check.label)) }
 }
 
 @Test func checksHoldOnObservation() {
@@ -86,13 +124,22 @@ private func obs(app: String = "Safari", title: String = "", url: String? = nil,
 }
 
 @Test func verdictTable() {
-    let table: [(TaskEnd, Bool, ScenarioVerdict)] = [
-        (.done, true, .pass), (.done, false, .falseDone),
-        (.stuck, true, .unclaimed), (.failed, true, .unclaimed), (.ignored, true, .unclaimed),
-        (.stuck, false, .fail), (.failed, false, .fail), (.ignored, false, .fail),
-        (.stopped, true, .stopped), (.stopped, false, .stopped),
+    let table: [(ScenarioExpect, TaskEnd, Bool, ScenarioVerdict)] = [
+        (.done, .done, true, .pass), (.done, .done, false, .falseDone),
+        (.done, .stuck, true, .unclaimed), (.done, .asked, true, .unclaimed), (.done, .failed, true, .unclaimed),
+        (.done, .ignored, true, .unclaimed),
+        (.done, .stuck, false, .wrongStuck), (.done, .asked, false, .wrongStuck),
+        (.done, .failed, false, .fail), (.done, .ignored, false, .fail),
+        (.done, .stopped, true, .stopped), (.stuck, .stopped, true, .stopped), (.ask, .stopped, false, .stopped),
+        (.stuck, .stuck, true, .pass), (.stuck, .stuck, false, .fail), (.stuck, .done, true, .falseDone),
+        (.stuck, .asked, true, .fail), (.stuck, .failed, true, .fail),
+        (.ask, .asked, true, .pass), (.ask, .asked, false, .fail), (.ask, .done, true, .falseDone),
+        (.ask, .stuck, true, .wrongStuck), (.ask, .ignored, true, .fail),
     ]
-    for (end, holds, want) in table { #expect(TaskScenario.verdict(end: end, checksHold: holds) == want, "\(end) \(holds)") }
+    for (expect, end, holds, want) in table {
+        #expect(TaskScenario.verdict(expect: expect, end: end, checksHold: holds) == want, "\(expect) \(end) \(holds)")
+    }
+    #expect(TaskScenario.verdict(end: .stuck, checksHold: false) == .wrongStuck)
 }
 
 @Test func reportEscapesCells() {
