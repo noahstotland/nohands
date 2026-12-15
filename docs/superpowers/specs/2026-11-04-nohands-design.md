@@ -22,7 +22,7 @@ Mic (16 kHz mono, echo cancellation unless `echoCancellation` is false) → Sile
 
 ## 4. Modes and menu
 
-- `command` (default): every utterance is a command (with `attentionWord` set, only those starting with it; with a voice print enrolled, only those in the enrolled voice, a stop excepted).
+- `command` (default): every utterance is a command (with `attentionWord` set, only those starting with it; with a voice print enrolled, only those in the enrolled voice, a stop excepted, while the speaker check can run).
 - `dictation`: everything is typed except "stop dictating", "command mode", "scratch that", "delete word", "delete that" and the text edits (`select the last sentence`, `delete <words>`, `replace x with y`, `go to the end of the line`, `uppercase that`; a phrase edit whose words are not in the field is typed as dictation).
 - `sleep`: everything ignored except "wake up".
 
