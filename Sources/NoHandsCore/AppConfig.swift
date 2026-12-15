@@ -90,6 +90,11 @@ public struct AppConfig: Codable, Equatable, Sendable {
     /// When the model says `done` in the same step as actions, run them, read the screen again and ask once more
     /// before the task ends (NH-194). Off, such a `done` ends the task at once and saves no route.
     public var confirmDone: Bool = true
+    /// Which task loop runs (NH-206): `auto` runs the conversation loop on the Claude backend and the classic loop on
+    /// the local one; `conversation` and `classic` pick one (the local backend always gets the classic loop).
+    public var taskLoop: TaskLoop = .auto
+    /// The conversation loop sends a downscaled picture of the focused window with each step's screen (NH-206).
+    public var taskScreenshots: Bool = true
     /// Record each command in the command log (NH-156). Off, nothing new is recorded; existing entries stay until cleared.
     public var commandLog: Bool = true
     /// The pack registry URL (NH-85): nil is the default (none set yet), `""` turns the registry off. Read through `packRegistry`.
@@ -114,7 +119,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         case localLlmDeadlineMs, localMaxObservedElements
         case desktopHarness, agentDesktopPath, agentDesktopTimeoutMs, agentDesktopSnapshotMs, agentDesktopHeadedFallback, agentDesktopTrace
         case echoCancellation, speakFeedback, attentionWord, visionFallback, vocabulary, macros, followUpWindowMs, routeMemory, commandLog
-        case confirmDone
+        case confirmDone, taskLoop, taskScreenshots
         case packRegistryURL, packRegistryKey
     }
 
@@ -167,6 +172,9 @@ public struct AppConfig: Codable, Equatable, Sendable {
         d.routeMemory = (try? c.decodeIfPresent(Bool.self, forKey: .routeMemory)) ?? d.routeMemory
         d.commandLog = (try? c.decodeIfPresent(Bool.self, forKey: .commandLog)) ?? d.commandLog
         d.confirmDone = (try? c.decodeIfPresent(Bool.self, forKey: .confirmDone)) ?? d.confirmDone
+        d.taskScreenshots = (try? c.decodeIfPresent(Bool.self, forKey: .taskScreenshots)) ?? d.taskScreenshots
+        // Lenient: a missing key, an unknown string or a non-string is `auto`.
+        d.taskLoop = ((try? c.decodeIfPresent(String.self, forKey: .taskLoop)) ?? nil).flatMap(TaskLoop.init(rawValue:)) ?? .auto
         // Lenient: a `vocabulary` that is not a list is ignored and counted as one skipped entry; each bad entry is skipped inside `Vocabulary`.
         if c.contains(.vocabulary) {
             d.vocabulary = (try? c.decode(Vocabulary.self, forKey: .vocabulary)) ?? Vocabulary(skipped: 1)
@@ -250,6 +258,9 @@ public struct AppConfig: Codable, Equatable, Sendable {
 
     /// Pictures are sent only with the flag on and Claude as the backend; the local model never gets one.
     public var visionEnabled: Bool { visionFallback && effectiveBackend == .claude }
+
+    /// The conversation loop's pictures: the key on, Claude as the backend, and a loop setting that can pick it.
+    public var conversationScreenshotsEnabled: Bool { taskScreenshots && effectiveBackend == .claude && taskLoop != .classic }
 
     /// Element cap for the backend in use (each resolver reads its own deadline key).
     public var observedElementCap: Int { effectiveBackend == .local ? localMaxObservedElements : maxObservedElements }

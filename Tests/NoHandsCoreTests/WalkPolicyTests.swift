@@ -48,8 +48,8 @@ import CoreGraphics
     let table: [Row] = [
         (RawElement(role: "AXCheckBox", title: "Bold", value: .number(1)), "Bold", nil, ["checked"], true, true),
         (RawElement(role: "AXTextField", placeholder: "Search", value: .text("cats"), focused: true), "Search", "cats", ["focused"], true, true),
-        (RawElement(role: "AXTextField", subrole: "AXSecureTextField", value: .text("hunter2")), "password field", nil, [], false, true),
-        (RawElement(role: "AXSecureTextField", value: .text("hunter2"), enabled: false), "password field", nil, ["disabled"], false, true),
+        (RawElement(role: "AXTextField", subrole: "AXSecureTextField", value: .text("hunter2")), "password field", nil, ["secure"], false, true),
+        (RawElement(role: "AXSecureTextField", value: .text("hunter2"), enabled: false), "password field", nil, ["disabled", "secure"], false, true),
         (RawElement(role: "AXTextArea", value: .text("a long document")), "", nil, [], false, true),
         (RawElement(role: "AXPopUpButton", value: .text("Medium"), expanded: false), "Medium", nil, ["collapsed"], true, true),
         (RawElement(role: "AXSlider", description: "Volume", value: .number(0.5)), "Volume", "0.50", [], true, true),
