@@ -1,7 +1,8 @@
 # NH-219: Use the audio to choose between commands and on-screen names
 
 **Date:** 2026-12-14
-**Status:** Approved
+**Status:** Shipped
+**Shipped:** in PR #226, with differences: [as-built](../as-built/2026-12-14-nh-219-acoustic-scoring.md)
 **Ticket:** [NH-219](https://github.com/noahstotland/nohands/issues/219)
 
 ## Goal
