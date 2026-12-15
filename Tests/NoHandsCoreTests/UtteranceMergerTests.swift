@@ -13,11 +13,15 @@ import Testing
 }
 
 @Test func holdDependsOnCompletenessAndDangling() {
-    let m = UtteranceMerger(windowMs: 500, unfinishedWindowMs: 1500)
-    #expect(m.hold(for: "go back", isComplete: true) == .zero)
-    #expect(m.hold(for: "open the thing", isComplete: false) == .milliseconds(500))
-    #expect(m.hold(for: "click the", isComplete: false) == .milliseconds(1500))
-    #expect(m.hold(for: "scroll to", isComplete: true) == .milliseconds(1500))   // dangling beats grammar
+    let m = UtteranceMerger(windowMs: 500, unfinishedWindowMs: 1500, completeWindowMs: 600)
+    let table: [(String, Bool, Int)] = [
+        ("go back", true, 0), ("open the thing", false, 500), ("click the", false, 1500),
+        // A complete command on a command word waits the short hold: it may be all there is ("click", "hide", "find").
+        ("click", true, 600), ("Hide.", true, 600), ("find", true, 600), ("zoom", false, 1500),
+        // On a function word, or spelling, the long hold stays: "delete the" parses, but the rest is still coming.
+        ("delete the", true, 1500), ("scroll to", true, 1500), ("spell kilo click", true, 1500),
+    ]
+    for (said, complete, ms) in table { #expect(m.hold(for: said, isComplete: complete) == .milliseconds(ms), "\(said)") }
 }
 
 @Test func mergeJoinsWithOneSpace() {

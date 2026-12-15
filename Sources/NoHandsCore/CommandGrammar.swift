@@ -7,6 +7,9 @@ public struct GrammarConfig: Sendable {
     public init() {}
 }
 
+/// How the words reached a phrase: as heard (fillers dropped), in the canonical form, or as a near miss of `phrase`.
+public enum MatchKind: Equatable, Sendable { case exact, canonical, approximate(phrase: String) }
+
 /// What `parse` found, and whether the phrase asks for a spoken yes before it runs.
 public struct GrammarMatch: Equatable, Sendable {
     public let actions: [Action]
@@ -14,11 +17,12 @@ public struct GrammarMatch: Equatable, Sendable {
     public let confirm: String?
     /// The frontmost app's bundle ID when the hit came from its pack.
     public let bundleID: String?
+    public var kind: MatchKind = .exact
 }
 
 public struct CommandGrammar: Sendable {
     private let config: GrammarConfig
-    private let packs: PackSet
+    let packs: PackSet
 
     public init(config: GrammarConfig = GrammarConfig(), packs: PackSet = .builtIns) {
         self.config = config
@@ -34,7 +38,7 @@ public struct CommandGrammar: Sendable {
         return stripped.split(whereSeparator: { $0.isWhitespace }).map(String.init)
     }
 
-    private static let exact: [String: [Action]] = {
+    static let exact: [String: [Action]] = {
         func chord(_ k: Key, _ m: Set<Modifier> = []) -> [Action] { [.pressKey(KeyChord(k, m))] }
         return [
             "start dictating": [.setMode(.dictation)],
@@ -207,12 +211,31 @@ public struct CommandGrammar: Sendable {
     /// Global phrases that ask for a spoken yes first (keys of the global table).
     static let confirmed: Set<String> = ["empty trash"]
 
-    /// `parse` with the table entry's mark. Same rules and order as `parse`'s doc.
+    /// `parse` with the table entry's mark. Same rules and order as `parse`'s doc, tried three times: on the words with
+    /// fillers dropped (`CommandCanonical.tidy`), on their canonical form (`fold`), then as a near miss of one phrase of
+    /// the closed command set (`approximate`). `kind` says which pass hit.
     public func match(_ transcript: String, frontmost bundleID: String? = nil, textFocused: Bool = false) -> GrammarMatch? {
+        let stop = StopWords.isStop(transcript)
+        let typingLeads = stop ? [] : bundleID.map { packs.typingLeads(for: $0).keys.map { $0.split(separator: " ").map(String.init) } } ?? []
+        let tidy = CommandCanonical.tidy(transcript, nameLeads: typingLeads)
+        if let hit = matchRules(tidy, frontmost: bundleID, textFocused: textFocused, stop: stop) { return hit }
+        let folded = CommandCanonical.fold(tidy)
+        if Self.normalize(folded) != Self.normalize(tidy),
+           var hit = matchRules(folded, frontmost: bundleID, textFocused: textFocused, stop: stop) {
+            hit.kind = .canonical
+            return hit
+        }
+        // Words after a verbatim lead ("select …", "spell …") are the user's own: never guessed at.
+        let leadLength = CommandCanonical.verbatimLeadLength(Self.normalize(folded))
+        guard !stop, leadLength == 0 || Self.normalize(folded).count == leadLength else { return nil }
+        return approximate(folded, frontmost: bundleID, textFocused: textFocused)
+    }
+
+    func matchRules(_ transcript: String, frontmost bundleID: String?, textFocused: Bool, stop: Bool) -> GrammarMatch? {
         let tokens = Self.normalize(transcript)
         guard !tokens.isEmpty else { return nil }
         let whole = tokens.joined(separator: " ")
-        let appID = StopWords.isStop(transcript) ? nil : bundleID
+        let appID = stop ? nil : bundleID
         let pack = appID.flatMap(packs.phrases(for:))
         let asks = appID.map(packs.confirms(for:)) ?? []
         func fromPack(_ key: String, _ actions: [Action]) -> GrammarMatch {
@@ -605,6 +628,7 @@ public struct CommandGrammar: Sendable {
         default: break
         }
 
+        if Self.isBareChord(tokens), let chord = parsePress(tokens) { return chord }
         for n in [2, 1] where tokens.count > n {
             if let (button, count) = Self.clickPrefixes[tokens[0..<n].joined(separator: " ")] {
                 return parseClick(Array(tokens[n...]), button: button, count: count)
@@ -655,7 +679,15 @@ public struct CommandGrammar: Sendable {
         return [.findOnPage(spoken, movePointer: true)]
     }
 
+    /// "command s", "command plus s": modifiers and a key with no "press" lead.
+    private static func isBareChord(_ tokens: [String]) -> Bool {
+        tokens.count >= 2 && tokens.dropLast().allSatisfy { Modifier(rawValue: $0) != nil || modifierAliases[$0] != nil || $0 == "plus" }
+            && tokens.dropLast().contains { $0 != "plus" }
+    }
+
     private func parsePress(_ tokens: [String]) -> [Action]? {
+        // "command plus s": a "plus" between two parts joins them.
+        let tokens = tokens.enumerated().filter { $0.element != "plus" || $0.offset == 0 || $0.offset == tokens.count - 1 }.map(\.element)
         guard let last = tokens.last, let key = Key.named(last) else { return nil }
         var mods = Set<Modifier>()
         for t in tokens.dropLast() {
@@ -665,7 +697,13 @@ public struct CommandGrammar: Sendable {
         return [.pressKey(KeyChord(key, mods))]
     }
 
-    private func parseClick(_ rest: [String], button: MouseButton, count: Int) -> [Action]? {
+    private func parseClick(_ said: [String], button: MouseButton, count: Int) -> [Action]? {
+        // "click on save", "click on the 5", "click number five": the same as "click save" and "click 5".
+        var words = said[...]
+        if words.first == "on" { words = words.dropFirst() }
+        if words.first == "the", words.count > 1, NumberWords.parse(Array(words.dropFirst())) != nil { words = words.dropFirst() }
+        if words.first == "number", words.count > 1, NumberWords.parse(Array(words.dropFirst())) != nil { words = words.dropFirst() }
+        let rest = Array(words)
         // "click 12 and hold": the pointer to 12, then the left button down. A name keeps its meaning (the element).
         if button == .left, count == 1, rest.count > 2, rest.suffix(2) == ["and", "hold"],
            let n = NumberWords.parse(Array(rest.dropLast(2))) {
@@ -675,7 +713,7 @@ public struct CommandGrammar: Sendable {
             return [.click(.numbered(n), button: button, count: count)]
         }
         var name = rest
-        if name.first == "the" { name.removeFirst() }
+        while name.first == "the" { name.removeFirst() }   // "click the uh the save button": a repeated "the" too
         guard !name.isEmpty else { return nil }
         return [.click(.element(named: name.joined(separator: " ")), button: button, count: count)]
     }
