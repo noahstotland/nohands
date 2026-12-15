@@ -1,5 +1,11 @@
 # Release notes
 
+## 2026-12-15 Start tasks early, steer and pause them by voice, wire near-miss stops (NH-227) (#229)
+
+Merged 2026-12-15 07:44 UTC.
+
+While you are still saying a longer request, NoHands now reads the screen and warms up Claude so the first step comes sooner. With Claude you can add to or correct a running task by voice ("also…", "no, the other one"), and taking over the mouse or keyboard pauses the task until you say "continue". Stop phrases that are heard slightly wrong ("aboard") now stop a running task, a stop never waits on the voice check of something said before it, and a "don't send" (or delete, close…) later in a request takes back an earlier one, so NoHands asks first.
+
 ## 2026-12-15 Close commands on known targets; restore fast text deletions; wire the short hold (NH-218) (#224)
 
 Merged 2026-12-15 06:45 UTC.
