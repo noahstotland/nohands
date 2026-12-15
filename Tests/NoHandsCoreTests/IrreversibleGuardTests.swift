@@ -41,9 +41,9 @@ private func el(_ id: Int, _ title: String, role: String = "AXButton", states: [
         // Return presses the focused button; command-Return in a text field sends in mail and chat apps (NH-210)
         (enter, labels, "reply to Anna", "send"),
         (enter, labels.filter { $0.key != 9 }, "reply to Anna", "send"),
-        // the executor matches a partial name ("order" finds "Place order"), so the element it will press is checked
+        // the executor matches a partial or folded name ("order" finds "Place order"), so the element it will press is checked
         ([.click(.element(named: "order"), button: .left, count: 1)], labels, "reply to Anna", "place order"),
-        ([.click(.element(named: "Sen"), button: .left, count: 1)], labels, "reply to Anna", "send"),
+        ([.click(.element(named: "Sénd"), button: .left, count: 1)], labels, "reply to Anna", "send"),
         // only the tier the executor would use: an exact "Subscribe" is not held for an "Unsubscribe" link beside it
         ([.click(.element(named: "Subscribe"), button: .left, count: 1)],
          [1: el(1, "Subscribe"), 2: el(2, "Unsubscribe")], "reply to Anna", nil),
@@ -129,4 +129,29 @@ private func el(_ id: Int, _ title: String, role: String = "AXButton", states: [
     // with an attention word set the yes needs it, so a "yes" from a TV in the room cannot press Send
     let addressed: [(String, Bool)] = [("computer, yes", true), ("computer do it", true), ("yes", false), ("computer", false)]
     for (text, expected) in addressed { #expect(ConfirmAnswer.isYes(text, attention: gate) == expected, "\(text)") }
+}
+
+/// The guard judges the element the click presses (NH-217): the same lookup, for every kind of name.
+@Test func theGuardAndTheClickMeanTheSameElement() {
+    let titles = ["Reminders", "Remove item", "Send", "Place order", "Archive", "Save draft", "Save as"]
+    let labels = Dictionary(uniqueKeysWithValues: titles.enumerated().map { ($0.offset + 1, el($0.offset + 1, $0.element)) })
+    let elements = labels.keys.sorted().compactMap { labels[$0] }
+    // (name, the title the click presses or nil when it presses nothing, the verb the guard asks about)
+    let table: [(String, String?, String?)] = [
+        ("send", "Send", "send"), ("Sénd", "Send", "send"),                 // exact, and exact once folded
+        ("Remindrs", "Reminders", nil),                                     // a near miss of one title
+        ("place-ord", "Place order", "place order"),                       // a prefix
+        ("rem", "Reminders", "remove"),                                     // ambiguous prefix: the other could be pressed live
+        ("sav", "Save draft", nil),                                         // ambiguous, nothing guarded
+        ("Remove item", "Remove item", "remove"), ("Zebra", nil, nil),
+    ]
+    for (name, pressed, verb) in table {
+        let click = TargetResolver.resolveClick(.element(named: name), overlay: .none, cursor: .zero, elements: elements, labels: labels)
+        let wanted = pressed.flatMap { t in elements.first { $0.title == t } }
+        switch click {
+        case .point(let p): #expect(wanted.map { p == $0.clickPoint(screens: []) } == true, "\(name)")
+        case .failure: #expect(wanted == nil, "\(name)")
+        }
+        #expect(IrreversibleGuard.held([.click(.element(named: name), button: .left, count: 1)], labels: labels, goal: "tidy up") == verb, "\(name)")
+    }
 }

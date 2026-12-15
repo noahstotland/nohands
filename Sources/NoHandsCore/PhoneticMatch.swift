@@ -8,6 +8,21 @@ public enum PhoneticKey {
         phrase.split(separator: " ").map { word(String($0)) }.joined()
     }
 
+    /// The phrase's key with, per code, whether adding or dropping it is a weak edit: a word's leading-vowel marker
+    /// `A` (all a dropped or added `h` changes: "hall" is `L`, "all" is `AL`) and a word's closing stop (`P`, `T`, `K`),
+    /// which is often not released ("tab", "cut", "left").
+    static func weakKey(_ phrase: String) -> (key: [UInt8], weak: [Bool]) {
+        var key: [UInt8] = [], weak: [Bool] = []
+        for w in phrase.split(separator: " ") {
+            let codes = Array(word(String(w)).utf8)
+            for (i, c) in codes.enumerated() {
+                key.append(c)
+                weak.append((i == 0 && c == UInt8(ascii: "A")) || (i == codes.count - 1 && Array("PTK".utf8).contains(c)))
+            }
+        }
+        return (key, weak)
+    }
+
     static func word(_ word: String) -> String {
         var s = Array(word.lowercased().filter { $0.isASCII && $0.isLetter })
         guard !s.isEmpty else { return "" }
@@ -54,9 +69,46 @@ public enum PhoneticKey {
     }
 }
 
-/// Edit distance (insert, delete, substitute; a swap of neighbours counts once) over bytes.
+/// Edit distance (insert, delete, substitute, a swap of neighbours) over bytes.
 enum EditDistance {
-    /// 0 or 1 when the distance is at most one, else nil: one straight pass, for the scan over every candidate.
+    /// Edit distance in half edits: adding or dropping a position costs its cost in `cx` or `cy` (1 for a weak
+    /// position, 2 for any other), a change or a swap of neighbours costs 2.
+    static func weighted(_ x: [UInt8], _ cx: [UInt8], _ y: [UInt8], _ cy: [UInt8]) -> Int {
+        let width = y.count + 1
+        return x.withUnsafeBufferPointer { x in y.withUnsafeBufferPointer { y in
+            cx.withUnsafeBufferPointer { cx in cy.withUnsafeBufferPointer { cy in
+                // Three rows (two back for a swap) in one scratch buffer: no allocation per call.
+                withUnsafeTemporaryAllocation(of: Int.self, capacity: 3 * width) { rows in
+                    var prev2 = 0, prev = width, cur = 2 * width
+                    rows[prev] = 0
+                    rows[prev2] = 0
+                    var j = 1
+                    while j < width { rows[prev + j] = rows[prev + j - 1] + Int(cy[j - 1]); rows[prev2 + j] = 0; j += 1 }
+                    var i = 1
+                    while i <= x.count {
+                        let xi = x[i - 1], dx = Int(cx[i - 1])
+                        rows[cur] = rows[prev] + dx
+                        j = 1
+                        while j < width {
+                            let yj = y[j - 1]
+                            var d = rows[prev + j - 1] + (xi == yj ? 0 : 2)
+                            let del = rows[prev + j] + dx, ins = rows[cur + j - 1] + Int(cy[j - 1])
+                            if del < d { d = del }
+                            if ins < d { d = ins }
+                            if i > 1, j > 1, xi == y[j - 2], x[i - 2] == yj, rows[prev2 + j - 2] + 2 < d { d = rows[prev2 + j - 2] + 2 }
+                            rows[cur + j] = d
+                            j += 1
+                        }
+                        (prev2, prev, cur) = (prev, cur, prev2)
+                        i += 1
+                    }
+                    return rows[prev + y.count]
+                }
+            } }
+        } }
+    }
+
+    /// 0 or 1 when the plain distance is at most one, else nil: one straight pass, for the scan over every candidate.
     static func withinOne(_ x: [UInt8], _ y: [UInt8]) -> Int? {
         if x.count == y.count {
             var first = -1
@@ -74,49 +126,51 @@ enum EditDistance {
         while i < short.count, long[i] == short[i] { i += 1 }
         return long[(i + 1)...].elementsEqual(short[i...]) ? 1 : nil
     }
-
-    static func between(_ x: [UInt8], _ y: [UInt8]) -> Int {
-        if x.isEmpty { return y.count }
-        if y.isEmpty { return x.count }
-        let width = y.count + 1
-        // Three rows (two back for a swap) in one scratch buffer: no allocation per call.
-        return withUnsafeTemporaryAllocation(of: Int.self, capacity: 3 * width) { rows in
-            var (prev2, prev, cur) = (0, width, 2 * width)
-            for j in 0..<width { rows[prev + j] = j; rows[prev2 + j] = 0 }
-            for i in 1...x.count {
-                rows[cur] = i
-                for j in 1...y.count {
-                    let cost = x[i - 1] == y[j - 1] ? 0 : 1
-                    var d = min(rows[prev + j] + 1, rows[cur + j - 1] + 1, rows[prev + j - 1] + cost)
-                    if i > 1, j > 1, x[i - 1] == y[j - 2], x[i - 2] == y[j - 1] { d = min(d, rows[prev2 + j - 2] + 1) }
-                    rows[cur + j] = d
-                }
-                (prev2, prev, cur) = (prev, cur, prev2)
-            }
-            return rows[prev + y.count]
-        }
-    }
 }
 
 /// Picks the one candidate phrase a heard phrase is a near miss of, or nothing. Close means: the sound keys differ by at
 /// most one edit and the letters by a little for their length (or the keys agree and the letters are a homophone's
-/// spelling), the word counts by at most one, and the phrase has 4 letters or more. The best close candidate wins only
-/// when every close candidate with a different payload scores at least `margin` worse (two phrases that do the same
-/// thing, "reload" and "refresh", are not rivals). The hit carries both scores, so a caller with several recognizer
-/// alternatives (or a confidence) can weigh them.
+/// spelling), the word counts by at most one, and the phrase has 4 letters or more. For commands, adding or dropping
+/// a word's leading h or its closing stop is a weak edit and costs half. The best close candidate wins only when every
+/// close candidate with a different payload scores at least `margin` worse (two phrases that do the same thing,
+/// "reload" and "refresh", are not rivals). The hit carries both scores (in half edits), so a caller with several
+/// recognizer alternatives (or a confidence) can weigh them.
 public enum NearMatch {
     /// A phrase with its comparison forms worked out once (a class, so scanning candidates copies one reference).
     public final class Phrase: Sendable {
         public let text: String
         let letters: [UInt8]
         let key: [UInt8]
+        /// Per letter and per key code, in half edits, what adding or dropping it costs: 1 when it is weak, else 2;
+        /// and the letters with every position at 2, for names.
+        let letterCost: [UInt8]
+        let keyCost: [UInt8]
+        let plainLetterCost: [UInt8]
+        /// How many key codes are weak.
+        let weakKeyCount: Int
         let words: Int
         let letterCount: Int
         let keyCount: Int
         public init(_ text: String) {
             self.text = text
-            letters = Array(text.utf8.filter { $0 != UInt8(ascii: " ") })
-            key = Array(PhoneticKey.key(text).utf8)
+            var letters: [UInt8] = [], weak: [Bool] = []
+            let vowels = Array("aeiou".utf8), stops = Array("pbtdkgc".utf8)
+            for w in text.split(separator: " ") {
+                let bytes = Array(w.utf8)
+                for (i, b) in bytes.enumerated() {
+                    letters.append(b)
+                    // A word's leading h before a vowel ("hall" / "all"), and its closing stop ("tab", "cut", "left").
+                    let leadingH = i == 0 && b == UInt8(ascii: "h") && bytes.count > 1 && vowels.contains(bytes[1])
+                    weak.append(leadingH || (i == bytes.count - 1 && bytes.count > 1 && stops.contains(b)))
+                }
+            }
+            self.letters = letters
+            letterCost = weak.map { $0 ? 1 : 2 }
+            let (key, weakKey) = PhoneticKey.weakKey(text)
+            self.key = key
+            keyCost = weakKey.map { $0 ? 1 : 2 }
+            plainLetterCost = [UInt8](repeating: 2, count: letters.count)
+            weakKeyCount = weakKey.filter { $0 }.count
             words = text.split(separator: " ").count
             letterCount = letters.count
             keyCount = key.count
@@ -143,7 +197,8 @@ public enum NearMatch {
     public enum Strictness: Sendable { case command, name }
 
     static let minimumLetters = 4
-    static let margin = 2
+    /// In half edits, like every score: a rival must score at least one plain edit worse.
+    static let margin = 4
 
     static func maxLetterEdits(_ count: Int, _ strictness: Strictness) -> Int {
         switch strictness {
@@ -152,22 +207,55 @@ public enum NearMatch {
         }
     }
 
-    /// The score (3 × key edits + letter edits) when `heard` is close to `phrase`, else nil. Both are lowercase words.
+    /// 30% of the letters, rounded up: how far a homophone's spelling may be.
+    static func homophoneEdits(_ count: Int) -> Int { (count * 3 + 9) / 10 }
+
+    /// The key and letter distances in half edits. A command counts weak edits (a word's leading h, its closing stop)
+    /// as half; an on-screen name counts every edit in full.
+    private static func distances(_ heard: Phrase, _ phrase: Phrase, _ strictness: Strictness) -> (p: Int, e: Int)? {
+        let weak = strictness == .command
+        let p: Int
+        switch EditDistance.withinOne(heard.key, phrase.key) {
+        case 0?: p = 0
+        case 1?: p = weak ? EditDistance.weighted(heard.key, heard.keyCost, phrase.key, phrase.keyCost) : 2
+        default:
+            // Two plain edits or more: close only as two weak additions or drops, which needs that many weak codes.
+            let diff = heard.keyCount - phrase.keyCount
+            guard weak, diff == 0 ? heard.weakKeyCount > 0 && phrase.weakKeyCount > 0
+                    : diff == 2 ? heard.weakKeyCount > 1 : diff == -2 ? phrase.weakKeyCount > 1 : false else { return nil }
+            p = EditDistance.weighted(heard.key, heard.keyCost, phrase.key, phrase.keyCost)
+        }
+        guard p <= 2 else { return nil }
+        let e = weak ? EditDistance.weighted(heard.letters, heard.letterCost, phrase.letters, phrase.letterCost)
+            : EditDistance.weighted(heard.letters, heard.plainLetterCost, phrase.letters, phrase.plainLetterCost)
+        return (p, e)
+    }
+
+    /// The score in half edits (3 × key distance + letter distance) when `heard` is close to `phrase`, else nil. Both
+    /// are lowercase words. A plain edit costs 2 and a weak one (a word's leading h, its closing stop) 1, so every
+    /// bound is twice the number of plain edits it allows.
     static func score(_ heard: Phrase, _ phrase: Phrase, _ strictness: Strictness) -> Int? {
         let a = heard.letterCount, b = phrase.letterCount
         guard b >= minimumLetters, a >= minimumLetters - 1, abs(heard.words - phrase.words) <= 1,
-              abs(heard.keyCount - phrase.keyCount) <= 1 else { return nil }
-        let homophoneEdits = (b * 3 + 9) / 10   // 30% of the letters, rounded up
-        let maxEdits = max(maxLetterEdits(b, strictness), homophoneEdits)
-        guard abs(a - b) <= maxEdits else { return nil }
-        // Every close pair has keys at most one edit apart: check the short keys before the letters.
-        guard let p = EditDistance.withinOne(heard.key, phrase.key) else { return nil }
-        let e = EditDistance.between(heard.letters, phrase.letters)
-        guard e <= maxEdits else { return nil }
+              abs(heard.keyCount - phrase.keyCount) <= 2 else { return nil }
+        let maxEdits = max(maxLetterEdits(b, strictness), homophoneEdits(b))
+        guard abs(a - b) <= 2 * maxEdits else { return nil }
+        // Every close pair has keys at most one plain edit apart: the short keys first, the letters only then.
+        guard let (p, e) = distances(heard, phrase, strictness), e <= 2 * maxEdits else { return nil }
         // A homophone's spelling ("rite click"): the same sounds, the same words, about the same length.
-        let homophone = p == 0 && e <= homophoneEdits && abs(a - b) <= 1 && heard.words == phrase.words
-        let close = homophone || (p <= 1 && e <= maxLetterEdits(b, strictness))
+        let homophone = p == 0 && e <= 2 * homophoneEdits(b) && abs(a - b) <= 1 && heard.words == phrase.words
+        let close = homophone || e <= 2 * maxLetterEdits(b, strictness)
         return close ? 3 * p + e : nil
+    }
+
+    /// Whether `heard` sounds like `phrase` under the strict rule for stop words: the same sound key (not even a weak
+    /// key edit), the same number of words, both 4 letters or more and at most one apart, and the letters a homophone's
+    /// spelling apart (weak edits counting half). Stricter than `score`, which allows a key edit.
+    static func soundsLike(_ heard: Phrase, _ phrase: Phrase) -> Bool {
+        let a = heard.letterCount, b = phrase.letterCount
+        guard a >= minimumLetters, b >= minimumLetters, abs(a - b) <= 1, heard.words == phrase.words,
+              heard.key == phrase.key else { return false }
+        return EditDistance.weighted(heard.letters, heard.letterCost, phrase.letters, phrase.letterCost) <= 2 * homophoneEdits(b)
     }
 
     /// Every close candidate with its score.

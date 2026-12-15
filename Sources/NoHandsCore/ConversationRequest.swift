@@ -83,7 +83,7 @@ public enum ConversationTurns {
     public static func results(_ results: [ToolResult], request: StepRequest, note: String? = nil) -> [OrderedJSON] {
         let screen = ClaudeRequestBuilder.userBlocks(request: request, playbooks: false).last ?? ""
         // A note can quote result text (a call voided by a model switch), so it is cleared like a result.
-        let note = note.map { ClaudeRequestBuilder.unmarked(ClaudeRequestBuilder.sanitize($0, limit: 800)) + "\n" } ?? ""
+        let note = note.map { ClaudeRequestBuilder.screenText($0, limit: 800) + "\n" } ?? ""
         return results.map(block) + [text(note + "Step \(request.step) of \(request.maxSteps)\n" + screen)]
             + image(request.vision)
     }
@@ -93,7 +93,7 @@ public enum ConversationTurns {
     /// Result text is code's own words, but it can quote model text (an expectation, a kind name): it is cut and
     /// cleared of the answer marker. The user's answer alone follows the marker.
     static func block(_ r: ToolResult) -> OrderedJSON {
-        var content = ClaudeRequestBuilder.unmarked(ClaudeRequestBuilder.sanitize(r.text, limit: 400))
+        var content = ClaudeRequestBuilder.screenText(r.text, limit: 400)
         if let answer = r.answer { content += " User answered: " + ClaudeRequestBuilder.sanitize(answer, limit: 200) }
         var pairs: [(String, OrderedJSON)] = [("type", .string("tool_result")), ("tool_use_id", .string(r.id)),
                                               ("content", .string(content))]
