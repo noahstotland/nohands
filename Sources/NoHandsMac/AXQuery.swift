@@ -496,7 +496,8 @@ public final class AXQuery: WalkReporting, @unchecked Sendable {
         var map: [Int: AXUIElement] = [:]
         for (i, found) in walker.found.enumerated() {
             infos.append(UIElementInfo(id: i, frame: found.frame, title: found.title, role: found.role, value: found.value,
-                                       states: found.states, near: found.near, surface: found.surface))
+                                       states: found.states, near: found.near, surface: found.surface,
+                                       subrole: found.subrole, inTab: found.inTab))
             map[i] = found.element
         }
         lock.withLock { elements = map }
@@ -659,14 +660,37 @@ public final class AXQuery: WalkReporting, @unchecked Sendable {
     /// Several attributes in one `AXUIElementCopyMultipleAttributeValues` call, in `names` order; a slot the element
     /// does not support (an error value or null) is nil, and every slot is nil when the call fails.
     static func batch(_ el: AXUIElement, _ names: [String]) -> [CFTypeRef?] {
+        batchRaw(el, names).map(clean)
+    }
+
+    /// The batched read as returned: a null or an error value stays in its slot (nil only when the call failed).
+    static func batchRaw(_ el: AXUIElement, _ names: [String]) -> [CFTypeRef?] {
         var out: CFArray?
         guard AXUIElementCopyMultipleAttributeValues(el, names as CFArray, AXCopyMultipleAttributeOptions(rawValue: 0), &out) == .success,
               let values = out as? [CFTypeRef], values.count == names.count else { return Array(repeating: nil, count: names.count) }
-        return values.map { v in
-            if CFGetTypeID(v) == CFNullGetTypeID() { return nil }
-            if CFGetTypeID(v) == AXValueGetTypeID(), AXValueGetType(v as! AXValue) == .axError { return nil }
-            return v
+        return values
+    }
+
+    /// A batched value with a null or an error value as nil.
+    static func clean(_ v: CFTypeRef?) -> CFTypeRef? {
+        guard let v else { return nil }
+        if CFGetTypeID(v) == CFNullGetTypeID() { return nil }
+        if CFGetTypeID(v) == AXValueGetTypeID(), AXValueGetType(v as! AXValue) == .axError { return nil }
+        return v
+    }
+
+    /// The subrole from its raw batched slot (NH-222): its text; `""` when the element has none (a null, no value, or
+    /// the attribute unsupported); nil when the read failed, so the press check treats the element as unknown.
+    static func subrole(_ raw: CFTypeRef?) -> String? {
+        guard let raw else { return nil }
+        if let s = raw as? String { return s }
+        if CFGetTypeID(raw) == CFNullGetTypeID() { return "" }
+        if CFGetTypeID(raw) == AXValueGetTypeID(), AXValueGetType(raw as! AXValue) == .axError {
+            var code = AXError.success
+            guard AXValueGetValue(raw as! AXValue, .axError, &code) else { return nil }
+            return code == .noValue || code == .attributeUnsupported ? "" : nil
         }
+        return nil
     }
 
     static func axElement(_ v: CFTypeRef?, timeout: Float = readTimeout) -> AXUIElement? {
@@ -708,6 +732,7 @@ public final class AXQuery: WalkReporting, @unchecked Sendable {
     struct Found {
         var element: AXUIElement; var frame: CGRect; var title: String; var role: String; var near: String? = nil
         var value: String? = nil; var states: [String] = []; var surface: ElementSurface = .focusedWindow
+        var subrole: String? = nil; var inTab = false
     }
 
     struct Walker {
@@ -731,6 +756,8 @@ public final class AXQuery: WalkReporting, @unchecked Sendable {
             var inWeb = false
             /// A window listed after the focused one: its elements wholly inside the focused window are hidden.
             var behindFocused = false
+            /// Below a tab (role `AXTab` or subrole `AXTabButton`): a close button here closes the tab (NH-222).
+            var inTab = false
         }
 
         let screens: [CGRect]
@@ -779,9 +806,12 @@ public final class AXQuery: WalkReporting, @unchecked Sendable {
             visited += 1
             calls += 1
             var ctx = context
-            let v = AXQuery.batch(el, Self.nodeAttributes)
+            let raw = AXQuery.batchRaw(el, Self.nodeAttributes)
+            let v = raw.map(AXQuery.clean)
             let role = AXQuery.str(v[0]) ?? ""
             let subrole = AXQuery.str(v[1])
+            // The same slot, telling "none" from "could not be read" for the press check (NH-222).
+            let readSubrole = AXQuery.subrole(raw[1])
             let frame = AXQuery.frame(position: v[4], size: v[5])
             switch role {
             case "AXSheet", "AXPopover", "AXMenu":
@@ -811,6 +841,8 @@ public final class AXQuery: WalkReporting, @unchecked Sendable {
             if let shown, ElementRules.isActionable(role: role, pressable: pressable, insidePressable: ctx.insidePressable) {
                 if !ctx.behindFocused || !VisibleArea.covered(shown, by: cover) {
                     add(el, role: role, subrole: subrole, frame: shown, node: v, surface: ctx.surface)
+                    found[found.count - 1].subrole = readSubrole
+                    found[found.count - 1].inTab = ctx.inTab
                     listed = found.count - 1
                 }
                 ctx.insidePressable = true
@@ -828,6 +860,7 @@ public final class AXQuery: WalkReporting, @unchecked Sendable {
             if ctx.clip == .zero { return }
             // Under a field its children are the user's own text (a contenteditable draft): never a `near:` source.
             ctx.inField = ctx.inField || AXQuery.textEntryRoles.contains(role)
+            ctx.inTab = ctx.inTab || role == "AXTab" || subrole == "AXTabButton"
             ctx.depth += 1
             let mark = texts.count
             for c in AXQuery.axElements(v[6]) {

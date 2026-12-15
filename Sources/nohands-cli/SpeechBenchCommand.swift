@@ -6,12 +6,15 @@ import NoHandsMac
 // of a corpus folder through the app's speech path (VAD, partial transcripts and the short pause, early close,
 // recognizer, vocabulary, merge window, stop check, mode machine, grammar), scores it against the manifest and prints
 // the tables. `--partials` overrides `partialTranscripts` (off is the path from before partial transcripts). Executes
-// nothing and calls no model.
+// nothing and calls no model. `--enroll <voice>` adds the speaker check (NH-220, see `SpeakerBench`): files in that
+// voice are the enrolled set, the others the second-speaker set, and `"self": true` phrases of `--phrases` (default
+// scripts/speech-corpus.json) are replayed in `--system-voice` (default Samantha) as NoHands' own speech.
 
 func speechBench(_ args: [String]) async -> Int32 {
     guard let dir = args.first else { usage() }
     var realTime = false, userConfig = false, verbose = false
     var partials: Bool?
+    var enrollVoice: String?, systemVoice = "Samantha", phraseFile = defaultPhraseFile
     var jsonPath = (dir as NSString).appendingPathComponent("speech-bench.json")
     var rest = Array(args.dropFirst())
     while let flag = rest.first {
@@ -25,6 +28,9 @@ func speechBench(_ args: [String]) async -> Int32 {
             guard let value = rest.first, value == "on" || value == "off" else { usage() }
             rest.removeFirst()
             partials = value == "on"
+        case "--enroll": guard !rest.isEmpty else { usage() }; enrollVoice = rest.removeFirst()
+        case "--system-voice": guard !rest.isEmpty else { usage() }; systemVoice = rest.removeFirst()
+        case "--phrases": guard !rest.isEmpty else { usage() }; phraseFile = rest.removeFirst()
         default: usage()
         }
     }
@@ -55,6 +61,17 @@ func speechBench(_ args: [String]) async -> Int32 {
           + "mergeWindowMs=\(config.mergeWindowMs) partials=\(config.partialTranscripts ? "on" : "off") shortPauseMs=\(config.shortPauseMs) mode=\(realTime ? "real-time" : "fast") config=\(userConfig ? "user" : "defaults") "
           + "load=\(ms(t0.duration(to: .now)))ms")
 
+    let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("nohands-speakers-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: scratch) }
+    var speakers: SpeakerBench?
+    if let enrollVoice {
+        do {
+            try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+            speakers = try await SpeakerBench.prepare(enrolled: enrollVoice, system: systemVoice, config: config,
+                                                      grammar: grammar, scratch: scratch)
+        } catch { fail("speech-bench: can't enroll \(enrollVoice): \(error.localizedDescription)") }
+    }
+
     let started = ContinuousClock.now
     var results: [SpeechResult] = []
     var fastStops: [Double] = []   // stop files whose partial would have stopped a running task
@@ -68,10 +85,12 @@ func speechBench(_ args: [String]) async -> Int32 {
         var heard: [String] = []
         var replayFailed = false
         var report: EndpointReplay.Report?
+        var clip: [Float] = []
         do {
             // A manifest names files by plain name in its own folder: no paths, no hidden or parent entries.
             guard !entry.file.contains("/"), !entry.file.hasPrefix(".") else { throw NotInFolder() }
             let samples = try loadSamples16k(path: path)
+            clip = samples
             report = try await EndpointReplay.run(samples: samples, config: config, transcriber: asr, mode: mode,
                                                   realTime: realTime, trueEnd: entry.speechEnd,
                                                   known: entry.known.map(KnownTargets.init) ?? .none)
@@ -82,6 +101,7 @@ func speechBench(_ args: [String]) async -> Int32 {
             replayFailed = true
         }
         let got = outcomes(heard)
+        if !replayFailed { await speakers?.score(entry, samples: clip, heard: heard, outcomes: got) }
         let verdict = replayFailed
             ? .invalid : SpeechBench.verdict(expect: entry.expect, reference: outcomes([entry.text]), heard: got)
         let heardText = heard.joined(separator: " ")
@@ -125,6 +145,15 @@ func speechBench(_ args: [String]) async -> Int32 {
     print("fast stop (task running) p50=\(p(LatencyStats.percentile(fastStops, 50))) p95=\(p(LatencyStats.percentile(fastStops, 95))) "
           + "on \(fastStops.count)/\(stopFiles) stop files")
     print("ran \(results.count) files in \(ms(started.duration(to: .now)) / 1000)s")
+    if let speakers {
+        await speakers.runSelfSet(SpeakerBench.selfLines(phraseFile), config: config, transcriber: asr, scratch: scratch)
+        print("")
+        speakers.printReport()
+        let speakerPath = (dir as NSString).appendingPathComponent("speaker-bench.json")
+        do { try speakers.write(to: speakerPath); print("wrote \(speakerPath)") } catch {
+            print("speech-bench: can't write \(speakerPath): \(error.localizedDescription)")
+        }
+    }
 
     do {
         let encoder = JSONEncoder()

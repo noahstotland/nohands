@@ -80,9 +80,13 @@ extension AXQuery {
         while chain.count < PointClickGuard.chainDepth {
             AXUIElementSetMessagingTimeout(element, readTimeout)
             guard let role = string(element, kAXRoleAttribute) else { break }
-            chain.append(HitNode(role: role, subrole: string(element, kAXSubroleAttribute), title: string(element, kAXTitleAttribute),
+            // A subrole read that fails (a timeout) is unknown, not "none" (NH-222).
+            var sub: CFTypeRef?
+            let read = AXUIElementCopyAttributeValue(element, kAXSubroleAttribute as CFString, &sub)
+            chain.append(HitNode(role: role, subrole: read == .success ? sub as? String : nil, title: string(element, kAXTitleAttribute),
                                  description: string(element, kAXDescriptionAttribute),
-                                 value: role == "AXStaticText" ? string(element, kAXValueAttribute) : nil))
+                                 value: role == "AXStaticText" ? string(element, kAXValueAttribute) : nil,
+                                 subroleKnown: [.success, .noValue, .attributeUnsupported].contains(read)))
             // Nothing above a window or web area names the press or holds a tab.
             if PointClickGuard.containerRoles.contains(role) { break }
             guard let parent = self.element(element, kAXParentAttribute) else { break }

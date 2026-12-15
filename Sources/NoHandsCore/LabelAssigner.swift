@@ -17,10 +17,17 @@ public struct UIElementInfo: Equatable, Sendable {
     public var near: String?
     /// Where the native walk found it: listing order puts overlays first, then the focused window, then the rest.
     public var surface: ElementSurface
+    /// The Accessibility subrole as the walk read it, `""` when the element has none; nil when it could not be read or
+    /// the source does not report one (agent-desktop). Unknown is the default, so the press check fails closed (NH-222).
+    public var subrole: String?
+    /// A tab is among its ancestors: a "Close" button here is the tab's close box (NH-222).
+    public var inTab: Bool
 
     public init(id: Int, frame: CGRect, title: String, role: String,
                 ref: String? = nil, value: String? = nil, states: [String] = [], near: String? = nil,
-                surface: ElementSurface = .focusedWindow) {
+                surface: ElementSurface = .focusedWindow, subrole: String? = nil, inTab: Bool = false) {
+        self.subrole = subrole
+        self.inTab = inTab
         self.near = near
         self.surface = surface
         self.id = id

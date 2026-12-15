@@ -299,3 +299,17 @@ import Foundation
         #expect(c.taskLoop == loop && c.taskScreenshots == shots && c.conversationScreenshotsEnabled == effective, "\(json)")
     }
 }
+
+@Test func speakerThresholdKeysDefaultClampAndOrder() throws {
+    // (json, threshold, short, confident): a wrong type keeps the default; short ≤ threshold ≤ confident.
+    let table: [(String?, Double, Double, Double)] = [
+        (nil, 0.55, 0.5, 0.57), (#"{"speakerThreshold":0.6}"#, 0.6, 0.5, 0.6), (#"{"speakerThreshold":"high"}"#, 0.55, 0.5, 0.57),
+        (#"{"speakerThreshold":2,"speakerShortThreshold":-1}"#, 1, 0, 1), (#"{"speakerShortThreshold":0.7}"#, 0.55, 0.55, 0.57),
+        (#"{"speakerConfidentThreshold":0.3}"#, 0.55, 0.5, 0.55),
+    ]
+    for (json, threshold, short, confident) in table {
+        let c = try AppConfig.load(from: json.map { Data($0.utf8) }, environment: [:])
+        #expect(c.speakerThreshold == threshold && c.speakerShortThreshold == short && c.speakerConfidentThreshold == confident,
+                "\(json ?? "nil")")
+    }
+}
