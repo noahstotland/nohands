@@ -80,3 +80,16 @@ private func json(_ data: Data) -> [String: Any] { (try? JSONSerialization.jsonO
         #expect(text.contains("Step 2 of 12\\nApp: Safari") && text.contains(#""type":"image""#))
     }
 }
+
+@Test func theWarmUpIsTheTurnsPrefixWithNoOutputAndNoWords() {
+    let builder = ConversationRequestBuilder(model: "claude-opus-5-5", effort: "medium", harness: .native)
+    var convo = Conversation()
+    convo.setPending(ConversationTurns.first(request(step: 1)))
+    let turn = json(builder.body(convo)), warm = json(builder.warmUpBody())
+    #expect(warm["max_tokens"] as? Int == 0 && warm["stream"] == nil && warm["cache_control"] == nil && warm["fallbacks"] == nil)
+    for key in ["model", "system", "tools", "output_config"] {
+        #expect(NSDictionary(dictionary: warm).value(forKey: key) as? NSObject == NSDictionary(dictionary: turn).value(forKey: key) as? NSObject, "\(key)")
+    }
+    let messages = String(decoding: try! JSONSerialization.data(withJSONObject: warm["messages"]!), as: UTF8.self)
+    #expect(!messages.contains("open mail") && !messages.contains("Inbox") && !messages.contains("cache_control"))
+}
