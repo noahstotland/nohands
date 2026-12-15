@@ -24,6 +24,8 @@ actor MergeBuffer {
     private var pending: Pending?
     private var speechActive = false
     private var mode: Mode = .command
+    /// A task runs or NoHands speaks: a near miss of a stop phrase counts as a stop (NH-214, NH-227).
+    private var busy = false
     private var timer: Task<Void, Never>?
     private var generation = 0
     /// A partial transcript is on the listening row: cleared if the speech is abandoned.
@@ -48,6 +50,7 @@ actor MergeBuffer {
     }
 
     func set(mode: Mode) { self.mode = mode }
+    func set(busy: Bool) { self.busy = busy }
 
     /// The early ASR pass (the VAD's early silence): command mode, and dictation for its own commands. In sleep nothing
     /// closes before the full silence.
@@ -74,7 +77,7 @@ actor MergeBuffer {
 
     private func accept(_ text: String, trace: LatencyTrace, upTo limit: EndpointWait) -> Bool {
         guard mode != .sleep else { return false }
-        if !(mode == .command && gate.isStop(text)) {
+        if !(mode == .command && gate.isStop(text, busy: busy)) {
             guard pending == nil, wait(text, mode) <= limit else { return false }
         }
         transcript(text, trace: trace)
@@ -100,7 +103,7 @@ actor MergeBuffer {
         speechActive = false
         partialShown = false   // the words take over the row: released, or held and shown below
         // A stop phrase or a dictation command is never merged: it must reach the pipeline on its own, at once.
-        if gate.isStop(text) {
+        if gate.isStop(text, busy: busy) {
             // In command mode a stop also cancels what was still being said; in dictation the words already
             // spoken are kept (typed) before the stop.
             if mode == .dictation { flush() } else { discardPending() }

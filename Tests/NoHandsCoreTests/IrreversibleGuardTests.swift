@@ -60,6 +60,9 @@ private func el(_ id: Int, _ title: String, role: String = "AXButton", states: [
         // a comma ends a negation only when no guarded verb was negated, or a new instruction follows
         (click(1), labels, "no, send it", nil), (click(1), labels, "don't send it, just save", "send"),
         (click(1), labels, "don't delete, send or archive anything", "send"), (click(1), labels, "don't delete it, just send it", nil),
+        // a later negation takes the verb back (a spoken correction appended to the goal); a later request gives it again
+        (click(1), labels, "reply to Anna and send it. No wait, don't send it yet", "send"),
+        (click(1), labels, "don't send it. Actually, send it", nil),
         // every held verb in the step is named, so one yes covers exactly what was asked about
         (click(6) + click(5) + click(1), labels, "reply to Anna", "place order and send"),
         (click(1) + click(1) + click(5), labels, "send it", "place order"),

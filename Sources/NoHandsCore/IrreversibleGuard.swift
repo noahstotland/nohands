@@ -88,8 +88,13 @@ public enum IrreversibleGuard {
     /// Words that open a new instruction after a comma ("don't delete it, just send it").
     private static let newInstruction: Set<String> = ["just", "instead", "rather", "now", "please"]
 
+    /// Each guarded verb's forms, and the close and quit words of `ShortcutGuard`: a negated form takes back the others.
+    private static let families: [Set<String>] = verbs.flatMap(\.allowedBy) + Array(ShortcutGuard.allowWords.values)
+
     /// The goal's words, minus any word after a negation ("don't send it", "I don't want to send it" do not allow
-    /// Send). A full stop, "but" or "then" ends the negation. A comma ends it only when the negated part named no
+    /// Send). A negated verb also takes back its forms said before it ("send it. no wait, don't send it yet" allows
+    /// nothing: a correction spoken while a task runs is appended to its goal, NH-227). A full stop, "but" or "then"
+    /// ends the negation. A comma ends it only when the negated part named no
     /// guarded verb ("no, send it") or a new instruction follows ("don't delete it, just send it"); otherwise it
     /// runs on ("don't delete, send or archive anything").
     static func goalVerbs(_ goal: String) -> Set<String> {
@@ -107,7 +112,10 @@ public enum IrreversibleGuard {
                 if i > 0, negated, !namedVerb || tokens.first.map(newInstruction.contains) == true { negated = false }
                 for word in tokens {
                     if breaks.contains(word) { negated = false } else if negations.contains(word) { negated = true; namedVerb = false }
-                    else if negated { if verbForms.contains(word) { namedVerb = true } }
+                    else if negated {
+                        if verbForms.contains(word) { namedVerb = true }
+                        for family in families where family.contains(word) { out.subtract(family) }
+                    }
                     else { out.insert(word) }
                 }
             }
