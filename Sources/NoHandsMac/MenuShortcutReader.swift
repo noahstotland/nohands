@@ -58,8 +58,7 @@ public enum MenuShortcutReader {
     }
 }
 
-/// An Accessibility menu element; the endpoint's known menu names walk it too (NH-218).
-struct AXMenuNode: MenuNode {
+private struct AXMenuNode: MenuNode {
     let element: AXUIElement
     init(_ element: AXUIElement) { self.element = element }
 

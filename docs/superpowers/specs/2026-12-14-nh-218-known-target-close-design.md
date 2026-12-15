@@ -73,7 +73,8 @@ This change:
      at `start()`). `apps` is nil until the installed scan is done, so a running-only list never closes "open safari"
      while Safari Technology Preview is installed.
    - **Menus and tabs**: the front app's menu items at every level (`KnownTargetSources.menuEntries`, a breadth-first
-     walk like `AXMenuReader`'s with a 2 s and 1500-item budget; a walk cut short gives no list), read in a detached task
+     walk like `AXMenuReader`'s, with its 0.1 s read timeout and a 2 s and 1500-item budget; a walk cut short or a read that
+     fails gives no list), read in a detached task
      after a spoken menu command ran in that app, and the front browser window's tab titles (`browserWindows()`), read
      the same way after a tab command; kept per pid (dropped when the app quits). The first menu or tab command in an
      app waits as today; later ones in it may close early. The executor reads the menu or the tab strip again when it

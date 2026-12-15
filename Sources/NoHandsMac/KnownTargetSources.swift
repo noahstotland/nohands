@@ -81,9 +81,10 @@ final class KnownTargetSources: Sendable {
         Task.detached { [self] in
             if menu {
                 let app = AXUIElementCreateApplication(pid)
-                AXUIElementSetMessagingTimeout(app, 0.25)
-                let entries = AXQuery.element(app, kAXMenuBarAttribute).flatMap { Self.menuEntries(menuBar: AXMenuNode($0)) }
-                // A read cut short is no list: a name it missed could be longer than the one spoken.
+                AXUIElementSetMessagingTimeout(app, AXMenuReader.readTimeout)
+                let entries = AXQuery.element(app, kAXMenuBarAttribute, timeout: AXMenuReader.readTimeout)
+                    .flatMap { Self.menuEntries(menuBar: AXMenuElement(element: $0)) }
+                // A read cut short or failed is no list: a name it missed could be longer than the one spoken.
                 state.withLock { $0.menus[pid] = entries.map(KnownTargets.menuNames) }
             }
             if tab, let read = ax.browserWindows(), let window = read.windows.first(where: \.front) ?? read.windows.first,
@@ -94,25 +95,27 @@ final class KnownTargetSources: Sendable {
     }
 
     /// Every item of every menu below the bar, breadth first as `AXMenuReader` walks, the Apple menu left out; nil when
-    /// the time or item budget cut the walk short.
-    static func menuEntries(menuBar: some MenuNode, budget: Duration = .seconds(2),
-                            now: () -> ContinuousClock.Instant = { .now }) -> [MenuEntry]? {
+    /// a read failed (a timeout, a busy app) or the time or item budget cut the walk short.
+    static func menuEntries<Node: MenuReadable>(menuBar: Node, budget: Duration = .seconds(2),
+                                                now: () -> ContinuousClock.Instant = { .now }) -> [MenuEntry]? {
         let deadline = now().advanced(by: budget)
-        var queue: [(menu: any MenuNode, path: [String])] = []
-        for top in menuBar.children.dropFirst() {
-            guard let title = top.title else { continue }
-            queue += top.children.map { ($0, [title]) }
+        guard let tops = menuBar.children() else { return nil }
+        var queue: [(menu: Node, path: [String])] = []
+        for top in tops.dropFirst() {
+            guard let title = top.title(), let menus = top.children() else { return nil }
+            if !title.isEmpty { queue += menus.map { ($0, [title]) } }
         }
         var out: [MenuEntry] = []
         var next = 0
         while next < queue.count {
             let (menu, path) = queue[next]
             next += 1
-            for item in menu.children {
-                guard out.count < AXMenuReader.maxItems, now() < deadline else { return nil }
-                guard let title = item.title else { continue }   // a separator
-                let subs = item.children
-                out.append(MenuEntry(title: title, path: path, enabled: item.enabled, hasSubmenu: !subs.isEmpty))
+            guard let items = menu.children() else { return nil }
+            for item in items {
+                guard out.count < AXMenuReader.maxItems, now() < deadline, let title = item.title() else { return nil }
+                if title.isEmpty { continue }   // a separator
+                guard let subs = item.children() else { return nil }
+                out.append(MenuEntry(title: title, path: path, enabled: true, hasSubmenu: !subs.isEmpty))
                 queue += subs.map { ($0, path + [title]) }
             }
         }
@@ -139,5 +142,37 @@ final class KnownTargetSources: Sendable {
             }
         }
         return names
+    }
+}
+
+/// One element of a menu bar tree for the known-menu walk, telling a failed read apart from an empty one.
+protocol MenuReadable {
+    /// The title, "" for a separator; nil when the read failed.
+    func title() -> String?
+    /// The children, [] for none; nil when the read failed.
+    func children() -> [Self]?
+}
+
+private struct AXMenuElement: MenuReadable {
+    let element: AXUIElement
+
+    func title() -> String? {
+        read(kAXTitleAttribute).map { String((($0 as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(120)) }
+    }
+
+    func children() -> [AXMenuElement]? {
+        read(kAXChildrenAttribute).map { value in
+            ((value as? [AXUIElement]) ?? []).map { AXUIElementSetMessagingTimeout($0, AXMenuReader.readTimeout); return AXMenuElement(element: $0) }
+        }
+    }
+
+    /// The attribute's value (an empty string when the element has none); nil when the read failed.
+    private func read(_ name: String) -> CFTypeRef? {
+        var value: CFTypeRef?
+        switch AXUIElementCopyAttributeValue(element, name as CFString, &value) {
+        case .success: return value ?? "" as CFString
+        case .noValue, .attributeUnsupported: return "" as CFString
+        default: return nil
+        }
     }
 }

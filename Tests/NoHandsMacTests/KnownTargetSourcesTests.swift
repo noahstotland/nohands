@@ -34,19 +34,21 @@ private struct NoSpeech: Transcribing { func transcribe(_ samples: [Float]) asyn
     #expect(p.knownTargets.current().apps == ["safari", "safari technology preview"])
 }
 
-private struct Menu: MenuNode {
-    var title: String?
-    var enabled = true
-    var children: [any MenuNode] = []
-    var commandCharacter: String?, virtualKey: Int?, modifierMask: Int?
+private struct Menu: MenuReadable {
+    var name: String? = ""
+    var items: [Menu]? = []
+    func title() -> String? { name }
+    func children() -> [Menu]? { items }
 }
 
-@Test func theKnownMenuNamesComeFromEveryMenuLevelAndACutShortWalkGivesNone() {
-    let find = Menu(title: "Find", children: [Menu(children: [Menu(title: "Find…"), Menu(title: "Find Next")])])
-    let edit = Menu(title: "Edit", children: [Menu(children: [Menu(title: "Undo"), Menu(title: nil), find])])
-    let bar = Menu(children: [Menu(title: "Apple", children: [Menu(children: [Menu(title: "Shut Down…")])]), edit])
+@Test func theKnownMenuNamesComeFromEveryMenuLevelAndACutShortOrFailedWalkGivesNone() {
+    let find = Menu(name: "Find", items: [Menu(items: [Menu(name: "Find…"), Menu(name: "Find Next")])])
+    let edit = Menu(name: "Edit", items: [Menu(items: [Menu(name: "Undo"), Menu(), find])])
+    let bar = Menu(items: [Menu(name: "Apple", items: [Menu(items: [Menu(name: "Shut Down…")])]), edit])
     let entries = KnownTargetSources.menuEntries(menuBar: bar)
     #expect(entries.map(KnownTargets.menuNames) == ["Undo", "Find…", "Find Next"])
     #expect(entries?.last?.path == ["Edit", "Find"])
     #expect(KnownTargetSources.menuEntries(menuBar: bar, budget: .zero) == nil)
+    let timedOut = Menu(name: "View", items: [Menu(items: nil)])                // the View menu's items did not answer
+    #expect(KnownTargetSources.menuEntries(menuBar: Menu(items: [Menu(name: "Apple"), edit, timedOut])) == nil)
 }
