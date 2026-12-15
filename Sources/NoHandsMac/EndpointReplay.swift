@@ -74,7 +74,8 @@ public enum EndpointReplay {
     /// window then never runs out inside a file). `trueEnd` (seconds) replaces the RMS estimate of the end of speech.
     public static func run(samples original: [Float], config: AppConfig, transcriber: any Transcribing,
                            mode: Mode = .command, realTime: Bool = true, trueEnd knownEnd: Double? = nil,
-                           known: KnownTargets = .none) async throws -> Report {
+                           known: KnownTargets = .none,
+                           rescore: VoicePipeline.Rescore? = nil) async throws -> Report {
         var samples = original
         var trueEnd = 0
         var w = 0
@@ -108,7 +109,7 @@ public enum EndpointReplay {
         let cadence = OSAllocatedUnfairLock(initialState: PartialCadence())
         let asr = Task {
             await VoicePipeline.runASR(jobs, transcriber: recorder, merge: merge, vocabulary: config.vocabulary, attention: attention,
-                                       cadence: cadence, partials: config.partialTranscripts, onPartial: { partial, _ in log.withLock { $0.append(.partial(partial)) } })
+                                       cadence: cadence, partials: config.partialTranscripts, rescore: rescore, onPartial: { partial, _ in log.withLock { $0.append(.partial(partial)) } })
         }
 
         var front = SpeechFrontEnd(vad: vad, merge: merge, partials: config.partialTranscripts, shortPauseMs: config.shortPauseMs,

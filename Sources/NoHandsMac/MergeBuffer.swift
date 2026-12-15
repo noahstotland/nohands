@@ -86,6 +86,8 @@ actor MergeBuffer {
 
     /// True when the early pass's `text` waits only for safety (see `EndpointPolicy.isHeldForSafety`).
     func isHeldForSafety(_ text: String) -> Bool { heldForSafety(text, mode) }
+    /// Words are waiting for more speech to join them.
+    var isHolding: Bool { pending != nil }
 
     /// Words heard so far of speech still going on: shown on the listening row after anything pending. Stray speech
     /// with the attention word on is shown nowhere, as in `transcript`.
