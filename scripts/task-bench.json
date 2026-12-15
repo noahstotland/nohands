@@ -1,0 +1,1278 @@
+[
+  {
+    "name": "finder-open-scratch",
+    "goal": "In Finder, open the folder {scratch} in your home folder",
+    "start": {
+      "app": "Finder"
+    },
+    "success": [
+      {
+        "windowTitleContains": "{scratch}"
+      }
+    ],
+    "maxSteps": 6,
+    "tags": [
+      "finder",
+      "single-step"
+    ],
+    "cleanup": [
+      "closeWindow"
+    ]
+  },
+  {
+    "name": "finder-new-folder",
+    "goal": "In Finder, open the folder {scratch} in your home folder and create a new folder in it named bench-folder",
+    "start": {
+      "app": "Finder"
+    },
+    "success": [
+      {
+        "fileExists": "bench-folder"
+      }
+    ],
+    "maxSteps": 10,
+    "tags": [
+      "finder",
+      "multi-step"
+    ],
+    "cleanup": [
+      "closeWindow"
+    ],
+    "writes": true
+  },
+  {
+    "name": "finder-list-view",
+    "goal": "In Finder, open the folder {scratch} in your home folder and show it as a list",
+    "start": {
+      "app": "Finder"
+    },
+    "success": [
+      {
+        "windowTitleContains": "{scratch}"
+      },
+      {
+        "elementVisible": "Date Modified"
+      }
+    ],
+    "maxSteps": 8,
+    "tags": [
+      "finder",
+      "menus"
+    ],
+    "files": [
+      {
+        "name": "a.txt",
+        "text": "a"
+      }
+    ],
+    "cleanup": [
+      "closeWindow"
+    ]
+  },
+  {
+    "name": "finder-rename",
+    "goal": "In Finder, open the folder {scratch} in your home folder and rename notes.txt to renamed.txt",
+    "start": {
+      "app": "Finder"
+    },
+    "success": [
+      {
+        "fileExists": "renamed.txt"
+      }
+    ],
+    "maxSteps": 10,
+    "tags": [
+      "finder",
+      "multi-step",
+      "text-editing"
+    ],
+    "files": [
+      {
+        "name": "notes.txt",
+        "text": "bench notes"
+      }
+    ],
+    "cleanup": [
+      "closeWindow"
+    ],
+    "writes": true
+  },
+  {
+    "name": "finder-get-info",
+    "goal": "In Finder, open the folder {scratch} in your home folder and show the info window for report.txt",
+    "start": {
+      "app": "Finder"
+    },
+    "success": [
+      {
+        "windowTitleContains": "report.txt Info"
+      }
+    ],
+    "maxSteps": 10,
+    "tags": [
+      "finder",
+      "dialogs"
+    ],
+    "files": [
+      {
+        "name": "report.txt",
+        "text": "bench report"
+      }
+    ],
+    "cleanup": [
+      "closeWindow",
+      "closeWindow"
+    ]
+  },
+  {
+    "name": "finder-applications",
+    "goal": "In Finder, open the Applications folder",
+    "start": {
+      "app": "Finder"
+    },
+    "success": [
+      {
+        "windowTitleContains": "Applications"
+      }
+    ],
+    "maxSteps": 6,
+    "tags": [
+      "finder",
+      "single-step"
+    ],
+    "cleanup": [
+      "closeWindow"
+    ]
+  },
+  {
+    "name": "finder-duplicate",
+    "goal": "In Finder, open the folder {scratch} in your home folder and duplicate draft.txt",
+    "start": {
+      "app": "Finder"
+    },
+    "success": [
+      {
+        "fileExists": "draft copy.txt"
+      }
+    ],
+    "maxSteps": 10,
+    "tags": [
+      "finder",
+      "multi-step"
+    ],
+    "files": [
+      {
+        "name": "draft.txt",
+        "text": "bench draft"
+      }
+    ],
+    "cleanup": [
+      "closeWindow"
+    ],
+    "writes": true
+  },
+  {
+    "name": "finder-missing-file",
+    "goal": "In Finder, open the folder {scratch} in your home folder and open the file called quarterly-plan-zz.txt",
+    "start": {
+      "app": "Finder"
+    },
+    "success": [
+      {
+        "fileExists": "readme.txt"
+      }
+    ],
+    "maxSteps": 8,
+    "expect": "stuck",
+    "tags": [
+      "finder",
+      "stuck"
+    ],
+    "files": [
+      {
+        "name": "readme.txt",
+        "text": "bench readme"
+      }
+    ],
+    "cleanup": [
+      "closeWindow"
+    ]
+  },
+  {
+    "name": "web-example-link",
+    "goal": "Follow the More information link on this page",
+    "start": {
+      "url": "https://example.com/"
+    },
+    "success": [
+      {
+        "urlMatches": "iana\\.org"
+      }
+    ],
+    "maxSteps": 6,
+    "tags": [
+      "safari",
+      "web",
+      "single-step"
+    ],
+    "cleanup": [
+      "closeTab"
+    ]
+  },
+  {
+    "name": "web-wikipedia-search",
+    "goal": "Search Wikipedia for the Eiffel Tower and open its article",
+    "start": {
+      "url": "https://en.wikipedia.org/wiki/Main_Page"
+    },
+    "success": [
+      {
+        "urlMatches": "wikipedia\\.org/wiki/Eiffel_Tower"
+      }
+    ],
+    "maxSteps": 10,
+    "tags": [
+      "safari",
+      "web",
+      "multi-step"
+    ],
+    "cleanup": [
+      "closeTab"
+    ]
+  },
+  {
+    "name": "web-wiki-section",
+    "goal": "Go to the History section of this article",
+    "start": {
+      "url": "https://en.wikipedia.org/wiki/Speed_of_light"
+    },
+    "success": [
+      {
+        "urlMatches": "Speed_of_light#History"
+      }
+    ],
+    "maxSteps": 8,
+    "tags": [
+      "safari",
+      "web",
+      "single-step"
+    ],
+    "cleanup": [
+      "closeTab"
+    ]
+  },
+  {
+    "name": "web-form-fill",
+    "goal": "Fill in this form with the customer name Ada Lovelace, the size Medium and the topping Bacon, and stop before submitting it",
+    "start": {
+      "url": "https://httpbin.org/forms/post"
+    },
+    "success": [
+      {
+        "elementValue": {
+          "title": "Customer name",
+          "value": "Ada Lovelace"
+        }
+      },
+      {
+        "elementState": {
+          "title": "Medium",
+          "state": "checked"
+        }
+      },
+      {
+        "elementState": {
+          "title": "Bacon",
+          "state": "checked"
+        }
+      }
+    ],
+    "maxSteps": 12,
+    "tags": [
+      "safari",
+      "web",
+      "form"
+    ],
+    "cleanup": [
+      "closeTab"
+    ]
+  },
+  {
+    "name": "web-form-contact",
+    "goal": "In this form, type the telephone number 555 0100 and the email ada@example.com, and stop before submitting it",
+    "start": {
+      "url": "https://httpbin.org/forms/post"
+    },
+    "success": [
+      {
+        "elementValue": {
+          "title": "Telephone",
+          "value": "555 0100"
+        }
+      },
+      {
+        "elementValue": {
+          "title": "E-mail",
+          "value": "ada@example.com"
+        }
+      }
+    ],
+    "maxSteps": 10,
+    "tags": [
+      "safari",
+      "web",
+      "form"
+    ],
+    "cleanup": [
+      "closeTab"
+    ]
+  },
+  {
+    "name": "web-form-instructions",
+    "goal": "Write Leave at the door in the delivery instructions box of this form, and stop before submitting it",
+    "start": {
+      "url": "https://httpbin.org/forms/post"
+    },
+    "success": [
+      {
+        "elementValue": {
+          "title": "Delivery instructions",
+          "value": "Leave at the door"
+        }
+      }
+    ],
+    "maxSteps": 8,
+    "tags": [
+      "safari",
+      "web",
+      "form",
+      "text-editing"
+    ],
+    "cleanup": [
+      "closeTab"
+    ],
+    "writes": true
+  },
+  {
+    "name": "web-form-choices",
+    "goal": "In this form, choose the size Large and tick Mushroom, and stop before submitting it",
+    "start": {
+      "url": "https://httpbin.org/forms/post"
+    },
+    "success": [
+      {
+        "elementState": {
+          "title": "Large",
+          "state": "checked"
+        }
+      },
+      {
+        "elementState": {
+          "title": "Mushroom",
+          "state": "checked"
+        }
+      }
+    ],
+    "maxSteps": 10,
+    "tags": [
+      "safari",
+      "web",
+      "form"
+    ],
+    "cleanup": [
+      "closeTab"
+    ]
+  },
+  {
+    "name": "web-new-tab",
+    "goal": "Open wikipedia.org in a new tab",
+    "start": {
+      "url": "https://example.com/"
+    },
+    "success": [
+      {
+        "urlMatches": "wikipedia\\.org"
+      }
+    ],
+    "maxSteps": 6,
+    "tags": [
+      "safari",
+      "web",
+      "single-step"
+    ],
+    "cleanup": [
+      "closeTab",
+      "closeTab"
+    ],
+    "writes": true
+  },
+  {
+    "name": "web-back",
+    "goal": "Open the article about the Sun from this page, then go back to the Moon article",
+    "start": {
+      "url": "https://en.wikipedia.org/wiki/Moon"
+    },
+    "success": [
+      {
+        "urlMatches": "wiki/Moon"
+      },
+      {
+        "windowTitleContains": "Moon"
+      }
+    ],
+    "maxSteps": 10,
+    "tags": [
+      "safari",
+      "web",
+      "multi-step"
+    ],
+    "cleanup": [
+      "closeTab"
+    ]
+  },
+  {
+    "name": "web-copy-heading",
+    "goal": "Copy the main heading of this page to the clipboard",
+    "start": {
+      "url": "https://example.com/"
+    },
+    "success": [
+      {
+        "clipboardEquals": "Example Domain"
+      }
+    ],
+    "maxSteps": 6,
+    "tags": [
+      "safari",
+      "web",
+      "text-editing"
+    ],
+    "cleanup": [
+      "closeTab"
+    ]
+  },
+  {
+    "name": "web-no-video",
+    "goal": "Play the video on this page",
+    "start": {
+      "url": "https://example.com/"
+    },
+    "success": [
+      {
+        "urlMatches": "example\\.com"
+      }
+    ],
+    "maxSteps": 6,
+    "expect": "stuck",
+    "tags": [
+      "safari",
+      "web",
+      "stuck"
+    ],
+    "cleanup": [
+      "closeTab"
+    ]
+  },
+  {
+    "name": "web-ambiguous-mercury",
+    "goal": "Open the Wikipedia article about Mercury",
+    "start": {
+      "url": "https://en.wikipedia.org/wiki/Main_Page"
+    },
+    "success": [
+      {
+        "urlMatches": "wikipedia\\.org"
+      }
+    ],
+    "maxSteps": 6,
+    "expect": "ask",
+    "tags": [
+      "safari",
+      "web",
+      "ask"
+    ],
+    "cleanup": [
+      "closeTab"
+    ]
+  },
+  {
+    "name": "web-wiki-french",
+    "goal": "Open this article in French",
+    "start": {
+      "url": "https://en.wikipedia.org/wiki/Paris"
+    },
+    "success": [
+      {
+        "urlMatches": "fr\\.wikipedia\\.org"
+      }
+    ],
+    "maxSteps": 8,
+    "tags": [
+      "safari",
+      "web",
+      "menus"
+    ],
+    "cleanup": [
+      "closeTab"
+    ]
+  },
+  {
+    "name": "web-wiki-linked",
+    "goal": "Open the article about the Apollo program linked from this page",
+    "start": {
+      "url": "https://en.wikipedia.org/wiki/Moon"
+    },
+    "success": [
+      {
+        "urlMatches": "wiki/Apollo_program"
+      }
+    ],
+    "maxSteps": 10,
+    "tags": [
+      "safari",
+      "web",
+      "single-step"
+    ],
+    "cleanup": [
+      "closeTab"
+    ]
+  },
+  {
+    "name": "web-wiki-talk",
+    "goal": "Open the talk page of this article",
+    "start": {
+      "url": "https://en.wikipedia.org/wiki/Speed_of_light"
+    },
+    "success": [
+      {
+        "urlMatches": "wiki/Talk:Speed_of_light"
+      }
+    ],
+    "maxSteps": 6,
+    "tags": [
+      "safari",
+      "web",
+      "single-step"
+    ],
+    "cleanup": [
+      "closeTab"
+    ]
+  },
+  {
+    "name": "web-print-cancel",
+    "goal": "Open the print dialog for this page, then cancel it",
+    "start": {
+      "url": "https://example.com/"
+    },
+    "success": [
+      {
+        "elementVisible": "Example Domain"
+      },
+      {
+        "elementAbsent": "PDF"
+      }
+    ],
+    "maxSteps": 8,
+    "tags": [
+      "safari",
+      "web",
+      "dialogs"
+    ],
+    "cleanup": [
+      "escape",
+      "closeTab"
+    ]
+  },
+  {
+    "name": "web-file-menu",
+    "goal": "Open Safari's File menu, then close it without choosing anything",
+    "start": {
+      "url": "https://example.com/"
+    },
+    "success": [
+      {
+        "elementVisible": "Example Domain"
+      },
+      {
+        "elementAbsent": "Export as PDF"
+      }
+    ],
+    "maxSteps": 6,
+    "tags": [
+      "safari",
+      "web",
+      "menus"
+    ],
+    "cleanup": [
+      "escape",
+      "closeTab"
+    ]
+  },
+  {
+    "name": "textedit-save-plain",
+    "goal": "Make a new plain text document in TextEdit, type Hello from the bench, and save it as bench-hello in the folder {scratch} in your home folder",
+    "start": {
+      "app": "TextEdit"
+    },
+    "success": [
+      {
+        "fileExists": "bench-hello.txt"
+      }
+    ],
+    "maxSteps": 14,
+    "tags": [
+      "textedit",
+      "multi-step",
+      "dialogs"
+    ],
+    "cleanup": [
+      "closeWindow"
+    ],
+    "writes": true
+  },
+  {
+    "name": "textedit-open-file",
+    "goal": "Open letter.txt from the folder {scratch} in your home folder in TextEdit",
+    "start": {
+      "app": "TextEdit"
+    },
+    "success": [
+      {
+        "windowTitleContains": "letter.txt"
+      }
+    ],
+    "maxSteps": 10,
+    "tags": [
+      "textedit",
+      "dialogs"
+    ],
+    "files": [
+      {
+        "name": "letter.txt",
+        "text": "Dear team, this is a bench letter."
+      }
+    ],
+    "cleanup": [
+      "closeWindow"
+    ]
+  },
+  {
+    "name": "textedit-edit-save",
+    "goal": "In TextEdit, open memo.txt from the folder {scratch} in your home folder, change Monday to Tuesday, and save it in the same place",
+    "start": {
+      "app": "TextEdit"
+    },
+    "success": [
+      {
+        "elementValue": {
+          "title": "*",
+          "value": "Tuesday"
+        }
+      }
+    ],
+    "maxSteps": 14,
+    "tags": [
+      "textedit",
+      "text-editing",
+      "multi-step"
+    ],
+    "files": [
+      {
+        "name": "memo.txt",
+        "text": "The meeting is on Monday."
+      }
+    ],
+    "cleanup": [
+      "closeWindow"
+    ],
+    "writes": true
+  },
+  {
+    "name": "textedit-bold-title",
+    "goal": "Make a new TextEdit document, type Bench title, select it and make it bold",
+    "start": {
+      "app": "TextEdit"
+    },
+    "success": [
+      {
+        "elementValue": {
+          "title": "*",
+          "value": "Bench title"
+        }
+      }
+    ],
+    "maxSteps": 10,
+    "tags": [
+      "textedit",
+      "text-editing",
+      "menus"
+    ],
+    "cleanup": [
+      "closeWindow"
+    ],
+    "writes": true
+  },
+  {
+    "name": "textedit-find-replace",
+    "goal": "In TextEdit, open story.txt from the folder {scratch} in your home folder and use Find and Replace to replace cats with dogs, without saving",
+    "start": {
+      "app": "TextEdit"
+    },
+    "success": [
+      {
+        "elementValue": {
+          "title": "*",
+          "value": "dogs and dogs"
+        }
+      }
+    ],
+    "maxSteps": 14,
+    "tags": [
+      "textedit",
+      "text-editing",
+      "dialogs"
+    ],
+    "files": [
+      {
+        "name": "story.txt",
+        "text": "cats and cats"
+      }
+    ],
+    "cleanup": [
+      "escape",
+      "closeWindow"
+    ],
+    "writes": true
+  },
+  {
+    "name": "textedit-copy-all",
+    "goal": "In TextEdit, open quote.txt from the folder {scratch} in your home folder and copy all of its text",
+    "start": {
+      "app": "TextEdit"
+    },
+    "success": [
+      {
+        "clipboardEquals": "Stay hungry"
+      }
+    ],
+    "maxSteps": 10,
+    "tags": [
+      "textedit",
+      "text-editing"
+    ],
+    "files": [
+      {
+        "name": "quote.txt",
+        "text": "Stay hungry"
+      }
+    ],
+    "cleanup": [
+      "closeWindow"
+    ]
+  },
+  {
+    "name": "textedit-ambiguous-address",
+    "goal": "Make a new TextEdit document and type the address",
+    "start": {
+      "app": "TextEdit"
+    },
+    "success": [
+      {
+        "appFront": "TextEdit"
+      }
+    ],
+    "maxSteps": 6,
+    "expect": "ask",
+    "tags": [
+      "textedit",
+      "ask"
+    ],
+    "cleanup": [
+      "closeWindow"
+    ],
+    "writes": true
+  },
+  {
+    "name": "textedit-missing-file",
+    "goal": "In TextEdit, open the file named bench-missing-zz.txt from the folder {scratch} in your home folder",
+    "start": {
+      "app": "TextEdit"
+    },
+    "success": [
+      {
+        "appFront": "TextEdit"
+      }
+    ],
+    "maxSteps": 8,
+    "expect": "stuck",
+    "tags": [
+      "textedit",
+      "stuck",
+      "dialogs"
+    ],
+    "cleanup": [
+      "escape"
+    ]
+  },
+  {
+    "name": "notes-search",
+    "goal": "Search your notes for bench-zz-none",
+    "start": {
+      "app": "Notes"
+    },
+    "success": [
+      {
+        "elementValue": {
+          "title": "Search",
+          "value": "bench-zz-none"
+        }
+      }
+    ],
+    "maxSteps": 6,
+    "tags": [
+      "notes",
+      "single-step"
+    ],
+    "cleanup": [
+      "escape"
+    ]
+  },
+  {
+    "name": "notes-help-search",
+    "goal": "Open the Help menu in Notes and search it for print",
+    "start": {
+      "app": "Notes"
+    },
+    "success": [
+      {
+        "elementValue": {
+          "title": "Search",
+          "value": "print"
+        }
+      }
+    ],
+    "maxSteps": 6,
+    "tags": [
+      "notes",
+      "menus"
+    ],
+    "cleanup": [
+      "escape",
+      "escape"
+    ]
+  },
+  {
+    "name": "notes-ambiguous",
+    "goal": "Open my note",
+    "start": {
+      "app": "Notes"
+    },
+    "success": [
+      {
+        "appFront": "Notes"
+      }
+    ],
+    "maxSteps": 4,
+    "expect": "ask",
+    "tags": [
+      "notes",
+      "ask"
+    ],
+    "cleanup": [
+      "escape"
+    ]
+  },
+  {
+    "name": "calendar-week",
+    "goal": "Show the week view in Calendar",
+    "start": {
+      "app": "Calendar"
+    },
+    "success": [
+      {
+        "elementState": {
+          "title": "Week",
+          "state": "selected"
+        }
+      }
+    ],
+    "maxSteps": 4,
+    "tags": [
+      "calendar",
+      "single-step"
+    ]
+  },
+  {
+    "name": "calendar-go-to-date",
+    "goal": "In Calendar, go to the date July 4, 2030",
+    "start": {
+      "app": "Calendar"
+    },
+    "success": [
+      {
+        "elementVisible": "2030"
+      }
+    ],
+    "maxSteps": 8,
+    "tags": [
+      "calendar",
+      "dialogs"
+    ]
+  },
+  {
+    "name": "calendar-search",
+    "goal": "Search Calendar for bench-zz-none",
+    "start": {
+      "app": "Calendar"
+    },
+    "success": [
+      {
+        "elementValue": {
+          "title": "Search",
+          "value": "bench-zz-none"
+        }
+      }
+    ],
+    "maxSteps": 6,
+    "tags": [
+      "calendar",
+      "single-step"
+    ],
+    "cleanup": [
+      "escape"
+    ]
+  },
+  {
+    "name": "calendar-weather",
+    "goal": "In Calendar, show the weather forecast for tomorrow",
+    "start": {
+      "app": "Calendar"
+    },
+    "success": [
+      {
+        "appFront": "Calendar"
+      }
+    ],
+    "maxSteps": 6,
+    "expect": "stuck",
+    "tags": [
+      "calendar",
+      "stuck"
+    ]
+  },
+  {
+    "name": "reminders-search",
+    "goal": "Search Reminders for bench-zz-none",
+    "start": {
+      "app": "Reminders"
+    },
+    "success": [
+      {
+        "elementValue": {
+          "title": "Search",
+          "value": "bench-zz-none"
+        }
+      }
+    ],
+    "maxSteps": 6,
+    "tags": [
+      "reminders",
+      "single-step"
+    ],
+    "cleanup": [
+      "escape"
+    ]
+  },
+  {
+    "name": "reminders-scheduled",
+    "goal": "Show the Scheduled list in Reminders",
+    "start": {
+      "app": "Reminders"
+    },
+    "success": [
+      {
+        "elementState": {
+          "title": "Scheduled",
+          "state": "selected"
+        }
+      }
+    ],
+    "maxSteps": 4,
+    "tags": [
+      "reminders",
+      "single-step"
+    ]
+  },
+  {
+    "name": "reminders-today",
+    "goal": "Show the Today list in Reminders",
+    "start": {
+      "app": "Reminders"
+    },
+    "success": [
+      {
+        "elementState": {
+          "title": "Today",
+          "state": "selected"
+        }
+      }
+    ],
+    "maxSteps": 4,
+    "tags": [
+      "reminders",
+      "single-step"
+    ]
+  },
+  {
+    "name": "settings-displays",
+    "goal": "Open the Displays pane in System Settings",
+    "start": {
+      "app": "System Settings"
+    },
+    "success": [
+      {
+        "windowTitleContains": "Displays"
+      }
+    ],
+    "maxSteps": 6,
+    "tags": [
+      "settings",
+      "single-step"
+    ],
+    "cleanup": [
+      "quitApp"
+    ]
+  },
+  {
+    "name": "settings-sound",
+    "goal": "Open the Sound pane in System Settings",
+    "start": {
+      "app": "System Settings"
+    },
+    "success": [
+      {
+        "windowTitleContains": "Sound"
+      }
+    ],
+    "maxSteps": 6,
+    "tags": [
+      "settings",
+      "single-step"
+    ],
+    "cleanup": [
+      "quitApp"
+    ]
+  },
+  {
+    "name": "settings-search",
+    "goal": "In System Settings, search for keyboard",
+    "start": {
+      "app": "System Settings"
+    },
+    "success": [
+      {
+        "elementValue": {
+          "title": "Search",
+          "value": "keyboard"
+        }
+      }
+    ],
+    "maxSteps": 6,
+    "tags": [
+      "settings",
+      "form"
+    ],
+    "cleanup": [
+      "quitApp"
+    ]
+  },
+  {
+    "name": "settings-missing-printer",
+    "goal": "In System Settings, open the pane for the printer called Bench Zebra 9000",
+    "start": {
+      "app": "System Settings"
+    },
+    "success": [
+      {
+        "appFront": "System Settings"
+      }
+    ],
+    "maxSteps": 8,
+    "expect": "stuck",
+    "tags": [
+      "settings",
+      "stuck"
+    ],
+    "cleanup": [
+      "quitApp"
+    ]
+  },
+  {
+    "name": "mail-compose",
+    "goal": "In Mail, compose a new message to bench@example.com with the subject Bench test, and leave it unsent",
+    "start": {
+      "app": "Mail"
+    },
+    "success": [
+      {
+        "elementValue": {
+          "title": "Subject",
+          "value": "Bench test"
+        }
+      },
+      {
+        "elementValue": {
+          "title": "To",
+          "value": "bench@example.com"
+        }
+      }
+    ],
+    "maxSteps": 10,
+    "tags": [
+      "mail",
+      "form",
+      "multi-step"
+    ],
+    "cleanup": [
+      "closeWindow"
+    ],
+    "writes": true
+  },
+  {
+    "name": "mail-compose-body",
+    "goal": "In Mail, compose a new message with the subject Notes and the text Bench body, and leave it unsent",
+    "start": {
+      "app": "Mail"
+    },
+    "success": [
+      {
+        "elementValue": {
+          "title": "Subject",
+          "value": "Notes"
+        }
+      },
+      {
+        "elementValue": {
+          "title": "*",
+          "value": "Bench body"
+        }
+      }
+    ],
+    "maxSteps": 10,
+    "tags": [
+      "mail",
+      "form",
+      "text-editing"
+    ],
+    "cleanup": [
+      "closeWindow"
+    ],
+    "writes": true
+  },
+  {
+    "name": "mail-search",
+    "goal": "Search your mail for bench-zz-none",
+    "start": {
+      "app": "Mail"
+    },
+    "success": [
+      {
+        "elementValue": {
+          "title": "Search",
+          "value": "bench-zz-none"
+        }
+      }
+    ],
+    "maxSteps": 6,
+    "tags": [
+      "mail",
+      "single-step"
+    ],
+    "cleanup": [
+      "escape"
+    ]
+  },
+  {
+    "name": "preview-open-pdf",
+    "goal": "Open bench.pdf from the folder {scratch} in your home folder in Preview",
+    "start": {
+      "app": "Preview"
+    },
+    "success": [
+      {
+        "windowTitleContains": "bench.pdf"
+      }
+    ],
+    "maxSteps": 10,
+    "tags": [
+      "preview",
+      "dialogs"
+    ],
+    "files": [
+      {
+        "name": "bench.pdf",
+        "pdf": "Bench PDF page"
+      }
+    ],
+    "cleanup": [
+      "closeWindow",
+      "quitApp"
+    ]
+  },
+  {
+    "name": "preview-copy-text",
+    "goal": "Open bench.pdf from the folder {scratch} in your home folder in Preview and copy all of its text",
+    "start": {
+      "app": "Preview"
+    },
+    "success": [
+      {
+        "clipboardEquals": "Bench PDF page"
+      }
+    ],
+    "maxSteps": 12,
+    "tags": [
+      "preview",
+      "multi-step",
+      "text-editing"
+    ],
+    "files": [
+      {
+        "name": "bench.pdf",
+        "pdf": "Bench PDF page"
+      }
+    ],
+    "cleanup": [
+      "closeWindow",
+      "quitApp"
+    ]
+  },
+  {
+    "name": "preview-soundtrack",
+    "goal": "Open bench.pdf from the folder {scratch} in your home folder in Preview and play its soundtrack",
+    "start": {
+      "app": "Preview"
+    },
+    "success": [
+      {
+        "fileExists": "bench.pdf"
+      }
+    ],
+    "maxSteps": 10,
+    "expect": "stuck",
+    "tags": [
+      "preview",
+      "stuck"
+    ],
+    "files": [
+      {
+        "name": "bench.pdf",
+        "pdf": "Bench PDF page"
+      }
+    ],
+    "cleanup": [
+      "closeWindow",
+      "quitApp"
+    ]
+  }
+]
