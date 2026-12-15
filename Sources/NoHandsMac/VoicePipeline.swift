@@ -860,7 +860,9 @@ import NoHandsCore
         let began = Date(), clock = ContinuousClock.now
         let earlier = FollowUp.memory(lastTask, endedAt: lastTaskEnded, now: .now, windowMs: config.followUpWindowMs, goal: pending.goal)
         let generation = runnerGeneration, stops = stopGeneration
-        let outcome = await runner.run(goal: pending.goal, mode: modeMachine.mode, earlier: earlier)
+        let outcome = await executor.watchingForTakeover(row: id, text: text, stop: { runner.cancel() }) {
+            await runner.run(goal: pending.goal, mode: modeMachine.mode, earlier: earlier)
+        }
         if generation != runnerGeneration || stops != stopGeneration {
             lastTask = nil   // a backend switch or a pause during the run ends the conversation
         } else if let kept = runner.lastTask {

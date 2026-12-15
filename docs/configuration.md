@@ -21,6 +21,8 @@ Optional file `~/.config/nohands/config.json`; every key may be omitted. Changes
 | `gridRows` | `8` | |
 | `moveStepPx` | `50` | |
 | `scrollStepLines` | `5` | |
+| `pointerGlideMs` | `100` | 0 to 300; how long the pointer takes to glide to a click or move target, so you can follow it; `0` jumps |
+| `stopOnUserInput` | `true` | `false` lets a task keep going while you use the keyboard, mouse or trackpad; see [Tasks](tasks.md#multi-step-tasks) |
 | `maxTaskSteps` | `12` | 1 to 30 |
 | `maxMediaTaskSteps` | `24` | 1 to 30 |
 | `llmDeadlineMs` | `12000` | 2000 to 60000 |
