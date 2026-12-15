@@ -56,6 +56,13 @@ func usage() -> Never {
       nohands-cli scenarios [file] [--only name]  (waits 3 s, then runs each scripted task goal for real and scores it
                                       against a fresh screen check; takes over the screen; exits 0 only when all pass;
                                       default file scripts/task-scenarios.json; Ctrl-C stops the suite)
+      nohands-cli task-bench [file] [--runs N] [--only a,b] [--tag T] [--model ID] [--loop LABEL] [--prices FILE]
+                             [--json OUT] [--away] [--replay RECORDING]
+                                     (runs each scenario of scripts/task-bench.json N times for real and prints success,
+                                      false done, wrong stuck, steps, time per phase, tokens and cost; takes over the
+                                      screen, so it needs --away and stops when you touch the keyboard or mouse;
+                                      --replay runs from a recorded model and screen instead: no model, nothing posted)
+      nohands-cli task-bench --compare a.json b.json  (prints b minus a for two --json reports)
       nohands-cli eval <file> [--runs N] [--model ID] [--effort LEVEL]
                                      (scores the configured backend on a fixture set; executes nothing;
                                       --model and --effort override the Claude settings for this run only)
@@ -513,6 +520,8 @@ var exitStatus: Int32 = 0
             }
         case "scenarios":
             exitStatus = await runScenarios(rest)
+        case "task-bench":
+            exitStatus = await runTaskBench(rest)
         case "eval":
             guard let file = rest.first else { usage() }
             var runs = 1

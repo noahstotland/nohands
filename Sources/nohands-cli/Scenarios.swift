@@ -3,16 +3,37 @@ import NoHandsCore
 import NoHandsMac
 
 /// The check observer never hears audio, so `media` is `playing` only when a Pause control is on screen.
-private struct NoAudio: AudioOutputProbing { func isPlaying() -> Bool { false } }
+struct NoAudio: AudioOutputProbing { func isPlaying() -> Bool { false } }
 
-/// Ctrl-C state for the whole suite (main actor only).
-@MainActor private final class SuiteControl {
+/// Ctrl-C (and, for `task-bench`, takeover) state for the whole suite (main actor only).
+@MainActor final class SuiteControl {
     var policy = InterruptPolicy()
     var stop = false
+    var tookOver = false
     var runner: TaskRunner?
+
+    /// Ctrl-C stops the running task and the suite; a second one exits at once. Keep the source until the suite ends.
+    func handleInterrupts() -> DispatchSourceSignal {
+        signal(SIGINT, SIG_IGN)
+        let interrupt = DispatchSource.makeSignalSource(signal: SIGINT, queue: .main)
+        interrupt.setEventHandler { [self] in
+            MainActor.assumeIsolated {
+                switch policy.interrupt() {
+                case .stopTask:
+                    print("stopping... (Ctrl-C again to quit now)")
+                    stop = true
+                    runner?.cancel()
+                case .exitNow:
+                    exit(InterruptPolicy.exitStatus)
+                }
+            }
+        }
+        interrupt.resume()
+        return interrupt
+    }
 }
 
-private func macModel() -> String {
+func macModel() -> String {
     var size = 0
     guard sysctlbyname("hw.model", nil, &size, nil, 0) == 0, size > 0 else { return "unknown" }
     var buf = [CChar](repeating: 0, count: size)
@@ -20,25 +41,15 @@ private func macModel() -> String {
     return String(cString: buf)
 }
 
-private func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + Double(d.components.attoseconds) / 1e18 }
+func seconds(_ d: Duration) -> Double { Double(d.components.seconds) + Double(d.components.attoseconds) / 1e18 }
 
-private func taskEnd(_ outcome: TaskOutcome) -> TaskEnd {
-    switch outcome {
-    case .done: return .done
-    case .stuck: return .stuck
-    case .failed: return .failed
-    case .ignored: return .ignored
-    case .stopped: return .stopped
-    }
-}
-
-private struct Seen {
+struct Seen {
     var observation: ScreenObservation
     var labels: [Int: UIElementInfo]
 }
 
 /// The check observer: its own element cap and no audio hint, so a verdict never rests on another app's sound.
-@MainActor private final class Looker {
+@MainActor final class Looker {
     private let query = AXQuery(budget: .milliseconds(1000), maxNodes: 6000)
     private let checker: ScreenObserver
     private let hasHarness: Bool
@@ -113,21 +124,7 @@ private struct Seen {
     var results: [ScenarioResult] = []
     await runOverlay { overlay in
         let control = SuiteControl()
-        signal(SIGINT, SIG_IGN)
-        let interrupt = DispatchSource.makeSignalSource(signal: SIGINT, queue: .main)
-        interrupt.setEventHandler {
-            MainActor.assumeIsolated {
-                switch control.policy.interrupt() {
-                case .stopTask:
-                    print("stopping... (Ctrl-C again to quit now)")
-                    control.stop = true
-                    control.runner?.cancel()
-                case .exitNow:
-                    exit(InterruptPolicy.exitStatus)
-                }
-            }
-        }
-        interrupt.resume()
+        let interrupt = control.handleInterrupts()
         defer { interrupt.cancel() }
 
         let looker = Looker(harness: harness, snapshotMs: config.agentDesktopSnapshotMs, control: control)
@@ -185,7 +182,7 @@ private struct Seen {
             control.runner = runner
             let outcome = await runner.run(goal: sc.goal, mode: .command)
             control.runner = nil
-            var end = taskEnd(outcome)
+            var end = TaskBenchDriver.taskEnd(outcome)
             if control.stop { end = .stopped }
 
             var verdict = ScenarioVerdict.stopped
