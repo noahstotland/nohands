@@ -13,7 +13,7 @@ public enum StopWords {
         "um", "uh", "er", "oh", "no", "wait", "please", "ok", "okay", "now", "it", "that", "the", "task",
     ]
     /// Words that may come before "stop" or "stopped" ("just stop", "hey stop").
-    private static let leadTokens: Set<String> = ["um", "uh", "er", "oh", "no", "wait", "please", "ok", "okay", "alright", "just", "hey", "so"]
+    private static let leadTokens: Set<String> = ["um", "uh", "er", "oh", "no", "wait", "please", "ok", "okay", "alright", "all", "right", "just", "hey", "so"]
     /// Words that may follow "stop" or "stopped" in a stop ("stop doing that", "stop everything", "stop right now").
     /// Any other word gives "stop" its own object ("stop dictating", "stop the music", "stop the timer").
     private static let afterStopTokens: Set<String> = [

@@ -67,6 +67,7 @@ private func click(_ t: ClickTarget, _ b: MouseButton = .left, _ n: Int = 1) -> 
         ("clik twelve", click(.numbered(12)), "click twelve"),           // numbered head, final consonant
         ("room 35", [.zoomGrid(35)], "zoom 35"),                         // numbered head
         ("spotlite", chord(.space, [.command]), "spotlight"),            // Command-Space is not a bare Space
+        ("hide grit", [.hideOverlay], "hide grid"),                     // the same action as "cancel", which is fine
     ]
     for (said, actions, phrase) in table {
         let m = grammar.match(said)

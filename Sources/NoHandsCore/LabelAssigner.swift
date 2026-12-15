@@ -123,8 +123,9 @@ public enum LabelAssigner {
     static let minimumLooseLength = 3
 
     /// Ranks the elements by title for a spoken name: an exact title (the first in walk order), then a near miss
-    /// (`NearMatch` over the titles; elements with the same title count as one; a title that names an irreversible verb,
-    /// close or quit is never a near candidate), then a title that starts with the name, then one that contains it. A
+    /// (`NearMatch` over the titles; elements with the same title count as one; a title that names an irreversible verb, a
+    /// hard word such as close or quit, or a button hard to take back such as Reset or Don't Save is never a near
+    /// candidate), then a title that starts with the name, then one that contains it. A
     /// near miss of two titles is not `unique` and does not stop the prefix and contains tiers. A name ending in a role
     /// word ("button") is tried again without it when nothing matched. Titles and names compare lowercased, diacritics
     /// folded, letters and digits only.
@@ -161,15 +162,16 @@ public enum LabelAssigner {
         return ambiguous
     }
 
-    /// Titles a near miss never reaches: they send, delete, pay, close or quit, so they need the exact name.
     /// Buttons whose press is hard to take back but that the guards don't list: never reached by a near miss.
     private static let nearRefusedWords: Set<String> = [
-        "replace", "overwrite", "reset", "leave", "block", "allow", "discard", "revert", "restart", "uninstall", "logout", "merge",
+        "cancel", "replace", "overwrite", "reset", "leave", "block", "allow", "discard", "revert", "restart", "uninstall", "logout", "merge",
     ]
     private static let nearRefusedPhrases: [[String]] = [
         ["sign", "out"], ["log", "out"], ["shut", "down"], ["don't", "save"], ["don", "t", "save"], ["dont", "save"],
     ]
 
+    /// Titles a near miss never reaches: they send, delete, pay, close, quit or can't be taken back, so they need the
+    /// exact name.
     private static func nearRefused(_ title: String) -> Bool {
         let words = title.split(separator: " ").map(String.init)
         return IrreversibleGuard.namesVerb(words) || !CommandGrammar.hardWords.isDisjoint(with: words)

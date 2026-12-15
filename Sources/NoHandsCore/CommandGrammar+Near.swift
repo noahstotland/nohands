@@ -17,11 +17,12 @@ extension CommandGrammar {
     /// Words that keep a phrase out of the approximate pass whatever it does.
     static let hardWords: Set<String> = [
         "close", "quit", "delete", "remove", "trash", "clear", "erase", "empty", "lock", "kill", "interrupt",
-        "archive", "junk", "mark", "send", "cancel", "huddle", "debugging",
+        "archive", "junk", "mark", "send", "huddle", "debugging",
     ]
 
     /// Whether a near miss may reach this phrase: not one that asks first, names a hard word or an irreversible verb,
-    /// or does something the shortcut guard refuses, presses Return or a bare Space, deletes, locks, or changes a held state
+    /// or does something the shortcut guard refuses, presses Return (or Control-M, Control-J) or Space without Command,
+    /// deletes, locks, or changes a held state
     /// (mode, mouse button).
     static func allowsNear(_ phrase: String, _ actions: [Action], asksFirst: Bool) -> Bool {
         let words = phrase.split(separator: " ").map(String.init)
