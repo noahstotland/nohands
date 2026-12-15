@@ -1,7 +1,8 @@
 # NH-228: Close complete commands sooner: pack commands, optional arguments, a learned end-of-utterance signal
 
 **Date:** 2026-12-14
-**Status:** Approved
+**Status:** Shipped
+**Shipped:** in PR #230, with differences: [as-built](../as-built/2026-12-14-nh-228-close-sooner.md)
 **Ticket:** [NH-228](https://github.com/noahstotland/nohands/issues/228)
 
 ## Goal
