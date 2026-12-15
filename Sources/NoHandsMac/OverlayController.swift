@@ -69,6 +69,28 @@ public final class OverlayController {
         renderBoard()
     }
 
+    static let ringSize: CGFloat = 36
+    static let ringSeconds = 0.4
+
+    /// A ring at a click point (CG coordinates) that fades out by itself: the user sees where NoHands clicked.
+    public func markClick(at point: CGPoint) {
+        let size = Self.ringSize
+        let rectCG = CGRect(x: point.x - size / 2, y: point.y - size / 2, width: size, height: size)
+        let panel = Self.makePanel()
+        panel.setFrame(CoordinateMapper.toAppKit(rectCG, primaryScreenHeight: Self.primaryHeight), display: false)
+        panel.contentView = RingView(frame: CGRect(origin: .zero, size: rectCG.size))
+        panel.alphaValue = 1
+        panel.orderFrontRegardless()
+        Task { [weak panel] in
+            try? await Task.sleep(for: .seconds(Self.ringSeconds / 2))
+            guard let panel else { return }
+            NSAnimationContext.runAnimationGroup({ ctx in
+                ctx.duration = Self.ringSeconds / 2
+                panel.animator().alphaValue = 0
+            }, completionHandler: { [weak panel] in MainActor.assumeIsolated { panel?.orderOut(nil) } })
+        }
+    }
+
     public func hide() {
         removeGridPanel()
         removeLabelsPanels()
@@ -325,6 +347,15 @@ public final class OverlayController {
         p.isReleasedWhenClosed = false
         p.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
         return p
+    }
+}
+
+private final class RingView: NSView {
+    override func draw(_ dirtyRect: NSRect) {
+        let path = NSBezierPath(ovalIn: bounds.insetBy(dx: 3, dy: 3))
+        path.lineWidth = 3
+        NSColor.systemOrange.setStroke()
+        path.stroke()
     }
 }
 

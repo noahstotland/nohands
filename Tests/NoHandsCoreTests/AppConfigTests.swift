@@ -242,3 +242,14 @@ import Foundation
         #expect(try AppConfig.load(from: json.map { Data($0.utf8) }, environment: [:]).confirmDone == expected, "\(json ?? "nil")")
     }
 }
+
+@Test func pointerGlideAndTakeoverKeysDefaultAndClamp() throws {
+    let table: [(json: String?, glide: Int, stops: Bool)] = [
+        (nil, 100, true), (#"{"pointerGlideMs":0,"stopOnUserInput":false}"#, 0, false),
+        (#"{"pointerGlideMs":-5}"#, 0, true), (#"{"pointerGlideMs":9000}"#, 300, true), (#"{"stopOnUserInput":"no"}"#, 100, true),
+    ]
+    for row in table {
+        let c = try AppConfig.load(from: row.json.map { Data($0.utf8) }, environment: [:])
+        #expect(c.pointerGlideMs == row.glide && c.stopOnUserInput == row.stops, "\(row.json ?? "nil")")
+    }
+}
