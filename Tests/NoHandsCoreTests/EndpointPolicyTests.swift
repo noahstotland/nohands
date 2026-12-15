@@ -20,7 +20,6 @@ import Testing
         ("go back", .command, "", .middle),
         ("new tab", .command, "", .middle),
         ("close tab", .command, "", .long),                    // destructive
-        ("press delete", .command, "", .long),
         ("empty trash", .command, "", .long),                  // asks first
         ("type hello", .command, "", .long),                   // the words may go on
         ("open safari", .command, "", .long),
@@ -50,9 +49,42 @@ import Testing
 
 @Test func onlyDestructiveAndConfirmCommandsAreHeldForSafety() {
     let policy = EndpointPolicy(grammar: CommandGrammar())
-    for (text, held) in [("close tab", true), ("press delete", true), ("empty trash", true), ("type hello", false),
+    for (text, held) in [("close tab", true), ("press command delete", true), ("empty trash", true), ("type hello", false),
                          ("go back", false), ("stop", false), ("make it bigger", false)] {
         #expect(policy.isHeldForSafety(text, mode: .command) == held, "\(text)")
     }
     #expect(!policy.isHeldForSafety("delete that", mode: .dictation))
+}
+
+@Test func textDeletionsTheAppCanUndoCloseAtTheMiddleWaitAndDestructiveCommandsDoNot() {
+    let policy = EndpointPolicy(grammar: CommandGrammar())
+    let table: [(String, EndpointWait)] = [
+        ("backspace", .middle), ("delete that", .middle), ("delete word", .middle), ("press delete", .middle),
+        ("forward delete", .middle), ("delete the last sentence", .middle), ("delete line", .middle),
+        ("press command delete", .long),                       // moves a file to the Trash in Finder
+        ("close tab", .long), ("close window", .long), ("quit app", .long), ("lock screen", .long), ("empty trash", .long),
+    ]
+    for (text, expected) in table { #expect(policy.wait(for: text, mode: .command) == expected, "\(text)") }
+    #expect(policy.wait(for: "send message", mode: .command, frontmost: "com.apple.mail") == .long)   // asks first
+}
+
+@Test func aCommandNamingAKnownTargetClosesAtTheMiddleWait() {
+    let known = KnownTargets(elements: ["Save", "Cancel"], apps: ["Safari", "Safari Technology Preview", "Notes"],
+                             menus: ["Save As…"], tabs: ["YouTube"])
+    let policy = EndpointPolicy(grammar: CommandGrammar())
+    // (phrase, wait with the names at hand, wait without)
+    let table: [(String, EndpointWait, EndpointWait)] = [
+        ("click save", .middle, .long),
+        ("open notes", .middle, .long),
+        ("open safari", .long, .long),                         // another app name starts with it
+        ("menu save as", .middle, .long),
+        ("switch to the youtube tab", .middle, .long),
+        ("type save", .long, .long),
+        ("click", .long, .long),                               // dangling word
+    ]
+    for (text, withNames, without) in table {
+        #expect(policy.wait(for: text, mode: .command, known: known) == withNames, "\(text)")
+        #expect(policy.wait(for: text, mode: .command) == without, "\(text)")
+    }
+    #expect(policy.wait(for: "click save", mode: .dictation, known: known) == .long)   // dictated words
 }

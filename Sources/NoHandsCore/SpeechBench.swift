@@ -31,6 +31,8 @@ public struct SpeechPhrase: Codable, Equatable, Sendable {
     public var focused: Bool?
     /// Phrases routed first, not spoken ("scratch that" needs something to scratch).
     public var after: [String]?
+    /// The names at hand when it is said (elements on screen, apps, menu items), for the known-target close (NH-218).
+    public var known: KnownTargets.Names? = nil
 
     public init(text: String, expect: SpeechExpect, family: String, mode: Mode? = nil, app: String? = nil,
                 focused: Bool? = nil, after: [String]? = nil) {
@@ -54,6 +56,7 @@ public struct SpeechCorpusEntry: Codable, Equatable, Sendable {
     public var app: String?
     public var focused: Bool?
     public var after: [String]?
+    public var known: KnownTargets.Names? = nil
     /// The `say` voice, or "own" for a recording.
     public var voice: String
     /// Words a minute; nil when unknown (a recording).
@@ -72,6 +75,7 @@ public struct SpeechCorpusEntry: Codable, Equatable, Sendable {
         app = phrase.app
         focused = phrase.focused
         after = phrase.after
+        known = phrase.known
         self.voice = voice
         self.rate = rate
         self.snr = snr
@@ -79,7 +83,9 @@ public struct SpeechCorpusEntry: Codable, Equatable, Sendable {
     }
 
     public var phrase: SpeechPhrase {
-        SpeechPhrase(text: text, expect: expect, family: family, mode: mode, app: app, focused: focused, after: after)
+        var p = SpeechPhrase(text: text, expect: expect, family: family, mode: mode, app: app, focused: focused, after: after)
+        p.known = known
+        return p
     }
 }
 

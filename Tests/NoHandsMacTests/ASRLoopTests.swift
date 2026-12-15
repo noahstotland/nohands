@@ -127,3 +127,36 @@ private func drive(_ jobs: [VoicePipeline.ASRJob], replies: [Result<String, Erro
         #expect(r.partials.map { !$0.stable.isEmpty } == row.stops, "\(row.name)")
     }
 }
+
+@Test func abandonedSpeechClearsItsRowAfterAQueuedPartialAndADroppedUtteranceReleasesAWaitingMerge() async throws {
+    let rows = OSAllocatedUnfairLock<[String]>(initialState: [])
+    let (out, cont) = AsyncStream<String>.makeStream(bufferingPolicy: .unbounded)
+    let merge = MergeBuffer(merger: UtteranceMerger(windowMs: 20, unfinishedWindowMs: 20), isComplete: { _, _ in false },
+                            onHold: { t in rows.withLock { $0.append(t) } }, emit: { t, _ in cont.yield(t) })
+    // A partial still queued when the VAD gave the speech up opens its row; the abandon, queued after it, clears it.
+    let queue = PipelineQueue<VoicePipeline.ASRJob>(capacity: 10)
+    queue.push(job(.partial, chunks: 1, voiced: 1), .latest)
+    queue.push(job(.abandoned, chunks: 0, voiced: 0), .keep)
+    queue.finish()
+    await VoicePipeline.runASR(queue, transcriber: ScriptedTranscriber([.success("click the")]), merge: merge)
+    #expect(rows.withLock { $0 } == ["click the", ""])
+    // Words held while more speech came, whose closed utterance the recognizer queue dropped: released after their
+    // window, not after the 20 s safety timeout.
+    await merge.transcript("click the", trace: LatencyTrace())
+    await merge.speechStarted()
+    await VoicePipeline.recognizerDropped([job(.full, chunks: 2, voiced: 2)], merge: merge)
+    try await Task.sleep(for: .milliseconds(150))
+    cont.finish()
+    var emitted: [String] = []
+    for await text in out { emitted.append(text) }
+    #expect(emitted == ["click the"])
+}
+
+@Test func speechTooShortToTranscribeNeverPushesAClosedUtteranceOutOfTheRecognizerQueue() {
+    var queue = BoundedQueue<VoicePipeline.ASRJob>(capacity: 4, hardLimit: 8)   // the pipeline's
+    _ = queue.push(job(.full, chunks: 2, voiced: 2), VoicePipeline.queuePriority(.full))   // say, a stop
+    var dropped: [VoicePipeline.ASRJob] = []
+    for id in 2...12 { dropped += queue.push(job(.abandoned, chunks: 0, voiced: 0, id: id), VoicePipeline.queuePriority(.abandoned)) }
+    #expect(queue.popFirst()?.kind == .full)
+    #expect(dropped.count == 8 && dropped.allSatisfy { $0.kind == .abandoned })
+}

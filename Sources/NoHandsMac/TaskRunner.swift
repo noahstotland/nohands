@@ -55,6 +55,8 @@ public enum TaskOutcome: Equatable, Sendable {
     let observer: ScreenObserver
     /// The front app's bundle ID for the shortcut guard (NH-210); tests may pin it.
     var frontmostBundleID: @MainActor () -> String? = { FrontmostApp.shared.bundleID }
+    /// The installed packs, whose guarded chords the shortcut check reads in task steps (NH-210); set by `VoicePipeline.setPacks`.
+    var packs: PackSet = .builtIns
     let overlay: any OverlayPresenting
     /// Takes the vision fallback's picture; nil (flag off, local backend) means no step ever gets one.
     let screenshots: (any ScreenshotProviding)?
@@ -566,7 +568,7 @@ public enum TaskOutcome: Equatable, Sendable {
         let points = pointVerdict(actions, labels: labels, goal: goal, pointer: pointer)
         if case .refuse(let why) = points { return .acted(failure: why, ms: 0) }
         if let verb = Self.joined(IrreversibleGuard.held(actions, labels: labels, goal: goal, overlay: overlay.state, cursor: pointer,
-                                                         app: frontmostBundleID()), points) {
+                                                         app: frontmostBundleID(), packs: packs), points) {
             onStatus?(.running("step \(n) · say yes to \(verb)"))
             onPrompt?(.confirm(verb: verb))
             let reply = await awaitAnswer(.confirm, timeout: Self.answerTimeout)
@@ -582,7 +584,7 @@ public enum TaskOutcome: Equatable, Sendable {
             let freshPoints = pointVerdict(actions, labels: fresh, goal: goal, pointer: pointer)
             if case .refuse = freshPoints { return .acted(failure: ActionExecutor.elementChanged, ms: 0) }
             let again = Self.joined(IrreversibleGuard.held(actions, labels: fresh, goal: goal, overlay: overlay.state, cursor: pointer,
-                                                           app: frontmostBundleID()), freshPoints)
+                                                           app: frontmostBundleID(), packs: packs), freshPoints)
             let asked = Set((again ?? "").components(separatedBy: " and ")).subtracting([""])
             guard Self.sameLabels(actions, old: labels, fresh: fresh, overlay: overlay.state), asked.isSubset(of: confirmed) else {
                 return .acted(failure: ActionExecutor.elementChanged, ms: 0)
