@@ -29,6 +29,9 @@ private let searchScreens = [0: RouteScreens(before: home, after: withGo), 1: Ro
     let openScreens = [0: RouteScreens(before: home, after: results), 1: RouteScreens(before: results, after: watching)]
     let unchanged = [0: searchScreens[0]!, 1: RouteScreens(before: withGo, after: withGo)]
     func with(_ i: Int, _ f: (inout StepRecord) -> Void) -> [StepRecord] { var h = searchHistory; f(&h[i]); return h }
+    let wiki = screen(results.elements, title: "Red_Pandas - Clipbox", url: "https://clipbox.com/wiki/Red_Pandas")
+    let item = screen(withGo.elements, url: "https://clipbox.com/item/123"), other = screen(results.elements, title: results.windowTitle, url: "https://clipbox.com/item/456")
+    let appearedLink = RouteCheck(kind: .appeared, text: "{0} at play", role: "AXLink")
     // (case, goal, history, screens, the pattern and the checks; nil when nothing compiles)
     let table: [(String, String, [StepRecord], [Int: RouteScreens], ([String], [RouteCheck])?)] = [
         ("typed text is a slot", searchGoal, searchHistory, searchScreens,
@@ -36,6 +39,12 @@ private let searchScreens = [0: RouteScreens(before: home, after: withGo), 1: Ro
                                                 RouteCheck(kind: .url, text: "clipbox.com/results")])),
         ("a query value is a slot", "find red pandas on clipbox", openThenClick, openScreens,
          (["find", "{0}", "on", "clipbox"], [RouteCheck(kind: .url, text: "clipbox.com/results"), RouteCheck(kind: .mediaPlaying)])),
+        ("a slot in another spelling is not a check", searchGoal, searchHistory, [0: searchScreens[0]!, 1: RouteScreens(before: withGo, after: wiki)],
+         (["search", "clipbox", "for", "{0}"], [RouteCheck(kind: .appeared, text: "Go", role: "AXButton"), appearedLink])),
+        ("a page check that held before is not a check", searchGoal, searchHistory, [0: searchScreens[0]!, 1: RouteScreens(before: item, after: other)],
+         (["search", "clipbox", "for", "{0}"], [RouteCheck(kind: .appeared, text: "Go", role: "AXButton"), RouteCheck(kind: .title, text: "{0} - Clipbox")])),
+        ("a typed value with a joining word", "search clipbox for salt and pepper",
+         [searchHistory[0], StepRecord(intent: "type", actions: [.typeText("salt and pepper")])], searchScreens, nil),
         ("typed text not in the goal", "search clipbox", searchHistory, searchScreens, nil),
         ("a step failed", searchGoal, with(1) { $0.failure = "no field" }, searchScreens, nil),
         ("a question was asked", searchGoal, searchHistory + [StepRecord(intent: "which?", actions: [], userAnswer: "first")], searchScreens, nil),

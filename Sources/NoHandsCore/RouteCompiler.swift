@@ -31,8 +31,10 @@ public enum RouteCompiler {
             if let span = span(of: value, in: words), !spans.contains(span) { spans.append(span) }
         }
         spans.sort { $0.lowerBound < $1.lowerBound }
+        // A recorded value with a joining word could never replay (`RouteMatcher.fits`), so it is not saved.
         guard spans.count <= CompiledRoute.maxSlots,
-              zip(spans, spans.dropFirst()).allSatisfy({ $0.upperBound < $1.lowerBound }) else { return nil }
+              zip(spans, spans.dropFirst()).allSatisfy({ $0.upperBound < $1.lowerBound }),
+              spans.allSatisfy({ RouteMatcher.joiners.isDisjoint(with: words[$0].map(\.norm)) }) else { return nil }
         let slots = Slots(values: spans.map { words[$0].map(\.raw).joined(separator: " ") },
                           norms: spans.map { words[$0].map(\.norm) })
         var pattern: [String] = []
@@ -101,7 +103,9 @@ public enum RouteCompiler {
         /// Whether `s` (already templated) still holds a word of a slot's value, spelled some other way
         /// (`Red_Pandas`, `red-pandas`): kept, it would store the value and fail for every other one.
         func leaks(_ s: String) -> Bool {
-            let slotWords = Set(norms.joined().filter { $0.count >= 3 })
+            // Split as screen text is, and without filler such as "the", which says nothing about what was typed.
+            let slotWords = RouteCompiler.words(norms.joined().joined(separator: " "))
+                .filter { $0.count >= 3 && !RouteMemory.filler.contains($0) }
             return !slotWords.isDisjoint(with: RouteCompiler.words(s))
         }
     }
@@ -154,7 +158,12 @@ public enum RouteCompiler {
             let found: RouteTarget?
             switch t {
             case .label(let n): found = Self.target(number: n, on: o, slots: slots)
-            case .element(let name): found = first ? Self.target(named: name, on: o, slots: slots) : nil
+            case .element(let name):
+                // A name the goal allows on the menu bar is left to the menu bar by `ElementNames.bind`.
+                let toMenuBar = LabelAssigner.find(named: name, in: MenuBarGuard.items(o.menuBarTitles)).map {
+                    MenuBarGuard.allows(title: $0.title, goal: goal.joined(separator: " "))
+                } ?? false
+                found = first && !toMenuBar ? Self.target(named: name, on: o, slots: slots) : nil
             default: return nil
             }
             return found.map { RouteAction(.click, target: $0, button: button, count: count) }

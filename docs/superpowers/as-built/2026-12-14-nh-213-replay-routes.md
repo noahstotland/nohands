@@ -25,3 +25,6 @@
   - a later click by name;
   - any harness action naming its element (`.named`).
 - **Fixed names.** An app name, menu path, surface item or option that holds a slot's value means no compiled route. The spec had them templated.
+- **Joining words when recording.** A task whose typed value holds a joining word (`salt and pepper`) is not compiled, since it could never replay.
+- **Clicks by name and the menu bar.** A first click by name that `ElementNames.bind` would leave to the menu bar is not compiled. That happens when the goal allows a menu-bar item with that name.
+- **Slot words and filler.** The check for slot words in other spellings ignores filler words such as `the`, and splits at anything that is not a letter or digit, the same way as screen text.
