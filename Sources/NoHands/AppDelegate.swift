@@ -40,6 +40,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let openConfigItem = NSMenuItem(title: "Open config.json…", action: #selector(openConfig), keyEquivalent: "")
     private let enrollItem = NSMenuItem(title: "Enroll My Voice…", action: #selector(enrollVoice), keyEquivalent: "")
     private let deleteVoiceItem = NSMenuItem(title: "Delete Voice Print", action: #selector(deleteVoicePrint), keyEquivalent: "")
+    private let setupItem = NSMenuItem(title: "Setup Assistant…", action: #selector(openSetupAssistant), keyEquivalent: "")
+    /// The first-run window (NH-237); listening waits while it is open.
+    private var setupAssistant: SetupAssistantController?
+    private var setupOpen = false
+    private var pausedForSetup = false
+    /// The speech model, started early while the assistant is open so it is downloaded by the time it closes.
+    private var preparedTranscriber: Task<ParakeetTranscriber, any Error>?
     /// The enrolled voice (NH-220), read at launch; nil means every voice is heard, as before.
     private var voicePrint: VoicePrint?
     private var enrolling = false
@@ -132,7 +139,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         claudeItem.isEnabled = false
         claudeUsageItem.isEnabled = false
         claudeUsageItem.isHidden = true
-        for item in [viewLogsItem, checkClaudeItem, localModelItem, pauseItem, retryItem, accessibilityItem, screenRecordingItem, micItem, loginItem, claudeKeyItem, openConfigItem, enrollItem, deleteVoiceItem] { item.target = self }
+        for item in [viewLogsItem, checkClaudeItem, localModelItem, pauseItem, retryItem, accessibilityItem, screenRecordingItem, micItem, loginItem, claudeKeyItem, openConfigItem, enrollItem, deleteVoiceItem, setupItem] { item.target = self }
         let title = NSMutableAttributedString(string: "● ", attributes: [.foregroundColor: NSColor.systemRed])
         title.append(NSAttributedString(string: "Grant Accessibility…"))
         accessibilityItem.attributedTitle = title
@@ -170,7 +177,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         rebuildRecentMenu()
         for item in [stateItem, configItem, NSMenuItem.separator(), transcriptItem, recentItem, viewLogsItem, localModelItem, harnessItem, claudeItem, claudeUsageItem, taskScreenshotsItem, checkClaudeItem, NSMenuItem.separator(),
                      pauseItem, retryItem, accessibilityItem, screenRecordingItem, micItem, NSMenuItem.separator(), loginItem, statusBarItem, speakItem, enrollItem, deleteVoiceItem, packsItem, backendItem, claudeKeyItem, openConfigItem,
-                     NSMenuItem.separator(), quit] {
+                     NSMenuItem.separator(), setupItem, quit] {
             menu.addItem(item)
         }
         statusItem.menu = menu
@@ -767,6 +774,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 PipelineLog.warning("enrollment failed", detail: "\(error)")
                 overlay.showHUD("couldn't record: allow the microphone in Settings", duration: .seconds(4))
             }
+            // Enrollment ending while the assistant is open hands the pause to it, so listening stays off.
+            if resume, setupOpen {
+                pausedForSetup = true
+                return
+            }
             guard resume, let pipeline else {
                 if pipeline == nil { DispatchQueue.main.async { [weak self] in self?.startPipelineIfReady() } }   // after `enrolling` clears
                 return
@@ -919,6 +931,112 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSApp.terminate(nil)
     }
 
+    // MARK: - setup assistant (NH-237)
+
+    @objc private func openSetupAssistant() { showSetupAssistant() }
+
+    /// Opens the assistant (or brings it forward). Listening pauses while it is open, so dictation can't type into the
+    /// key field and a spoken "press return" can't press its buttons; a pipeline not yet started waits for it to close.
+    private func showSetupAssistant(at start: SetupStep? = nil) {
+        setupOpen = true
+        holdListeningForSetup()
+        if pipeline == nil { _ = speechModel() }
+        let controller = setupAssistant ?? SetupAssistantController()
+        setupAssistant = controller
+        controller.onClose = { [weak self] in self?.setupClosed() }
+        controller.show(start: start, hooks: setupHooks())
+    }
+
+    /// While the assistant is open, listening stays off as a user pause that is handed back when it closes. Runs when it
+    /// opens and when a pipeline finishes starting meanwhile; enrollment hands over its own pause, and the Accessibility
+    /// resume already waits while `userPaused` is set.
+    private func holdListeningForSetup() {
+        guard setupOpen, let pipeline, !userPaused, !enrolling else { return }
+        pipeline.pause()
+        userPaused = true
+        pausedForSetup = true
+        refresh()
+    }
+
+    private func setupClosed() {
+        setupOpen = false
+        if pausedForSetup {
+            pausedForSetup = false
+            if userPaused { togglePause() }
+        }
+        // A start that failed before (offline at launch, say) gets another go: the assistant may have fetched the model.
+        if pipeline == nil, !pipelineStarting { errorText = nil }
+        refresh()
+        startPipelineIfReady()
+    }
+
+    private func setupHooks() -> SetupHooks {
+        SetupHooks(
+            config: { [unowned self] in config },
+            saveClaudeKey: { [unowned self] key in
+                try ConfigFile.saveAnthropicKey(key, at: ConfigFile.defaultURL)
+                // Applied at once: the pipeline is built (or switched, below) from this config.
+                config.anthropicAPIKey = key
+                fileHasKey = true
+                keySavedThisSession = false
+                lastClaudeCheck = nil
+                PipelineLog.info("Claude key saved to config.json from setup")
+            },
+            chooseBackend: { [unowned self] choice in
+                do { try ConfigFile.saveIntentBackend(choice, at: ConfigFile.defaultURL) } catch {
+                    PipelineLog.warning("couldn't save the model choice from setup", detail: "\(error)")
+                }
+                config.intentBackend = choice == .claude ? .claude : .local
+                if let pipeline { switchPipelineBackend(pipeline) }
+                PipelineLog.info("intent backend: \(Self.backendName(config.effectiveBackend))")
+                refresh()
+                refreshLocalModel()
+            },
+            speechReady: { [unowned self] in
+                if pipeline != nil { return true }
+                do {
+                    _ = try await speechModel().value
+                    return true
+                } catch {
+                    preparedTranscriber = nil
+                    PipelineLog.warning("speech model download failed during setup", detail: "\(error)")
+                    return false
+                }
+            },
+            finish: { [unowned self] startAtLogin in
+                UserDefaults.standard.set(true, forKey: SetupDefaults.completed)
+                if startAtLogin, LoginItem.state == .notRegistered {
+                    do { try LoginItem.register() } catch {
+                        PipelineLog.warning("couldn't turn on Start at Login from setup", detail: "\(error)")
+                    }
+                }
+                setupAssistant?.close()
+            })
+    }
+
+    /// The speech model load, shared by the assistant (which starts it early) and the pipeline start.
+    private func speechModel() -> Task<ParakeetTranscriber, any Error> {
+        if let preparedTranscriber { return preparedTranscriber }
+        let version = config.asrModelVersion
+        let task = Task { try await ParakeetTranscriber(version: version) }
+        preparedTranscriber = task
+        return task
+    }
+
+    /// After a move from the disk image, the new copy ejects it once the old instance (which ran from it) has quit.
+    private func ejectMovedDiskImage() {
+        let defaults = UserDefaults.standard
+        guard let volume = defaults.string(forKey: SetupDefaults.ejectVolume) else { return }
+        defaults.removeObject(forKey: SetupDefaults.ejectVolume)
+        guard volume.hasPrefix("/Volumes/"), !volume.dropFirst(9).contains("/") else { return }
+        Task {
+            try? await Task.sleep(for: .seconds(3))
+            do { try NSWorkspace.shared.unmountAndEjectDevice(at: URL(fileURLWithPath: volume)) } catch {
+                PipelineLog.info("left the NoHands disk image mounted", detail: "\(error)")
+            }
+        }
+    }
+
     // MARK: - startup
 
     private func loadConfig() {
@@ -951,8 +1069,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func bootstrap() async {
         loadConfig()
         commandLog.isRecording = config.commandLog
-        micGranted = await Permissions.requestMicrophone()
-        _ = Permissions.accessibilityGranted(prompt: true)
+        let defaults = UserDefaults.standard
+        // A copy that the assistant just moved into Applications carries on from the page it stopped at.
+        let resume = defaults.string(forKey: SetupDefaults.resumeStep).flatMap(SetupStep.init(rawValue:))
+        defaults.removeObject(forKey: SetupDefaults.resumeStep)
+        ejectMovedDiskImage()
+        micGranted = Permissions.microphoneStatus() == .granted
+        if resume != nil || SetupFlow.showOnLaunch(completed: defaults.bool(forKey: SetupDefaults.completed), micGranted: micGranted,
+                                                   accessibilityGranted: Permissions.accessibilityGranted(prompt: false)) {
+            // The assistant asks for each permission with an explanation, instead of the bare prompts at launch.
+            showSetupAssistant(at: resume)
+        } else {
+            micGranted = await Permissions.requestMicrophone()
+            _ = Permissions.accessibilityGranted(prompt: true)
+        }
         // Shown after the permission prompts so it is not buried; it also stays in the menu.
         if configInvalid { overlay.showHUD("config.json invalid: using defaults", duration: .seconds(4)) }
         refresh()
@@ -996,14 +1126,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func startPipelineIfReady() {
-        guard pipeline == nil, !pipelineStarting, !enrolling, errorText == nil, micGranted,
+        guard pipeline == nil, !pipelineStarting, !enrolling, !setupOpen, errorText == nil, micGranted,
               Permissions.accessibilityGranted(prompt: false) else { return }
         pipelineStarting = true
         overlay.showHUD("loading speech model…", duration: .seconds(3))
         Task {
             defer { pipelineStarting = false; refresh() }
             do {
-                let transcriber = try await ParakeetTranscriber(version: config.asrModelVersion)
+                let transcriber = try await speechModel().value
+                preparedTranscriber = nil
                 // The menu can switch backend while the speech model loads; remember which one the pipeline starts on.
                 let builtBackend = config.effectiveBackend
                 let resolver = makeResolver()
@@ -1037,11 +1168,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 p.onError = { [weak self] message in self?.errorText = message; self?.refresh() }
                 try await p.start()
                 pipeline = p
+                holdListeningForSetup()
                 PipelineLog.info("intent backend: \(Self.backendName(builtBackend))")
                 if config.effectiveBackend != builtBackend { switchPipelineBackend(p) }
                 schedulePoll(every: 5)
                 overlay.showHUD("NoHands is listening", duration: .seconds(2))
             } catch {
+                preparedTranscriber = nil
                 PipelineLog.error("failed to start pipeline", detail: "\(error)")
                 errorText = "start failed"
                 overlay.showHUD("failed to start: \(error.localizedDescription)", duration: .seconds(5))

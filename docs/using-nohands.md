@@ -28,7 +28,7 @@ Build from an up-to-date `main` (`scripts/bundle.sh` warns when behind `origin/m
 CODESIGN_IDENTITY="Apple Development: Your Name (TEAMID)" scripts/bundle.sh
 ```
 
-The app is not sandboxed and is signed without the hardened runtime, so it needs no entitlement to send Apple Events. A later build signed with `--options runtime` (for notarization) must pass an entitlements file with `com.apple.security.automation.apple-events` set to true to `codesign`, or a dark-mode phrase fails as denied without a prompt. Under `swift run` there is no app bundle: the Automation prompt names the terminal.
+The app is not sandboxed. `scripts/bundle.sh` signs it without the hardened runtime, so it needs no entitlement to send Apple Events. `scripts/make-installer.sh` signs with the hardened runtime and passes `Resources/NoHands.entitlements` (microphone and Apple Events) to `codesign`. Any other hardened build must pass the same file, or the microphone and the dark-mode phrases fail as denied without a prompt. Under `swift run` there is no app bundle: the Automation prompt names the terminal.
 
 **Speak Feedback:** a submenu with Off, Outcomes and All (the current one ticked). Off, the default, says nothing. Outcomes says how a task, macro or rewrite ended (`Done: open the menu.`, `Stuck: no Raptors game listed.`); All adds the model's questions and `Say yes to …`, and reads out what a task read. It applies at once and is saved to `config.json`. `spoken feedback on`, `spoken feedback all` and `spoken feedback off` do the same by voice. Say `stop` to cut it off, or just give the next command. See [Configuration](configuration.md) and [Privacy](privacy.md).
 

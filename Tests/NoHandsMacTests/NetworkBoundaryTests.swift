@@ -32,5 +32,7 @@ private func swiftFiles() -> [(path: String, text: String)] {
     #expect(mentioning(["URLSession", "URLRequest", "NWConnection", "import Network", "CFNetwork"], in: core).isEmpty, "NoHandsCore")
     #expect(mentioning(["URLSession"], in: files) == ["NoHandsMac/ClaudeConnectionCheck.swift", "NoHandsMac/OllamaClient.swift", "NoHandsMac/TextRewriter.swift",
                                                        "NoHandsMac/OllamaIntentResolver.swift", "NoHandsMac/IntentHTTP.swift", "NoHandsMac/ClaudeIntentResolver.swift",
-                                                       "NoHandsMac/PackFetcher.swift"], "URLSession users")
+                                                       "NoHandsMac/PackFetcher.swift",
+                                                       // The Setup Assistant's Ollama download, on a button click only (NH-237).
+                                                       "NoHandsMac/OllamaInstaller.swift"], "URLSession users")
 }
