@@ -24,19 +24,31 @@ extension ActionExecutor {
     /// The elements for `show numbers` and `click <name>`: the kept read when `KeptRead.mayServe` holds, else a fresh
     /// walk (which is kept in turn). `kept` says which one it was.
     func lookupElements() async -> (elements: [UIElementInfo], kept: Bool) {
+        if let k = servableKeptRead() {
+            PipelineLog.info("lookup: kept read (\(k.elements.count) elements)")
+            return (k.elements, true)
+        }
+        return (await freshElements(), false)
+    }
+
+    /// The kept read when `KeptRead.mayServe` holds now, else nil.
+    func servableKeptRead() -> KeptLookup? {
         // The user's own last key press, click or scroll (nil without a reader: the CLI, tests). An unreadable clock
         // (NaN) counts as input just now: read again.
         let inputAgoMs = hardware.map { h in
             InputKind.allCases.map { h.secondsSince($0) }.map { $0.isNaN ? 0 : $0.isFinite ? Int(min(max($0, 0), 1e6) * 1000) : Int.max }
                 .min() ?? Int.max
         }
-        if let watcher, let k = keptRead,
-           KeptRead.mayServe(k.stamp, log: watcher.log(), frontmost: watcher.frontmostPID(), nowMs: watcher.nowMs(),
-                             sameScreens: k.screens == ax.screenRectsCG(), inputAgoMs: inputAgoMs) {
-            PipelineLog.info("lookup: kept read (\(k.elements.count) elements)")
-            return (k.elements, true)
-        }
-        return (await freshElements(), false)
+        guard let watcher, let k = keptRead,
+              KeptRead.mayServe(k.stamp, log: watcher.log(), frontmost: watcher.frontmostPID(), nowMs: watcher.nowMs(),
+                                sameScreens: k.screens == ax.screenRectsCG(), inputAgoMs: inputAgoMs) else { return nil }
+        return k
+    }
+
+    /// The element names of the kept read while it may serve, for acoustic scoring (NH-219); empty otherwise. Never
+    /// walks the screen: no read is kept unless a spoken lookup made one.
+    func keptNames() -> [String] {
+        servableKeptRead()?.elements.map(\.title).filter { !$0.isEmpty } ?? []
     }
 
     /// Keeps a walk stamped before it began, unless no stamp was allowed or another app came in front during it.

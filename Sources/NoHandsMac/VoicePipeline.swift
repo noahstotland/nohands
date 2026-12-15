@@ -45,6 +45,8 @@ import NoHandsCore
     private let config: AppConfig
     private let attention: AttentionGate
     private let transcriber: any Transcribing
+    /// Acoustic scoring of short commands (NH-219), when `acousticScoring` is on.
+    private var acoustic: AcousticRescorer?
     /// nil when there is no resolver (LLM off): such utterances only show a hint.
     /// A `var` so the app can change backend live (see `switchBackend`). While a task runs it stays the runner running
     /// it, so a stop phrase always reaches that runner; a new one waits in `pendingRunner`.
@@ -256,6 +258,21 @@ import NoHandsCore
             self.publishStatus()
         }
         executor.onSpokenFeedbackChange = { [weak self] level in self?.spokenFeedbackRequested(level) }
+        if config.acousticScoring {
+            let mergeGrammar = self.mergeGrammar
+            acoustic = AcousticRescorer(
+                margins: config.acousticMargins, grammar: { mergeGrammar.withLock { $0 } }, macros: config.macros,
+                context: { [weak self] in await self?.acousticContext() ?? AcousticContext(mode: .sleep) },
+                notice: { [weak self] message in Task { @MainActor in self?.onNotice?(message) } })
+        }
+    }
+
+    /// What acoustic scoring chooses among now: the mode, the front app, the kept read's names while it may serve,
+    /// app names, the user's vocabulary, and whether a task runs.
+    private func acousticContext() -> AcousticContext {
+        AcousticContext(mode: modeMachine.mode, frontmost: frontmostBundleID(), screenNames: executor.keptNames(),
+                        appNames: AppNames.current(), vocabulary: config.vocabulary.entries.map(\.say),
+                        taskRunning: isTaskActive)
     }
 
     /// Looks pack phrases up in `packs` from the next utterance on. An utterance already being routed finishes on the
@@ -342,11 +359,13 @@ import NoHandsCore
     /// segment. Internal so tests can drive it with a fake transcriber. Every transcript goes through `vocabulary`
     /// before anything else sees it, except a stop or a mode phrase, which is passed on as heard (`Vocabulary.rewrite`).
     /// With `partials` on, partial, pause and early passes go to `onPartial` (the stop fast path) and the merge buffer's
-    /// listening row; partial decode times set `cadence`. Passes run only within the ledger's early limit (4 s of an
+    /// listening row; partial decode times set `cadence`. `rescore` (acoustic scoring) may replace a closed utterance's
+    /// transcript with a candidate phrase the audio supports. Passes run only within the ledger's early limit (4 s of an
     /// open utterance): longer speech shows its words when it ends, and a stop in it takes the normal path.
     nonisolated static func runASR(_ jobs: PipelineQueue<ASRJob>, transcriber: any Transcribing, merge: MergeBuffer,
                                    vocabulary: Vocabulary = Vocabulary(), attention: AttentionGate = .off,
                                    cadence: OSAllocatedUnfairLock<PartialCadence>? = nil, partials: Bool = true,
+                                   rescore: (@Sendable (String, [Float]) async -> String)? = nil,
                                    onPartial: @escaping @Sendable (PartialTranscript, LatencyTrace) -> Void = { _, _ in }) async {
         func corrected(_ heard: String) -> String { vocabulary.rewrite(heard, attention: attention) }
         var ledger = EarlyCloseLedger()
@@ -402,7 +421,8 @@ import NoHandsCore
                     continue
                 }
                 do {
-                    let text = corrected(try await transcriber.transcribe(audio))
+                    var text = corrected(try await transcriber.transcribe(audio))
+                    if let rescore, !text.isEmpty { text = await rescore(text, audio) }   // acoustic scoring (NH-219)
                     trace.asrDone = .now
                     if text.isEmpty {
                         await merge.speechAbandoned()
@@ -493,6 +513,13 @@ import NoHandsCore
         }
 
         let transcriber = self.transcriber
+        let rescore: (@Sendable (String, [Float]) async -> String)?
+        if let acoustic {
+            Task.detached { _ = AppNames.installed; await acoustic.load() }
+            rescore = { @Sendable text, audio in await acoustic.rescore(text, audio: audio).text }
+        } else {
+            rescore = nil
+        }
 
         let shortPauseMs = config.shortPauseMs
         let cadence = OSAllocatedUnfairLock(initialState: PartialCadence())
@@ -519,7 +546,7 @@ import NoHandsCore
         }
         let asrTask = Task.detached {
             await Self.runASR(utterances, transcriber: transcriber, merge: merge, vocabulary: vocabulary, attention: attention,
-                              cadence: cadence, partials: partials, onPartial: { [weak self] partial, trace in
+                              cadence: cadence, partials: partials, rescore: rescore, onPartial: { [weak self] partial, trace in
                                   Task { @MainActor in self?.partialHeard(partial, trace: trace) }
                               })
             jobs.finish()
