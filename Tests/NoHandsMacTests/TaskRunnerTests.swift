@@ -1388,6 +1388,12 @@ private final class Sleeps: @unchecked Sendable {
         #expect(claimed?.screenChanged != nil, "\(name)")
         #expect(r.resolver.requests[1].step == min(2, maxSteps), "\(name)")
     }
+    // The same actions aimed at a label that now names something else are a new step: they run, and are checked again.
+    let renamed = rig(FakeResolver([claim]), confirmDone: true)
+    let ax = renamed.ax
+    renamed.resolver.onResolve = { @Sendable n in if n == 1 { await MainActor.run { ax.elements = [el(1, "Search")] } } }
+    #expect(await renamed.runner.run(goal: "reload the page", mode: .command) == .done("reloaded"))
+    #expect(renamed.resolver.requests.count == 3 && renamed.input.calls.filter { $0.hasPrefix("click") }.count == 2)
 }
 
 @MainActor @Test func goingBackAndForthBetweenTwoBatchesEndsTheTask() async {

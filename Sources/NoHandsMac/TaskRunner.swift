@@ -223,7 +223,7 @@ public enum TaskOutcome: Equatable, Sendable {
         var askedAgainForMedia = false
         var badReplies = 0
         /// A step that said `done` with actions, waiting for the next reply to confirm it: its intent and readings.
-        var claimed: (intent: String, actions: [Action], readings: [String])?
+        var claimed: (intent: String, actions: [Action], labels: [Int: UIElementInfo], readings: [String])?
         // Observe once. Settle first only when that walk just exposed a Chromium page tree (it fills in ~0.5 s
         // later); otherwise the screen is already what the user sees and the model is asked at once.
         _ = observer.didJustExpose()   // clear a flag left over from a walk after the previous task's last step
@@ -337,17 +337,21 @@ public enum TaskOutcome: Equatable, Sendable {
                 badReplies = 0
                 modelMs = Self.ms(asked.duration(to: now()))
             }
-            // The reply right after a claimed `done`: `done` with no actions confirms it, and so does `done` repeating the
-            // claimed actions, which are not run a second time (they may have sent a message); anything else refutes it and
-            // runs as an ordinary step. On the extra call past the cap only a confirmation ends well.
-            let confirming = claimed
-            claimed = nil
-            if let confirming, step.status == .done, !step.actions.isEmpty, step.actions == confirming.actions { step.actions = [] }
-            let confirms = step.status == .done && step.actions.isEmpty
-            if n > maxSteps, !confirms { return await finish(.stuck(Self.stepLimit)) }
             // A typed web address is opened instead, before anything records the step: History, repeat detection and
             // the task-tab mark all see the `open_url` that runs.
             step.actions = TypedAddressGuard.rewrite(step.actions, goal: goal)
+            // The reply right after a claimed `done`: `done` with no actions confirms it, and so does `done` repeating the
+            // claimed actions on the same targets (every label they use has the same title and role on this screen),
+            // which are not run a second time (they may have sent a message); anything else refutes it and runs as an
+            // ordinary step. On the extra call past the cap only a confirmation ends well.
+            let confirming = claimed
+            claimed = nil
+            if let confirming, step.status == .done, !step.actions.isEmpty, step.actions == confirming.actions,
+               Self.sameLabels(step.actions, old: confirming.labels, fresh: labels, overlay: overlay.state) {
+                step.actions = []
+            }
+            let confirms = step.status == .done && step.actions.isEmpty
+            if n > maxSteps, !confirms { return await finish(.stuck(Self.stepLimit)) }
             switch step.status {
             // An `ignore` after earlier steps already acted is the model giving up mid-task, not chatter.
             case .ignore: return await finish(.ignored, hud: n > 1 ? Self.stoppedHUD(step.intent) : nil)
@@ -496,7 +500,7 @@ public enum TaskOutcome: Equatable, Sendable {
                 if verdict == .confirm {
                     // Said done with actions: read the screen they left and ask once more before believing it.
                     record(StepRecord(intent: step.intent, actions: step.actions, targets: targets, claimedDone: true), names: titles)
-                    claimed = (step.intent, step.actions, readings)
+                    claimed = (step.intent, step.actions, labels, readings)
                     settleStart = beginSettle()
                     (observation, labels) = await settle(mode: mode, readings: readings, after: step.actions, found: found)
                     if !isCancelled { await annotateTabs(&observation) }

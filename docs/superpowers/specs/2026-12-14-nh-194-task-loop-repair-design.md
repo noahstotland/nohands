@@ -85,7 +85,7 @@ Also: a loop that alternates two batches (A, B, A, B) runs to the step cap, and 
   3. It asks once more (the next step) with the fresh screen and the note above.
 - What happens next depends on the reply:
   - `done` with no actions: confirmed. The finish line uses the claimed step's intent and readings.
-  - `done` with the same actions as the claimed step: also confirmed, and the actions are not run a second time (they may have sent a message).
+  - `done` with the same actions as the claimed step, aimed at labels that still have the same title and role: also confirmed, and the actions are not run a second time (they may have sent a message).
   - Anything else: it is handled as an ordinary step, so the claim is refuted and the task goes on.
 - A claim on the last step still gets its confirm call. On that extra call, anything but `done` with no actions ends `stuck: step limit reached`.
 - The media check (playback goals) still applies after an accepted `done`.
