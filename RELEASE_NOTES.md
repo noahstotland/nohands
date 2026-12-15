@@ -1,5 +1,11 @@
 # Release notes
 
+## 2026-12-15 Run Claude tasks as one conversation with tools, screenshots and streaming (NH-206) (#209)
+
+Merged 2026-12-15 04:15 UTC.
+
+Claude tasks now run as one continuous conversation and start acting while the reply is still streaming. **Screenshots are now on by default:** with Claude, each task step sends a picture of the focused window (never while a password field is active); before, pictures went only with `visionFallback`, which is off by default. Set `"taskScreenshots": false` to stop pictures and refuse point clicks (a close box clicked by point is otherwise stopped only by the prompt), or `"taskLoop": "classic"` for the old loop.
+
 ## 2026-12-15 show numbers and click by name answer from the kept read (NH-204) (#208)
 
 Merged 2026-12-15 03:49 UTC.
