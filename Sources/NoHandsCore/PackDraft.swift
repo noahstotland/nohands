@@ -85,7 +85,7 @@ public enum PackDraft {
 
     /// The bundle ID lowercased, anything but a letter or digit turned into `-`, runs collapsed, cut to 40, trailing `-`
     /// dropped: `com.apple.Safari` is `com-apple-safari`. A built-in pack's id gets `-custom`, a short one `app-` first.
-    static func id(for bundleID: String) -> String {
+    public static func id(for bundleID: String) -> String {
         var id = ""
         for c in bundleID.lowercased() {
             let kept = c.isASCII && (c.isLetter || c.isNumber)

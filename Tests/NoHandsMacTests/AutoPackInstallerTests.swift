@@ -46,3 +46,21 @@ private func installer(_ dir: URL, failing: Bool = false, calls: Calls = Calls()
     #expect(await auto.appCameToFront("com.apple.Notes") == .skipped && calls.count == 1)
     #expect((try PackStore(root: dir.appendingPathComponent("packs"), postsChanges: false).list()).isEmpty)
 }
+
+/// With nothing in the registry for the app, a made pack is installed once, and never again after the user removes it.
+@MainActor @Test func aMadePackIsInstalledOnceAndStaysRemoved() async throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("nohands-auto-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let store = PackStore(root: dir.appendingPathComponent("packs"), postsChanges: false)
+    let made = PackFile.encode(AppPack(id: PackDraft.id(for: "com.other"), name: "Other", bundleIDs: ["com.other"],
+                                       phrases: ["new thing": [.pressKey(KeyChord(.n, [.command]))]]))
+    let clock = OSAllocatedUnfairLock(initialState: Date(timeIntervalSince1970: 1_000_000))
+    let auto = AutoPackInstaller(store: store, fetchIndex: { RegistryIndex(serial: 1, packs: [notesEntry]) },
+                                 fetchPack: { _ in (notes, try PackFile.parse(notes)) }, makePack: { _ in made },
+                                 now: { clock.withLock { $0 } }, own: "com.nohands")
+    guard case .made(let pack) = await auto.appCameToFront("com.other") else { Issue.record("not made"); return }
+    #expect(try pack.id == "com-other" && store.list().map(\.id) == ["com-other"])
+    try store.remove("com-other")
+    clock.withLock { $0 = $0.addingTimeInterval(2 * AutoPacks.recheckAfter) }
+    #expect(try await auto.appCameToFront("com.other") == .nothingFound && store.list().isEmpty)
+}
