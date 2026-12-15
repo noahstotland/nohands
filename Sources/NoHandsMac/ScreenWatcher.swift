@@ -60,6 +60,7 @@ public final class ScreenWatcher: ScreenWatching {
         subscription.holds = max(0, subscription.holds + (held ? 1 : -1))
     }
 
+    /// A task is running (`holdFollowing`): the background follow waits.
     @MainActor public var isHeld: Bool { subscription.holds > 0 }
 
     /// True when the subscription was started just now (another app, or a retry).
