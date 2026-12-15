@@ -40,7 +40,7 @@ scripts/bundle.sh && open build/NoHands.app
 
 The first time, it asks whether to set up Ollama and the local model for natural-language commands. Press Enter to accept, and it runs `scripts/setup-local-model.sh` after the build (2-5 GB). It asks once per Mac and doesn't ask if the model is already there. `--local-model` or `--no-local-model` answers without asking.
 
-Build from an up-to-date `main`. The first build downloads and compiles [FluidAudio](https://github.com/FluidInference/FluidAudio), and the speech models download on first use. NoHands is a menu-bar app with no Dock icon. The menu bar shows `CMD`, `DICT` or `ZZZ` for the mode.
+Build from an up-to-date `main`. The first build downloads and compiles [FluidAudio](https://github.com/FluidInference/FluidAudio), and the speech models download on first use. NoHands is a menu-bar app with no Dock icon. The menu bar shows the mode: `Listening` (for commands), `Dictating`, `Asleep`, or `Paused`.
 
 A fresh install opens the **Setup Assistant** (also under **Setup Assistant…** in the menu). It asks for each permission below with an explanation, sets up Claude or the local model, and starts listening when you click **Start Using NoHands**. Without it:
 

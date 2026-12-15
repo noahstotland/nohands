@@ -114,7 +114,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: - menu
 
-    /// The bundled winking-face glyph as a template image, or the `mic` symbol when the PNGs are missing (an unbundled `swift run`).
+    /// The bundled no-hands bike rider glyph as a template image, or the `mic` symbol when the PNGs are missing (an unbundled `swift run`).
     private func menuBarImage() -> NSImage {
         guard let image = NSImage(named: "MenuBarIcon") else {
             return NSImage(systemSymbolName: "mic", accessibilityDescription: "NoHands") ?? NSImage()

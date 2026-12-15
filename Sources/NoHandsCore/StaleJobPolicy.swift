@@ -41,14 +41,13 @@ public enum MenuState: Equatable, Sendable {
         return paused ? .paused : .listening
     }
 
-    /// Menu-bar title text: mode label, prefixed with a pause glyph while paused.
+    /// Menu-bar title text: the mode in a plain word, or "Paused" while paused (whatever the mode).
     public static func title(mode: Mode, paused: Bool) -> String {
-        let label: String
+        if paused { return "Paused" }
         switch mode {
-        case .command: label = "CMD"
-        case .dictation: label = "DICT"
-        case .sleep: label = "ZZZ"
+        case .command: return "Listening"
+        case .dictation: return "Dictating"
+        case .sleep: return "Asleep"
         }
-        return paused ? "⏸ \(label)" : label
     }
 }
