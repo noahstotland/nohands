@@ -3,7 +3,7 @@
 **Date:** 2026-12-14
 **Status:** Shipped
 **Ticket:** [NH-200](https://github.com/noahstotland/nohands/issues/200)
-**Shipped:** in PR #201, as specified
+**Shipped:** in PR #201, with differences: [as-built](../as-built/2026-12-14-nh-200-notification-settle.md)
 
 ## Goal
 
