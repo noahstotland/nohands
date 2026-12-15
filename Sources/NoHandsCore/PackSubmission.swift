@@ -7,6 +7,12 @@ public enum PackSubmission {
     public static let repo = "noahstotland/nohands-packs"
     public static var owner: String { String(repo.split(separator: "/")[0]) }
 
+    /// `existing` config (nil means no file, treated as `{}`) with `submitPacks` set to `on` and nothing else changed:
+    /// the Packs menu's Share Packs I Make toggle (NH-257).
+    public static func configMerged(existing: Data?, on: Bool) throws -> Data {
+        try ConfigPatch.merged(existing: existing, key: "submitPacks", value: on)
+    }
+
     /// `packs/<id>-<version>.json`, the layout the registry's `build_index.py` requires.
     public static func path(_ pack: AppPack) -> String { "packs/\(pack.id)-\(pack.version).json" }
     public static func branch(_ pack: AppPack) -> String { "add-\(pack.id)-\(pack.version)" }
