@@ -145,6 +145,42 @@ import NoHandsCore
     /// Rows whose finish line has been said, so a row is spoken once.
     private var spokenRows: Set<Int> = []
 
+    // MARK: - Speaker check (NH-220)
+
+    /// Present only while a voice print is enrolled; without one nothing below runs.
+    private var voiceGate: VoiceGate?
+    /// The audio behind each transcript, recorded by the recognizer-job loop while the gate exists.
+    let speakerTap = SpeakerTap()
+    /// The embedding model, shared by every print set on this pipeline. The app shares its own; tests give a fake.
+    public var speakerEmbedder: any SpeakerEmbedding = SpeakerEmbedder()
+
+    /// Checks every finished utterance against `print` from now on (a stop always passes); nil turns the check off.
+    public func setVoicePrint(_ print: VoicePrint?) {
+        speakerTap.set(on: print != nil)
+        voiceGate = print.map { VoiceGate(print: $0, embedder: speakerEmbedder, thresholds: config.speakerThresholds, tap: speakerTap) }
+        if print != nil, let model = speakerEmbedder as? SpeakerEmbedder {
+            Task { do { try await model.load() } catch { PipelineLog.warning("speaker model not loaded yet", detail: "\(error)") } }
+        }
+    }
+
+    /// Another voice, or NoHands' own voice by sound, is dropped here (true): its row says so, the log line and the
+    /// command log entry carry no words, and NoHands keeps talking.
+    /// `row` is the listening row the merge window showed for these words, already taken off `listeningID` (so speech
+    /// heard while the check runs gets its own row).
+    private func voiceGateDrops(_ text: String, trace: LatencyTrace, row: Int?) async -> Bool {
+        guard let voiceGate else { return false }
+        let kind = SpeakerRule.commandClass(text, mode: modeMachine.mode, grammar: mergeGrammar.withLock { $0 },
+                                            attention: attention, macros: config.macros, frontmost: frontmostBundleID())
+        guard case .drop(let reason) = await voiceGate.verdict(for: trace, kind: kind, speaker: speaker) else { return false }
+        let note = reason == .ownVoice ? VoiceGate.ownVoiceText : VoiceGate.otherVoiceText
+        overlay.report(row ?? newPromptID(), text: "", status: .ignored(note))
+        PipelineLog.utterance(trace: trace, transcript: "", outcome: "ignore(\(note))", detail: "ignore(\(note))")
+        if reason == .otherVoice {
+            recordCommand(CommandLogEntry(date: Date(), phrase: "", resolver: .none, steps: [], outcome: .ignored(note), durationMs: 0))
+        }
+        return true
+    }
+
     /// Applies `level` from the next line on. Off cuts what is playing and drops the speaker.
     public func setSpeakLevel(_ level: SpeakLevel) {
         speakLevel = level
@@ -172,17 +208,16 @@ import NoHandsCore
         let voice = speaker ?? speakerFactory?() ?? FeedbackSpeaker(capture: { [weak self] in self?.mic })
         speaker = voice
         voice.speak(line)
+        voiceGate?.warmOwnVoice(voice)   // NH-220: NoHands' own voice print, made once, ready before its echo
         PipelineLog.info("spoke \(kind), \(line.count) chars", detail: line)
     }
 
-    /// What the user said while NoHands may be talking. A stop phrase cuts the speech and carries on to act as it
-    /// always does, before any echo check. Anything else that repeats the spoken line is NoHands' own voice heard back:
-    /// dropped (true). Anything else cuts the speech and is handled.
+    /// What the user said while NoHands may be talking. A stop phrase is never an echo. Anything else that repeats the
+    /// spoken line is NoHands' own voice heard back: dropped (true). `handle` cuts the speech for anything else, after
+    /// the speaker check.
     private func ownVoiceHeard(_ text: String, trace: LatencyTrace) -> Bool {
-        guard let speaker else { return false }
-        if attention.isStop(text) { speaker.cut(); return false }
+        guard let speaker, !attention.isStop(text) else { return false }
         guard SelfEcho.isEcho(transcript: text, utteranceEnd: trace.utteranceEnd ?? .now, spoken: speaker.current) else {
-            speaker.cut()
             return false
         }
         if let row = listeningID {   // the merge window showed the words: that row must not stay "listening"
@@ -495,11 +530,13 @@ import NoHandsCore
         let transcriber = self.transcriber
 
         let shortPauseMs = config.shortPauseMs
+        let speakerTap = self.speakerTap
         let cadence = OSAllocatedUnfairLock(initialState: PartialCadence())
         let vadTask = Task.detached {
             var front = SpeechFrontEnd(vad: vad, merge: merge, partials: partials, shortPauseMs: shortPauseMs, cadence: cadence)
             for await piece in chunks {
                 for job in await front.feed(piece).jobs {
+                    speakerTap.record(job)
                     let priority: BoundedQueue<ASRJob>.Priority
                     switch job.kind {
                     case .full: priority = .keep
@@ -649,8 +686,11 @@ import NoHandsCore
         }
         if ownVoiceHeard(text, trace: trace) { return }
         // The words the merge window was showing become this prompt's row; otherwise it gets a new one.
-        let job = Job(id: listeningID ?? newPromptID(), transcript: text, trace: trace, shown: listeningID != nil)
+        let row = listeningID
         listeningID = nil
+        if await voiceGateDrops(text, trace: trace, row: row) { return }
+        speaker?.cut()   // anything else, a stop included, is the user: NoHands stops talking
+        let job = Job(id: row ?? newPromptID(), transcript: text, trace: trace, shown: row != nil)
         if activeTask != nil { busy(job); return }
         if let pending = await process(job) { startTask(pending) }
     }
