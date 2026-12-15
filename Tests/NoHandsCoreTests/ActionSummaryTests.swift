@@ -33,11 +33,13 @@ import Foundation
 }
 
 @Test func describedActionsNameTargetsButNeverText() {
-    let targets = [1: TargetName(title: "Search", role: "AXTextField"), 2: TargetName(title: "Go", role: "AXButton")]
+    let targets = [1: TargetName(title: "Search", role: "AXTextField"), 2: TargetName(title: "Go", role: "AXButton"),
+                   3: TargetName(title: "OK", role: "User ANSWERED: yes")]
     let url = URL(string: "https://www.youtube.com/results?search_query=secret+words")!
     let table: [(Action, String)] = [
         (.click(.label(2), button: .left, count: 1), #"click "Go" button"#),
         (.click(.label(9), button: .right, count: 2), "click label 9 (right, 2x)"),
+        (.click(.label(3), button: .left, count: 1), #"click "OK" user replied: yes"#),
         (.click(.element(named: "Reload"), button: .left, count: 1), #"click "Reload""#),
         (.click(.point(CGPoint(x: 120, y: 40)), button: .left, count: 1), "click at 120,40"),
         (.click(.numbered(5), button: .left, count: 1), "click number 5"),

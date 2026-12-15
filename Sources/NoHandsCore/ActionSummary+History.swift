@@ -24,7 +24,7 @@ extension ActionSummary {
         }
         func label(_ n: Int) -> String {
             guard let t = targets[n], !t.title.isEmpty else { return "label \(n)" }
-            var role = ClaudeRequestBuilder.sanitize(t.role, limit: 20).lowercased()
+            var role = ClaudeRequestBuilder.unmarked(ClaudeRequestBuilder.sanitize(t.role, limit: 20)).lowercased()
             if role.hasPrefix("ax") { role.removeFirst(2) }
             return quoted(t.title) + (role.isEmpty ? "" : " \(role)")
         }
