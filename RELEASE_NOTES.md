@@ -1,5 +1,11 @@
 # Release notes
 
+## 2026-12-15 speech benchmark that scores accuracy, false triggers and latency (NH-192) (#198)
+
+Merged 2026-12-15 03:02 UTC.
+
+New `nohands-cli speech-bench` measures how often NoHands hears commands right, how often ordinary speech triggers a command, and how long it takes, on a generated corpus of 470 clips (`scripts/make-speech-corpus.sh`). You can also score your own voice with `nohands-cli record-corpus`.
+
 ## 2026-12-15 synthesized input follows the keyboard layout, the focus and the user (NH-195) (#197)
 
 Merged 2026-12-15 02:57 UTC.
