@@ -101,6 +101,9 @@ import NoHandsCore
     private var stopped = false
     private var starting = false
     private var warmedUp = false
+    /// The end-of-utterance model (NH-228): loaded once, in the background, the first time `start` wants it; nil inside
+    /// until loaded, and for good if it can't load.
+    private var endOfTurnSlot: OSAllocatedUnfairLock<EndOfTurnModel?>?
     private var llmOffShown = false
     private var lastTranscript = ""
     private var merge: MergeBuffer?
@@ -411,6 +414,8 @@ import NoHandsCore
         var at: ContinuousClock.Instant
         /// When the last voiced chunk arrived.
         var voiceEnd: ContinuousClock.Instant?
+        /// A `pause` or `early` pass: the end-of-utterance model heard the speaker finish by this point (NH-228).
+        var endOfTurn = false
     }
 
     /// The ASR loop: transcribes jobs one at a time, so an early pass always finishes before the full pass of its
@@ -456,8 +461,8 @@ import NoHandsCore
                 // Record only an accepted close; a rejected one leaves the whole segment to the later passes.
                 let accepted: Bool
                 switch job.kind {
-                case .pause: accepted = await merge.pauseTranscript(text, trace: trace)
-                case .early: accepted = await merge.earlyTranscript(text, trace: trace)
+                case .pause: accepted = await merge.pauseTranscript(text, trace: trace, endOfTurn: job.endOfTurn)
+                case .early: accepted = await merge.earlyTranscript(text, trace: trace, endOfTurn: job.endOfTurn)
                 default: accepted = false
                 }
                 if accepted { ledger.recordEarlyClose(job.segment) } else if partials { await merge.partial(text) }
@@ -560,6 +565,10 @@ import NoHandsCore
                               known: known.current()) },
             heldForSafety: { EndpointPolicy(grammar: mergeGrammar.withLock { $0 }, attention: attention, macros: macros)
                                  .isHeldForSafety($0, mode: $1, frontmost: front.bundleID, textFocused: { ax.isTextFocused() }) },
+            optional: { EndpointPolicy(grammar: mergeGrammar.withLock { $0 }, attention: attention, macros: macros)
+                            .takesOptionalContinuation($0, mode: $1, frontmost: front.bundleID, textFocused: { ax.isTextFocused() }) },
+            endOfTurn: { EndpointPolicy(grammar: mergeGrammar.withLock { $0 }, attention: attention, macros: macros)
+                             .closesOnEndOfTurn($0, mode: $1, frontmost: front.bundleID, textFocused: { ax.isTextFocused() }) },
             onHold: { [weak self] text in
                 Task { @MainActor in self?.listening(text) }
             },
@@ -596,10 +605,15 @@ import NoHandsCore
         let shortPauseMs = config.shortPauseMs
         let speakerTap = self.speakerTap
         let cadence = OSAllocatedUnfairLock(initialState: PartialCadence())
+        let endOfTurn = partials && config.endOfTurnModel ? endOfTurnModel() : nil
         let vadTask = Task.detached {
             var front = SpeechFrontEnd(vad: vad, merge: merge, partials: partials, shortPauseMs: shortPauseMs, cadence: cadence)
+            var turns = EndOfTurnFeed(detector: nil)
             for await piece in chunks {
-                for job in await front.feed(piece).jobs {
+                // The end-of-utterance model is used once it has loaded (NH-228); until then, or if it can't load, the
+                // waits are by silence only.
+                if turns.detector == nil, let model = endOfTurn?.withLock({ $0 }) { turns = EndOfTurnFeed(detector: model) }
+                for job in await turns.tag(front.feed(piece).jobs) {
                     if job.kind != .abandoned { speakerTap.record(job) }   // no audio, no transcript
                     let dropped = utterances.push(job, Self.queuePriority(job.kind))
                     guard !dropped.isEmpty else { continue }
@@ -672,6 +686,24 @@ import NoHandsCore
     public func resume() async throws { try await start() }
 
     // MARK: - private
+
+    /// The slot the end-of-utterance model is loaded into; starts the load (first use downloads the model) once.
+    private func endOfTurnModel() -> OSAllocatedUnfairLock<EndOfTurnModel?> {
+        if let slot = endOfTurnSlot { return slot }
+        let slot = OSAllocatedUnfairLock<EndOfTurnModel?>(initialState: nil)
+        endOfTurnSlot = slot
+        Task.detached {
+            let t0 = ContinuousClock.now
+            do {
+                let model = try await EndOfTurnModel.load()
+                slot.withLock { $0 = model }
+                PipelineLog.info("[eou] end-of-utterance model loaded in \(Int(t0.duration(to: .now) / .milliseconds(1))) ms")
+            } catch {
+                PipelineLog.error("[eou] can't load the end-of-utterance model; waits by silence only", detail: "\(error)")
+            }
+        }
+        return slot
+    }
 
     /// Returns true when the warm-up transcription succeeded.
     private func warmUp() async -> Bool {
