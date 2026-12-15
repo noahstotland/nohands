@@ -1,5 +1,11 @@
 # Release notes
 
+## 2026-12-15 match spoken commands despite recognition errors (NH-191) (#202)
+
+Merged 2026-12-15 04:23 UTC.
+
+Commands work when the recognizer writes them a little differently: "Right-click.", "Command-S", "um, click save", "click on save", "click number five", and one-sound slips like "next tap" or "scrolled own" now run the command instead of going to the model, while anything that closes, quits, deletes, sends or presses Return still needs the exact words. "Stop doing that", "just stop" and "no no no" stop a task, and a lone "click" acts after 600 ms instead of 1.5 s.
+
 ## 2026-12-15 Run Claude tasks as one conversation with tools, screenshots and streaming (NH-206) (#209)
 
 Merged 2026-12-15 04:15 UTC.
