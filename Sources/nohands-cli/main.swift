@@ -63,8 +63,11 @@ func usage() -> Never {
       nohands-cli claude-check       (sends one small request to Claude with your key and prints whether commands will
                                       work; exits 0 only when connected; spends about one step's input tokens)
       nohands-cli desktop-status     (agent-desktop binary, version, permissions and the harness in use)
-      nohands-cli snapshot [app]     (prints the task-loop observation through agent-desktop of the named app,
-                                      or, after 3 s, of the frontmost app)
+      nohands-cli snapshot [app] [--native] [--time]
+                                     (prints the task-loop observation of the named app, or, after 3 s, of the
+                                      frontmost app: through agent-desktop when it is in use, else (or with
+                                      --native) the native walk of the frontmost app; --time adds each phase's
+                                      milliseconds and the node, call and element counts)
     """)
 }
 
@@ -327,23 +330,55 @@ var exitStatus: Int32 = 0
             print("accessibility: \(status.accessibility ?? "-")")
             print(status.text)
         case "snapshot":
-            guard rest.count <= 1 else { usage() }
+            let timed = rest.contains("--time"), native = rest.contains("--native")
+            let names = rest.filter { $0 != "--time" && $0 != "--native" }
+            guard names.count <= 1, !names.contains(where: { $0.hasPrefix("-") }) else { usage() }
             let config = try loadConfig()
-            guard let harness = await loadHarness(config) else { fail("agent-desktop is not in use; see desktop-status") }
-            if rest.isEmpty {
+            let harness = native ? nil : await loadHarness(config)
+            if names.isEmpty {
                 print("bring the target app to the front; snapshot in 3 s...")
                 try await Task.sleep(for: .seconds(3))
             }
-            let app = rest.first ?? (AXQuery().frontmostAppName() ?? "")
-            guard let snap = await harness.snapshot(app: app, surface: nil, timeoutMs: config.agentDesktopSnapshotMs) else {
-                fail("agent-desktop could not snapshot \(app) (no window, off screen, or not permitted)")
+            let front = AXQuery().frontmostAppName() ?? ""
+            let app = names.first ?? front
+            let shown: ScreenObservation
+            if let harness {
+                let start = ContinuousClock.now
+                guard let snap = await harness.snapshot(app: app, surface: nil, timeoutMs: config.agentDesktopSnapshotMs) else {
+                    fail("agent-desktop could not snapshot \(app) (no window, off screen, or not permitted)")
+                }
+                let ms = Int(start.duration(to: .now) / .milliseconds(1))
+                var obs = ScreenObserver.list(snap, app: app, windowTitle: snap.windowTitle ?? "", url: nil, mode: .command,
+                                              overlay: .none, limit: config.observedElementCap).observation
+                obs.harness = .agentDesktop
+                obs.media = MediaSignal.state(elements: snap.elements, audioPlaying: AudioOutputProbe().isPlaying)
+                print("snapshot \(snap.snapshotID): \(snap.elements.count) refs, \(obs.elements.count) listed, \(obs.leftOut) left out, complete=\(snap.complete)")
+                if timed { print("time: snapshot \(ms) ms, \(snap.elements.count) elements") }
+                shown = obs
+            } else {
+                guard Permissions.accessibilityGranted(prompt: false) else {
+                    fail("Accessibility permission is not granted to this process (or its terminal). Enable it in System Settings > Privacy & Security > Accessibility, then rerun.")
+                }
+                guard app.lowercased() == front.lowercased() else { fail("the native read sees only the frontmost app; bring \(app) to the front") }
+                // The task loop's walk budget, so the counts and times are the ones a task sees.
+                let query = AXQuery(budget: .milliseconds(1000), maxNodes: 6000)
+                let walked = query.walk(screens: AXQuery.screenRectsCG())
+                let start = ContinuousClock.now
+                let window = query.focusedWindowTitle() ?? "", url = query.webURL()
+                let readMs = Int(start.duration(to: .now) / .milliseconds(1))
+                let obs = ScreenObserver.listNative(LabelAssigner.ordered(walked.elements), complete: walked.report.complete,
+                                                    app: front, windowTitle: window, url: url, mode: .command, overlay: .none,
+                                                    limit: config.observedElementCap, menuBarLast: true).observation
+                let r = walked.report
+                print("native walk: \(r.found) elements, \(obs.elements.count) listed, \(obs.leftOut) left out, list: \(r.complete ? "complete" : "cut")")
+                if timed {
+                    for p in r.phases { print("time: \(p.name) \(p.ms) ms, \(p.nodes) nodes") }
+                    print("time: window title and URL \(readMs) ms")
+                    print("time: total \(r.phases.reduce(0) { $0 + $1.ms }) ms walk, \(r.nodes) nodes, \(r.calls) calls, \(r.found) found")
+                }
+                if query.didJustExpose() { print("note: this app's web content was just exposed; run again for the full page") }
+                shown = obs
             }
-            let (obs, _) = ScreenObserver.list(snap, app: app, windowTitle: snap.windowTitle ?? "", url: nil, mode: .command,
-                                               overlay: .none, limit: config.observedElementCap)
-            var shown = obs
-            shown.harness = .agentDesktop
-            shown.media = MediaSignal.state(elements: snap.elements, audioPlaying: AudioOutputProbe().isPlaying)
-            print("snapshot \(snap.snapshotID): \(snap.elements.count) refs, \(obs.elements.count) listed, complete=\(snap.complete)")
             print(ClaudeRequestBuilder.userMessage(request: StepRequest(goal: "-", step: 1, maxSteps: 12, history: [], observation: shown)))
         case "parse":
             guard rest.count == 1 || (rest.count == 3 && rest[1] == "--app") else { usage() }

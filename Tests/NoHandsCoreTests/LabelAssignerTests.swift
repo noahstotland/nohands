@@ -32,3 +32,14 @@ import CoreGraphics
     #expect((1...5).map { sorted[$0]?.title } == ["Back", "Save", "Go", "Apple", "Edit"])
     #expect(LabelAssigner.menuBarLast([:]).isEmpty)
 }
+
+@Test func orderingPutsMenuBarThenOverlayThenFocusedThenOtherWindowsAndCapsLast() {
+    func el(_ title: String, _ role: String, _ surface: ElementSurface, y: Int) -> UIElementInfo {
+        UIElementInfo(id: 0, frame: CGRect(x: 0, y: y, width: 10, height: 10), title: title, role: role, surface: surface)
+    }
+    let elements = [el("Back", "AXButton", .otherWindow, y: 0), el("Save", "AXButton", .focusedWindow, y: 50),
+                    el("OK", "AXButton", .overlay, y: 300), el("Edit", "AXMenuBarItem", .focusedWindow, y: -20),
+                    el("Name", "AXTextField", .focusedWindow, y: 20)]
+    #expect(LabelAssigner.ordered(elements).map(\.title) == ["Edit", "OK", "Name", "Save", "Back"])
+    #expect(LabelAssigner.assign(elements, limit: 2).mapValues(\.title) == [1: "Edit", 2: "OK"])
+}
