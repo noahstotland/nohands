@@ -156,6 +156,19 @@ import Foundation
     }
 }
 
+@Test func partialTranscriptKeysDefaultAndClamp() throws {
+    // (json, partialTranscripts, shortPauseMs): a value of the wrong type keeps the default.
+    let table: [(String?, Bool, Int)] = [
+        (nil, true, 200), (#"{"partialTranscripts":false}"#, false, 200), (#"{"partialTranscripts":"no"}"#, true, 200),
+        (#"{"shortPauseMs":0}"#, true, 0), (#"{"shortPauseMs":-10}"#, true, 0), (#"{"shortPauseMs":5000}"#, true, 1000),
+        (#"{"shortPauseMs":"fast"}"#, true, 200),
+    ]
+    for (json, partials, pause) in table {
+        let c = try AppConfig.load(from: json.map { Data($0.utf8) }, environment: [:])
+        #expect(c.partialTranscripts == partials && c.shortPauseMs == pause, "\(json ?? "nil")")
+    }
+}
+
 @Test func keySourceFollowsWhereTheKeyCameFrom() throws {
     let table: [(String?, [String: String], KeySource?)] = [
         (nil, [:], nil),

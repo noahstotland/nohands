@@ -3,7 +3,8 @@ import AppKit
 import os
 import NoHandsCore
 
-/// mic -> VAD -> assembler -> (bounded queue, newest 4: early and full jobs) -> ASR -> (serial job stream) -> ModeMachine -> executor / resolver.
+/// mic -> SpeechFrontEnd (pause tracker, VAD, assembler) -> (recognizer queue: partial, pause, early and full passes) -> ASR
+/// -> MergeBuffer -> (transcript queue, never drops a stop) -> ModeMachine -> executor / resolver.
 ///
 /// Audio, VAD and ASR run off the main actor. Everything that touches the executor, overlay or mode machine
 /// runs in ONE main-actor consumer task, so utterances are executed strictly one after another.
@@ -112,6 +113,11 @@ import NoHandsCore
     static let heldJobMaxAge: Duration = .seconds(60)
     /// Prompt rows are numbered in the order heard.
     private var nextPromptID = 0
+    /// When a stop partial last stopped a task: the next utterance ends it, and is absorbed when it is that stop (heard
+    /// within `fastStopWindow`); further partials are not acted on meanwhile.
+    private var stoppedFromPartial: ContinuousClock.Instant?
+    static let fastStopWindow: Duration = .seconds(5)
+    private var fastStopActive: Bool { stoppedFromPartial.map { $0.duration(to: .now) < Self.fastStopWindow } ?? false }
     /// The row the merge window opened for words still being spoken; the job they become takes it over.
     private var listeningID: Int?
 
@@ -192,9 +198,17 @@ import NoHandsCore
         return nextPromptID
     }
 
-    /// The merge window is holding `text` for more words: show it as a prompt that is still being spoken.
+    /// The merge window is holding `text` for more words, or a partial transcript shows what is being said: show it as
+    /// a prompt that is still being spoken. Empty clears a row a partial opened for speech that came to nothing.
     private func listening(_ text: String) {
         guard !stopped else { return }
+        guard !text.isEmpty else {
+            if let id = listeningID { overlay.report(id, text: "", status: .ignored("")) }
+            listeningID = nil
+            stoppedFromPartial = nil   // the speech it came from ended without an utterance
+            return
+        }
+        if fastStopActive { return }   // the row already says the task stopped
         let id = listeningID ?? newPromptID()
         listeningID = id
         overlay.report(id, text: text, status: .listening)
@@ -311,21 +325,11 @@ import NoHandsCore
         }
     }
 
-    /// True when the grammar parses `transcript` (after the attention word) to actions carrying spoken text, or does not
-    /// parse it at all: such a command keeps the full silence window.
-    nonisolated static func carriesSpokenText(_ transcript: String, grammar: CommandGrammar,
-                                              attention: AttentionGate = .off, frontmost: String? = nil,
-                                              textFocused: @Sendable () -> Bool = { false }) -> Bool {
-        var phrase = transcript
-        if case .addressed(let rest) = attention.check(transcript) { phrase = rest }
-        if CommandGrammar.opensRewrite(phrase) { return true }
-        return parsed(phrase, grammar: grammar, frontmost: frontmost, textFocused: textFocused)?.carriesSpokenText ?? true
-    }
-
-    /// One unit of work for the serial ASR loop. `early` is a pass over the audio so far, started after a short
-    /// silence while the utterance is still open; `full` is the closed utterance.
+    /// One unit of work for the serial ASR loop. `partial` decodes the audio so far while the user speaks; `pause` does
+    /// the same at the short pause, `early` at the VAD's early silence, both while the utterance is still open; `full`
+    /// is the closed utterance.
     struct ASRJob: Sendable {
-        enum Kind: Sendable { case early, full }
+        enum Kind: Sendable { case partial, pause, early, full }
         var kind: Kind
         var segment: UtteranceSegment
         /// When the job was created: the full job's utterance end, or the moment of the short silence.
@@ -337,29 +341,62 @@ import NoHandsCore
     /// The ASR loop: transcribes jobs one at a time, so an early pass always finishes before the full pass of its
     /// segment. Internal so tests can drive it with a fake transcriber. Every transcript goes through `vocabulary`
     /// before anything else sees it, except a stop or a mode phrase, which is passed on as heard (`Vocabulary.rewrite`).
-    nonisolated static func runASR(_ jobs: AsyncStream<ASRJob>, transcriber: any Transcribing, merge: MergeBuffer,
-                                   vocabulary: Vocabulary = Vocabulary(), attention: AttentionGate = .off) async {
+    /// With `partials` on, partial, pause and early passes go to `onPartial` (the stop fast path) and the merge buffer's
+    /// listening row; partial decode times set `cadence`. Passes run only within the ledger's early limit (4 s of an
+    /// open utterance): longer speech shows its words when it ends, and a stop in it takes the normal path.
+    nonisolated static func runASR(_ jobs: PipelineQueue<ASRJob>, transcriber: any Transcribing, merge: MergeBuffer,
+                                   vocabulary: Vocabulary = Vocabulary(), attention: AttentionGate = .off,
+                                   cadence: OSAllocatedUnfairLock<PartialCadence>? = nil, partials: Bool = true,
+                                   onPartial: @escaping @Sendable (PartialTranscript, LatencyTrace) -> Void = { _, _ in }) async {
         func corrected(_ heard: String) -> String { vocabulary.rewrite(heard, attention: attention) }
         var ledger = EarlyCloseLedger()
+        var stabilizer = PartialStabilizer()
+        var segmentID: Int?
+        // The words of an early pass held only for safety (destructive or asks first), and how much audio it heard.
+        var held: (segment: Int, samples: Int, text: String)?
         for await job in jobs {
             var trace = LatencyTrace()
             trace.speechEnd = job.at
             trace.voiceEnd = job.voiceEnd
+            if job.segment.id != segmentID { stabilizer.reset(); segmentID = job.segment.id }
             switch job.kind {
-            case .early:
+            case .partial, .pause, .early:
                 // The utterance is still open: a pass that is skipped, fails or hears nothing changes nothing.
                 guard let audio = ledger.audio(forEarly: job.segment) else { continue }
+                let text: String
                 do {
-                    let text = corrected(try await transcriber.transcribe(audio))
-                    trace.asrDone = .now
-                    // Record only an accepted early close; a rejected one leaves the whole segment to the full pass.
-                    if !text.isEmpty, await merge.earlyTranscript(text, trace: trace) {
-                        ledger.recordEarlyClose(job.segment)
-                    }
+                    let t0 = ContinuousClock.now
+                    text = corrected(try await transcriber.transcribe(audio))
+                    if job.kind == .partial { cadence?.withLock { $0.record(decodeMs: Int(t0.duration(to: .now) / .milliseconds(1))) } }
                 } catch {
-                    PipelineLog.error("asr error (early pass skipped)", detail: "\(error)")
+                    PipelineLog.error("asr error (\(job.kind) pass skipped)", detail: "\(error)")
+                    continue
+                }
+                trace.asrDone = .now
+                guard !text.isEmpty else { continue }
+                if partials { onPartial(job.kind == .partial ? stabilizer.update(text) : stabilizer.atPause(text), trace) }
+                // Record only an accepted close; a rejected one leaves the whole segment to the later passes.
+                let accepted: Bool
+                switch job.kind {
+                case .pause: accepted = await merge.pauseTranscript(text, trace: trace)
+                case .early: accepted = await merge.earlyTranscript(text, trace: trace)
+                default: accepted = false
+                }
+                if accepted { ledger.recordEarlyClose(job.segment) } else if partials { await merge.partial(text) }
+                if !accepted, job.kind == .early, await merge.isHeldForSafety(text) {
+                    held = (job.segment.id, job.segment.samples.count, text)
                 }
             case .full:
+                stabilizer.reset()
+                defer { held = nil }
+                // Nothing was said after the early pass that heard a held command: act on those words, as the early
+                // close did before the command was made to wait, rather than on a new decode of the same speech.
+                if let h = held, h.segment == job.segment.id, ledger.silentAfter(h.samples, in: job.segment) {
+                    _ = ledger.audio(forFull: job.segment)   // closes the segment in the ledger
+                    trace.asrDone = .now
+                    await merge.transcript(h.text, trace: trace)
+                    continue
+                }
                 guard let audio = ledger.audio(forFull: job.segment) else {
                     await merge.speechAbandoned()   // an early close already used all the voiced audio
                     continue
@@ -403,9 +440,11 @@ import NoHandsCore
         guard requested == stopGeneration else { return }   // stop()/pause() arrived while we were loading
 
         let (chunks, chunkCont) = AsyncStream<[Float]>.makeStream(bufferingPolicy: .unbounded)
-        // At most 4 pending jobs (early passes share the queue with utterances); when full the OLDEST is dropped.
-        let (utterances, uttCont) = AsyncStream<ASRJob>.makeStream(bufferingPolicy: .bufferingNewest(4))
-        let (jobs, jobCont) = AsyncStream<Job>.makeStream(bufferingPolicy: .bufferingNewest(2))
+        // Recognizer passes: early and pause passes may be dropped, oldest first (the full pass still runs); a partial
+        // replaces the one waiting; a closed utterance is dropped only when 8 are waiting (the recognizer is stuck).
+        let utterances = PipelineQueue<ASRJob>(capacity: 4, hardLimit: 8)
+        // Transcripts waiting for the consumer: a stop is never dropped; anything else is, oldest first, and reported.
+        let jobs = PipelineQueue<Job>(capacity: 2)
 
         let mergeGrammar = self.mergeGrammar
         let attention = self.attention
@@ -418,23 +457,25 @@ import NoHandsCore
             gate: attention,
             isComplete: { Self.isComplete($0, mode: $1, grammar: mergeGrammar.withLock { $0 }, macros: macros, attention: attention, frontmost: front.bundleID,
                                           textFocused: { ax.isTextFocused() }) },
-            carriesSpokenText: { Self.carriesSpokenText($0, grammar: mergeGrammar.withLock { $0 }, attention: attention, frontmost: front.bundleID,
-                                                        textFocused: { ax.isTextFocused() }) },
+            wait: { EndpointPolicy(grammar: mergeGrammar.withLock { $0 }, attention: attention, macros: macros)
+                        .wait(for: $0, mode: $1, frontmost: front.bundleID, textFocused: { ax.isTextFocused() }) },
+            heldForSafety: { EndpointPolicy(grammar: mergeGrammar.withLock { $0 }, attention: attention, macros: macros)
+                                 .isHeldForSafety($0, mode: $1, frontmost: front.bundleID, textFocused: { ax.isTextFocused() }) },
             onHold: { [weak self] text in
                 Task { @MainActor in self?.listening(text) }
             },
             emit: { text, trace in
                 // The row id is given on the main actor when the job is handled (see `handle`).
-                if case .dropped = jobCont.yield(Job(id: 0, transcript: text, trace: trace)) {
-                    PipelineLog.warning("busy: dropped oldest queued utterance")
-                    Task { @MainActor [weak self] in self?.overlay.showHUD(PipelineText.skippedBusy) }
-                }
+                let dropped = jobs.push(Job(id: 0, transcript: text, trace: trace), attention.isStop(text) ? .keep : .normal)
+                if !dropped.isEmpty { Task { @MainActor [weak self] in self?.reportBusyDrops(dropped) } }
             })
         self.merge = merge
         await merge.set(mode: modeMachine.mode)
 
         let echoWanted = config.echoCancellation
-        let capture = try MicrophoneCapture(echoCancellation: echoWanted)
+        let partials = config.partialTranscripts
+        // Partial transcripts and the short pause need the audio in finer steps than the VAD's 256 ms chunks.
+        let capture = try MicrophoneCapture(echoCancellation: echoWanted, chunkSize: partials ? 1024 : SpeechFrontEnd.vadChunk)
         capture.onEvent = { [weak self] event in
             if case .failed(let message) = event {
                 PipelineLog.error("[mic] failure", detail: message)
@@ -453,36 +494,35 @@ import NoHandsCore
 
         let transcriber = self.transcriber
 
+        let shortPauseMs = config.shortPauseMs
+        let cadence = OSAllocatedUnfairLock(initialState: PartialCadence())
         let vadTask = Task.detached {
-            var assembler = UtteranceAssembler()
-            var voiceEnd: ContinuousClock.Instant?
-            for await chunk in chunks {
-                do {
-                    let step = try await vad.analyze(chunk)
-                    let ev = step.event
-                    if ev == .speechStart { await merge.speechStarted() }
-                    if step.voiced { voiceEnd = .now }
-                    if let segment = assembler.pushSegment(chunk, event: ev, voiced: step.voiced) {
-                        let job = ASRJob(kind: .full, segment: segment, at: .now, voiceEnd: voiceEnd)
-                        if case .dropped = uttCont.yield(job) {
-                            PipelineLog.warning("asr backlog: dropped oldest pending utterance")
-                        }
-                    } else if ev == .speechEnd {
-                        await merge.speechAbandoned()   // too short to transcribe
-                    } else if ev == .earlySilence, await merge.wantsEarlyPass, let segment = assembler.snapshot() {
-                        uttCont.yield(ASRJob(kind: .early, segment: segment, at: .now, voiceEnd: voiceEnd))
+            var front = SpeechFrontEnd(vad: vad, merge: merge, partials: partials, shortPauseMs: shortPauseMs, cadence: cadence)
+            for await piece in chunks {
+                for job in await front.feed(piece).jobs {
+                    let priority: BoundedQueue<ASRJob>.Priority
+                    switch job.kind {
+                    case .full: priority = .keep
+                    case .early, .pause: priority = .normal
+                    case .partial: priority = .latest
                     }
-                } catch {
-                    PipelineLog.error("vad error (state reset)", detail: "\(error)")
-                    await vad.reset()
-                    assembler.reset()
+                    let dropped = utterances.push(job, priority)
+                    if dropped.contains(where: { $0.kind == .full }) {
+                        PipelineLog.warning("asr backlog: dropped a closed utterance (the recognizer is too far behind)")
+                        Task { @MainActor [weak self] in self?.overlay.showHUD(PipelineText.skippedBusy) }
+                    } else if !dropped.isEmpty {
+                        PipelineLog.warning("asr backlog: skipped an early pass (the full pass still runs)")
+                    }
                 }
             }
-            uttCont.finish()
+            utterances.finish()
         }
         let asrTask = Task.detached {
-            await Self.runASR(utterances, transcriber: transcriber, merge: merge, vocabulary: vocabulary, attention: attention)
-            jobCont.finish()
+            await Self.runASR(utterances, transcriber: transcriber, merge: merge, vocabulary: vocabulary, attention: attention,
+                              cadence: cadence, partials: partials, onPartial: { [weak self] partial, trace in
+                                  Task { @MainActor in self?.partialHeard(partial, trace: trace) }
+                              })
+            jobs.finish()
         }
         // The single serial consumer: each job is fully handled (including awaiting the executor) before the next.
         let execTask = Task { @MainActor [weak self] in
@@ -521,6 +561,7 @@ import NoHandsCore
         executor.releaseAll()   // release a held mouse button and drop any grid/labels overlay
         if let heldJob { reportDropped(heldJob, log: false) }
         heldJob = nil
+        stoppedFromPartial = nil
         modeMachine.forgetDictationRecord()   // "scratch that" after a pause must not delete text it never typed
         runner?.cancel()
         activeTask?.cancel()    // also covers a cancel() that lands before run() starts (run() clears its flag)
@@ -562,9 +603,50 @@ import NoHandsCore
         if let merge { let m = modeMachine.mode; Task { await merge.set(mode: m) } }
     }
 
+    /// A partial transcript arrived (main actor, outside the utterance and job queues). A stop phrase while a task runs
+    /// or NoHands speaks stops it now (`StopFastPath`); the stop utterance it is part of is absorbed later. Internal
+    /// so tests can drive it.
+    func partialHeard(_ partial: PartialTranscript, trace: LatencyTrace) {
+        guard !stopped, !fastStopActive else { return }
+        let speaking = speaker?.current.map { $0.end == nil } ?? false
+        let state = StopFastPath.State(mode: modeMachine.mode, taskRunning: activeTask != nil, speaking: speaking)
+        guard StopFastPath.shouldStop(partial, state: state, attention: attention) else { return }
+        speaker?.cut()
+        // With no task, cutting the speech is all: the stop utterance still runs as usual when it ends ("cancel" hides
+        // the numbers and closes a file list).
+        guard activeTask != nil else { return }
+        let row = listeningID ?? newPromptID()
+        listeningID = nil
+        stoppedFromPartial = .now
+        stopTask(Job(id: row, transcript: partial.text, trace: trace, shown: true))
+    }
+
+    /// The job queue was full and pushed out `dropped` (never a stop): each gets its own row as dropped, a log line and
+    /// a command log entry.
+    private func reportBusyDrops(_ dropped: [Job]) {
+        for job in dropped {
+            let row = newPromptID()
+            overlay.report(row, text: job.transcript, status: .dropped(PipelineText.skippedBusy))
+            PipelineLog.utterance(trace: job.trace, transcript: job.transcript, outcome: "dropped (busy)", detail: "dropped (busy)")
+            recordCommand(CommandLogEntry(date: Date(), phrase: job.transcript, resolver: .none, steps: [],
+                                          outcome: .ignored(PipelineText.skippedBusy), durationMs: 0))
+        }
+        overlay.showHUD(PipelineText.skippedBusy)
+    }
+
     /// Routes one transcript and executes it. Internal so tests can drive the pipeline without audio.
     /// Returns once the utterance is handled; an LLM utterance only starts a task (see `waitForTask()`).
     func handle(transcript text: String, trace: LatencyTrace) async {
+        if let at = stoppedFromPartial {
+            stoppedFromPartial = nil   // the first utterance after an instant stop ends its window, whatever it is
+            if at.duration(to: .now) < Self.fastStopWindow, attention.isStop(text) {
+                // The stop a partial already acted on (task cancelled, held job dropped, row shown): it only lets go
+                // of a held mouse button.
+                executor.releaseHeldButton()
+                PipelineLog.utterance(trace: trace, transcript: text, outcome: "stop (already stopped)", detail: "stop (already stopped)")
+                return
+            }
+        }
         if ownVoiceHeard(text, trace: trace) { return }
         // The words the merge window was showing become this prompt's row; otherwise it gets a new one.
         let job = Job(id: listeningID ?? newPromptID(), transcript: text, trace: trace, shown: listeningID != nil)
@@ -585,17 +667,7 @@ import NoHandsCore
     private func busy(_ job: Job) {
         guard !stopped else { return }
         if attention.isStop(job.transcript) {
-            executor.releaseHeldButton()
-            if let held = heldJob {
-                // Shown as stopped, not dropped: the corner panel must stay clear after a stop (`TaskPanelText`).
-                overlay.report(held.id, text: held.transcript, status: .stopped(PipelineText.dropped))
-                PipelineLog.utterance(trace: held.trace, transcript: held.transcript, outcome: "dropped", detail: "dropped")
-            }
-            heldJob = nil
-            runner?.cancel()
-            activeTask?.cancel()   // the task's row shows "stopped" when the runner unwinds
-            overlay.report(job.id, text: job.transcript, status: .stopped(PipelineText.stopping))
-            PipelineLog.utterance(trace: job.trace, transcript: job.transcript, outcome: "stop", detail: "stop")
+            stopTask(job)
         } else if confirming {
             // A held fixed phrase: these words are its answer and are never routed as a command. Anything but a yes
             // (an unaddressed reply with the attention word on included) drops the phrase.
@@ -630,6 +702,22 @@ import NoHandsCore
             overlay.report(job.id, text: job.transcript, status: .held)
             PipelineLog.utterance(trace: job.trace, transcript: job.transcript, outcome: "held", detail: "held")
         }
+    }
+
+    /// A stop while a task runs, from a whole utterance (`busy`) or a partial (`partialHeard`): cancels the task and drops
+    /// the held job.
+    private func stopTask(_ job: Job) {
+        executor.releaseHeldButton()
+        if let held = heldJob {
+            // Shown as stopped, not dropped: the corner panel must stay clear after a stop (`TaskPanelText`).
+            overlay.report(held.id, text: held.transcript, status: .stopped(PipelineText.dropped))
+            PipelineLog.utterance(trace: held.trace, transcript: held.transcript, outcome: "dropped", detail: "dropped")
+        }
+        heldJob = nil
+        runner?.cancel()
+        activeTask?.cancel()   // the task's row shows "stopped" when the runner unwinds
+        overlay.report(job.id, text: job.transcript, status: .stopped(PipelineText.stopping))
+        PipelineLog.utterance(trace: job.trace, transcript: job.transcript, outcome: "stop", detail: "stop")
     }
 
     /// Command mode with the attention word on, and the transcript does not address it (or is only the word).

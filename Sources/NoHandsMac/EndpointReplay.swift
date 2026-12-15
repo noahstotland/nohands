@@ -2,9 +2,10 @@ import Foundation
 import NoHandsCore
 import os
 
-/// Replays one recording through the same pieces the live pipeline uses (VAD, assembler, early-close ledger, the ASR
-/// loop and the merge buffer's early rule) so `nohands-cli endpoint-test` can measure early endpointing without a
-/// microphone. The audio is fed in 4096-sample chunks paced to real time, so ASR and VAD overlap as they do live.
+/// Replays one recording through the same pieces the live pipeline uses (`SpeechFrontEnd`: VAD, assembler, pause
+/// tracker and partial passes; the early-close ledger, the ASR loop and the merge buffer's endpoint policy) so
+/// `nohands-cli endpoint-test` and `speech-bench` can measure endpointing without a microphone. The audio is fed in the
+/// pieces the microphone delivers (1024 samples with partial transcripts on, else 4096), optionally paced to real time.
 public enum EndpointReplay {
     public struct Report: Sendable {
         /// The true end of speech in the file (last 20 ms window with RMS above 0.005), in seconds.
@@ -42,12 +43,17 @@ public enum EndpointReplay {
         public var asrTotalMs: Double = 0
         /// Length of the given audio, without the silence appended here.
         public var audioSeconds: Double = 0
+        /// When a stop partial would have stopped a running task: the audio time of the pass that heard it, minus
+        /// `trueEnd`, plus its decode time, in ms. nil when no partial was a stop (or partials are off).
+        public var fastStopMs: Double? = nil
     }
 
+    /// `early` covers the short-pause close too: both close the utterance before the VAD's full silence.
     public enum CloseKind: Sendable, Equatable { case early, full }
 
     private enum Event: Sendable {
         case call(samples: Int, text: String, ms: Double, end: ContinuousClock.Instant)
+        case partial(PartialTranscript)
         case emit(String, at: ContinuousClock.Instant)
     }
 
@@ -83,52 +89,60 @@ public enum EndpointReplay {
         let grammar = CommandGrammar(config: config.grammarConfig)
         let attention = config.attentionGate
         let log = OSAllocatedUnfairLock<[Event]>(initialState: [])
+        let policy = EndpointPolicy(grammar: grammar, attention: attention, macros: config.macros)
         let merge = MergeBuffer(
             merger: UtteranceMerger(windowMs: config.mergeWindowMs, unfinishedWindowMs: config.mergeWindowUnfinishedMs),
             gate: attention,
             isComplete: { VoicePipeline.isComplete($0, mode: $1, grammar: grammar, attention: attention) },
-            carriesSpokenText: { VoicePipeline.carriesSpokenText($0, grammar: grammar, attention: attention) },
+            wait: { policy.wait(for: $0, mode: $1) },
+            heldForSafety: { policy.isHeldForSafety($0, mode: $1) },
             onHold: { _ in },
             emit: { text, _ in log.withLock { $0.append(.emit(text, at: .now)) } })
         await merge.set(mode: mode)
         let vad = try await VoiceActivity(silenceMs: config.silenceMs, earlySilenceMs: config.earlySilenceMs)
 
-        let (jobs, jobCont) = AsyncStream<VoicePipeline.ASRJob>.makeStream(bufferingPolicy: realTime ? .bufferingNewest(4) : .unbounded)
+        let jobs = PipelineQueue<VoicePipeline.ASRJob>(capacity: realTime ? 4 : 10_000)
         let recorder = Recorder(inner: transcriber, log: log)
-        let asr = Task { await VoicePipeline.runASR(jobs, transcriber: recorder, merge: merge, vocabulary: config.vocabulary, attention: attention) }
+        let cadence = OSAllocatedUnfairLock(initialState: PartialCadence())
+        let asr = Task {
+            await VoicePipeline.runASR(jobs, transcriber: recorder, merge: merge, vocabulary: config.vocabulary, attention: attention,
+                                       cadence: cadence, partials: config.partialTranscripts, onPartial: { partial, _ in log.withLock { $0.append(.partial(partial)) } })
+        }
 
-        var assembler = UtteranceAssembler()
-        var voiceEnd: ContinuousClock.Instant?
-        var earlySnapshots: [(id: Int, samples: Int, chunkEnd: Double)] = []
+        var front = SpeechFrontEnd(vad: vad, merge: merge, partials: config.partialTranscripts, shortPauseMs: config.shortPauseMs,
+                                   cadence: cadence)
+        let piece = config.partialTranscripts ? 1024 : SpeechFrontEnd.vadChunk
+        // Every pass over an open segment (partial, pause, early), by its sample count: where in the audio it was asked for.
+        var openPasses: [(kind: VoicePipeline.ASRJob.Kind, id: Int, samples: Int, chunkEnd: Double)] = []
         var fullSegment: UtteranceSegment?
         var fullChunkEnd: Double?
         var closedSegments: [(segment: UtteranceSegment, chunkEnd: Double)] = []
         let start = ContinuousClock.now
         var i = 0
-        while i + 4096 <= samples.count {
-            let chunk = Array(samples[i..<i + 4096])
-            let chunkEnd = Double(i + 4096) / 16000
-            // The chunk "arrives" when its audio has been spoken, as from the microphone.
+        while i + piece <= samples.count {
+            let chunk = Array(samples[i..<i + piece])
+            let chunkEnd = Double(i + piece) / 16000
+            // The piece "arrives" when its audio has been spoken, as from the microphone.
             let due = start + .milliseconds(Int(chunkEnd * 1000))
             if realTime, due > .now { try await Task.sleep(until: due, clock: .continuous) }
-            let step = try await vad.analyze(chunk)
-            let ev = step.event
-            if ev == .speechStart { await merge.speechStarted() }
-            if step.voiced { voiceEnd = .now }
-            if let segment = assembler.pushSegment(chunk, event: ev, voiced: step.voiced) {
+            let step = await front.feed(chunk)
+            if let segment = step.closed {
                 fullSegment = segment
                 fullChunkEnd = chunkEnd
                 closedSegments.append((segment, chunkEnd))
-                jobCont.yield(.init(kind: .full, segment: segment, at: .now, voiceEnd: voiceEnd))
-            } else if ev == .speechEnd {
-                await merge.speechAbandoned()
-            } else if ev == .earlySilence, await merge.wantsEarlyPass, let segment = assembler.snapshot() {
-                earlySnapshots.append((segment.id, segment.samples.count, chunkEnd))
-                jobCont.yield(.init(kind: .early, segment: segment, at: .now, voiceEnd: voiceEnd))
             }
-            i += 4096
+            for job in step.jobs {
+                if job.kind != .full { openPasses.append((job.kind, job.segment.id, job.segment.samples.count, chunkEnd)) }
+                let priority: BoundedQueue<VoicePipeline.ASRJob>.Priority = switch job.kind {
+                case .full: .keep
+                case .early, .pause: .normal
+                case .partial: realTime ? .latest : .normal
+                }
+                jobs.push(job, priority)
+            }
+            i += piece
         }
-        jobCont.finish()
+        jobs.finish()
         await asr.value
         // A transcript still held in the merge window (the last pass heard words and nothing released them yet) is
         // released when its window runs out: wait for that, up to the longest window.
@@ -142,37 +156,61 @@ public enum EndpointReplay {
         await merge.reset()
         let events = log.withLock { $0 }
 
-        // Each early pass is the call with its snapshot's sample count; it was accepted when the next event is an emit.
+        // Each pass over an open segment is the next call with its sample count (a skipped pass made no call). A pause
+        // or early pass was accepted when the next event that is not a partial is an emit.
         var earlyText: String?
         var accepted = false
         var earlyReady: Double?
+        var fastStop: Double?
         // Every close the pipeline acted on: the accepted early passes and the full passes that transcribed audio.
         var closes: [(kind: CloseKind, chunkEnd: Double, text: String, ms: Double)] = []
         var usedByEarly: [Int: Int] = [:]   // segment id -> samples an accepted early close already used
-        for snap in earlySnapshots {
-            guard let idx = events.firstIndex(where: { if case .call(let n, _, _, _) = $0 { return n == snap.samples }; return false }),
+        var heldEarly: [Int: (samples: Int, text: String)] = [:]   // segment id -> an early pass held only for safety
+        let taskRunning = StopFastPath.State(mode: mode, taskRunning: true, speaking: false)
+        var cursor = 0
+        for pass in openPasses {
+            guard let idx = events[cursor...].firstIndex(where: { if case .call(let n, _, _, _) = $0 { return n == pass.samples }; return false }),
                   case .call(_, let text, let ms, _) = events[idx] else { continue }
+            cursor = idx + 1
+            let next = events[(idx + 1)...].first { if case .partial = $0 { return false }; return true }
+            if fastStop == nil, idx + 1 < events.count, case .partial(let partial) = events[idx + 1],
+               StopFastPath.shouldStop(partial, state: taskRunning, attention: attention) {
+                fastStop = (pass.chunkEnd - trueEndSec) * 1000 + ms
+            }
+            guard pass.kind != .partial else { continue }
+            // A held command's words are released at the full close with no new decode, so its release also follows
+            // the early pass: it was not taken there.
+            let heldForSafety = pass.kind == .early && policy.isHeldForSafety(text, mode: mode)
             let took: Bool
-            if idx + 1 < events.count, case .emit = events[idx + 1] { took = true } else { took = false }
+            if let next, case .emit = next, !heldForSafety { took = true } else { took = false }
             if earlyText == nil || (took && !accepted) { earlyText = text }
             if took && !accepted {
                 accepted = true
-                earlyReady = (snap.chunkEnd - trueEndSec) * 1000 + ms
+                earlyReady = (pass.chunkEnd - trueEndSec) * 1000 + ms
             }
             if took {
-                usedByEarly[snap.id] = snap.samples
-                closes.append((.early, snap.chunkEnd, text, ms))
+                usedByEarly[pass.id] = pass.samples
+                closes.append((.early, pass.chunkEnd, text, ms))
+            } else if heldForSafety {
+                heldEarly[pass.id] = (pass.samples, text)
             }
         }
         // A full pass transcribed what the early close left (all of the segment when none was accepted). Early passes
         // see fewer samples than the full segment, so the last call with that count is the full pass.
         for (segment, chunkEnd) in closedSegments {
+            // As `EarlyCloseLedger`: voice after a close counts from the next chunk.
+            let end = segment.samples.count
             let count: Int
             if let used = usedByEarly[segment.id] {
-                guard segment.voicedEnd > used else { continue }
-                count = segment.samples.count - used
+                guard segment.voicedEnd > (used + 4095) / 4096 * 4096 else { continue }
+                count = end - used
             } else {
-                count = segment.samples.count
+                count = end
+            }
+            // A held command with no voice after its early pass acts on that pass's words, with no new decode.
+            if let h = heldEarly[segment.id], segment.voicedEnd <= (h.samples + 4095) / 4096 * 4096 {
+                closes.append((.full, chunkEnd, h.text, 0))
+                continue
             }
             guard let idx = events.lastIndex(where: { if case .call(let n, _, _, _) = $0 { return n == count }; return false }),
                   case .call(_, let text, let ms, _) = events[idx], !text.isEmpty else { continue }   // the app abandons an empty pass
@@ -210,13 +248,14 @@ public enum EndpointReplay {
             holdMs = Double(end.duration(to: at) / .microseconds(1)) / 1000
         }
         let asrTotal = events.reduce(0.0) { sum, event in if case .call(_, _, let ms, _) = event { return sum + ms }; return sum }
-        var report = Report(trueEnd: trueEndSec, earlyFired: earlySnapshots.count, earlyText: earlyText, earlyAccepted: accepted,
+        var report = Report(trueEnd: trueEndSec, earlyFired: openPasses.filter { $0.kind != .partial }.count, earlyText: earlyText, earlyAccepted: accepted,
                       fullText: fullText, sameAction: same, earlyReadyMs: earlyReady, fullReadyMs: fullReady, emitted: emitted,
                       closedBy: measured?.kind, speechEndLagMs: measured.map { ($0.chunkEnd - trueEndSec) * 1000 },
                       asrMs: measured?.ms, actedText: emitted.last ?? measured?.text, utterances: closedSegments.count)
         report.holdMs = holdMs
         report.asrTotalMs = asrTotal
         report.audioSeconds = Double(original.count) / 16000
+        report.fastStopMs = fastStop
         return report
     }
 }

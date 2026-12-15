@@ -2,13 +2,16 @@ import Foundation
 import NoHandsCore
 import NoHandsMac
 
-// `speech-bench <dir> [--real-time] [--json <file>] [--user-config] [--verbose]`: replays every file of a corpus
-// folder through the app's speech path (VAD, early close, recognizer, vocabulary, merge window, stop check, mode
-// machine, grammar), scores it against the manifest and prints the tables. Executes nothing and calls no model.
+// `speech-bench <dir> [--real-time] [--json <file>] [--user-config] [--partials on|off] [--verbose]`: replays every file
+// of a corpus folder through the app's speech path (VAD, partial transcripts and the short pause, early close,
+// recognizer, vocabulary, merge window, stop check, mode machine, grammar), scores it against the manifest and prints
+// the tables. `--partials` overrides `partialTranscripts` (off is the path from before partial transcripts). Executes
+// nothing and calls no model.
 
 func speechBench(_ args: [String]) async -> Int32 {
     guard let dir = args.first else { usage() }
     var realTime = false, userConfig = false, verbose = false
+    var partials: Bool?
     var jsonPath = (dir as NSString).appendingPathComponent("speech-bench.json")
     var rest = Array(args.dropFirst())
     while let flag = rest.first {
@@ -18,6 +21,10 @@ func speechBench(_ args: [String]) async -> Int32 {
         case "--user-config": userConfig = true
         case "--verbose": verbose = true
         case "--json": guard !rest.isEmpty else { usage() }; jsonPath = rest.removeFirst()
+        case "--partials":
+            guard let value = rest.first, value == "on" || value == "off" else { usage() }
+            rest.removeFirst()
+            partials = value == "on"
         default: usage()
         }
     }
@@ -32,6 +39,7 @@ func speechBench(_ args: [String]) async -> Int32 {
         fail("speech-bench: can't read the config: \(error)")
     }
     config.attentionWord = ""   // the corpus does not start with the attention word
+    if let partials { config.partialTranscripts = partials }
     let grammar = CommandGrammar(config: config.grammarConfig)
     for warning in phraseMismatches(entries.map(\.phrase), grammar: grammar, macros: config.macros) {
         print("invalid: \(sanitized(warning))")
@@ -44,11 +52,12 @@ func speechBench(_ args: [String]) async -> Int32 {
         for _ in 0..<2 { _ = try await asr.transcribe([Float](repeating: 0, count: 16_000)) }   // the first two runs are cold
     } catch { fail("speech-bench: can't load the speech model: \(error)") }
     print("files=\(entries.count) asr=\(config.asrModelVersion) silenceMs=\(config.silenceMs) earlySilenceMs=\(config.earlySilenceMs) "
-          + "mergeWindowMs=\(config.mergeWindowMs) mode=\(realTime ? "real-time" : "fast") config=\(userConfig ? "user" : "defaults") "
+          + "mergeWindowMs=\(config.mergeWindowMs) partials=\(config.partialTranscripts ? "on" : "off") shortPauseMs=\(config.shortPauseMs) mode=\(realTime ? "real-time" : "fast") config=\(userConfig ? "user" : "defaults") "
           + "load=\(ms(t0.duration(to: .now)))ms")
 
     let started = ContinuousClock.now
     var results: [SpeechResult] = []
+    var fastStops: [Double] = []   // stop files whose partial would have stopped a running task
     for (n, entry) in entries.enumerated() {
         let path = (dir as NSString).appendingPathComponent(entry.file)
         let mode = entry.mode ?? .command
@@ -66,6 +75,7 @@ func speechBench(_ args: [String]) async -> Int32 {
             report = try await EndpointReplay.run(samples: samples, config: config, transcriber: asr, mode: mode,
                                                   realTime: realTime, trueEnd: entry.speechEnd)
             heard = report?.emitted ?? []
+            if entry.expect == .stop, let ms = report?.fastStopMs { fastStops.append(ms) }
         } catch {
             print("\(sanitized(entry.file)): can't replay (\(sanitized(error.localizedDescription))); not scored")
             replayFailed = true
@@ -110,6 +120,9 @@ func speechBench(_ args: [String]) async -> Int32 {
     print("endpoint   p50=\(p(report.endpointP50Ms)) p95=\(p(report.endpointP95Ms))")
     print("recognizer p50=\(p(report.asrP50Ms)) p95=\(p(report.asrP95Ms))  real-time factor \(report.realTimeFactor.map { String(format: "%.3f", $0) } ?? "n/a")")
     print("merge hold p50=\(p(report.holdP50Ms)) p95=\(p(report.holdP95Ms))")
+    let stopFiles = entries.filter { $0.expect == .stop }.count
+    print("fast stop (task running) p50=\(p(LatencyStats.percentile(fastStops, 50))) p95=\(p(LatencyStats.percentile(fastStops, 95))) "
+          + "on \(fastStops.count)/\(stopFiles) stop files")
     print("ran \(results.count) files in \(ms(started.duration(to: .now)) / 1000)s")
 
     do {
