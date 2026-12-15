@@ -504,16 +504,16 @@ import NoHandsCore
         var voiceEnd: ContinuousClock.Instant?
     }
 
+    /// Acoustic scoring of a closed utterance (NH-219): the words, the audio, and when the voice ended.
+    public typealias Rescore = @Sendable (String, [Float], ContinuousClock.Instant) async -> String
+
     /// The ASR loop: transcribes jobs one at a time, so an early pass always finishes before the full pass of its
     /// segment. Internal so tests can drive it with a fake transcriber. Every transcript goes through `vocabulary`
     /// before anything else sees it, except a stop or a mode phrase, which is passed on as heard (`Vocabulary.rewrite`).
     /// With `partials` on, partial, pause and early passes go to `onPartial` (the stop fast path) and the merge buffer's
     /// listening row; partial decode times set `cadence`. `rescore` (acoustic scoring) may replace a closed utterance's
-    /// transcript with a candidate phrase the audio supports; it gets the words, the audio and when the voice ended. Passes run only within the ledger's early limit (4 s of an
+    /// transcript with a candidate phrase the audio supports. Passes run only within the ledger's early limit (4 s of an
     /// open utterance): longer speech shows its words when it ends, and a stop in it takes the normal path.
-    /// Acoustic scoring of a closed utterance (NH-219): the words, the audio, and when the voice ended.
-    public typealias Rescore = @Sendable (String, [Float], ContinuousClock.Instant) async -> String
-
     nonisolated static func runASR(_ jobs: PipelineQueue<ASRJob>, transcriber: any Transcribing, merge: MergeBuffer,
                                    vocabulary: Vocabulary = Vocabulary(), attention: AttentionGate = .off,
                                    cadence: OSAllocatedUnfairLock<PartialCadence>? = nil, partials: Bool = true,

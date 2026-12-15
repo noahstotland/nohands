@@ -55,8 +55,9 @@ public actor AcousticRescorer {
         return scorer != nil
     }
 
-    /// The words to act on for `heard`, decoded from `audio` (16 kHz), and the scoring record when it was scored.
-    public func rescore(_ heard: String, audio: [Float], end: ContinuousClock.Instant = .now) async -> (text: String, record: AcousticRecord?) {
+    /// The words to act on for `heard`, decoded from `audio` (16 kHz) whose voice ended at `end`, and the scoring record
+    /// when it was scored.
+    public func rescore(_ heard: String, audio: [Float], end: ContinuousClock.Instant) async -> (text: String, record: AcousticRecord?) {
         let seconds = Double(audio.count) / 16_000
         let words = CommandGrammar.normalize(heard).count
         // The checks that need no context first: most utterances stop here.
