@@ -1,7 +1,8 @@
 # NH-205: Act on speech sooner: partial transcripts, endpoint by command, instant stop
 
 **Date:** 2026-12-14
-**Status:** Approved
+**Status:** Shipped
+**Shipped:** in PR #211, with differences: [as-built](../as-built/2026-12-14-nh-205-fast-endpoint.md)
 **Ticket:** [NH-205](https://github.com/noahstotland/nohands/issues/205)
 
 ## Goal

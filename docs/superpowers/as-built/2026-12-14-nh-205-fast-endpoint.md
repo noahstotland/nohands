@@ -1,6 +1,6 @@
 # As-built: Act on speech sooner: partial transcripts, endpoint by command, instant stop
 
-**Shipped:** in PR #PRNUM
+**Shipped:** in PR #211
 **Ticket:** NH-205
 **Spec:** [2026-12-14-nh-205-fast-endpoint-design.md](../specs/2026-12-14-nh-205-fast-endpoint-design.md)
 
