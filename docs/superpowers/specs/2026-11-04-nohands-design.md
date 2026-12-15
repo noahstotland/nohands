@@ -26,7 +26,7 @@ Mic (16 kHz mono, echo cancellation unless `echoCancellation` is false) → Sile
 - `dictation`: everything is typed except "stop dictating", "command mode", "scratch that", "delete word", "delete that" and the text edits (`select the last sentence`, `delete <words>`, `replace x with y`, `go to the end of the line`, `uppercase that`; a phrase edit whose words are not in the field is typed as dictation).
 - `sleep`: everything ignored except "wake up".
 
-The menu bar shows `CMD` / `DICT` / `ZZZ`. The menu has Start at Login, Status Bar, Packs (turn an installed pack on or off, remove it, Browse… and Check for pack updates for the registry; install from a file with `nohands-cli pack add`, see `docs/app-packs.md`), Model (`Claude|Local|Off`, no restart, saves `intentBackend`), Speak Feedback (`Off|Outcomes|All`, no restart, saves `speakFeedback`), Enroll My Voice… (Enroll My Voice Again… once enrolled) and Delete Voice Print (shown when a print exists, NH-220), Open config.json…, Recent commands (last 50, with Clear Log, which deletes `command-log.json`, and Keep Command Log, which stops new entries, no restart, saves `commandLog`) and View Logs…. The log is `~/.config/nohands/command-log.json`, local only, mode 600.
+The menu bar shows the mode in a word: `Listening` (command mode), `Dictating`, `Asleep`, or `Paused` (NH-239). The menu has Start at Login, Status Bar, Packs (turn an installed pack on or off, remove it, Browse… and Check for pack updates for the registry; install from a file with `nohands-cli pack add`, see `docs/app-packs.md`), Model (`Claude|Local|Off`, no restart, saves `intentBackend`), Speak Feedback (`Off|Outcomes|All`, no restart, saves `speakFeedback`), Enroll My Voice… (Enroll My Voice Again… once enrolled) and Delete Voice Print (shown when a print exists, NH-220), Open config.json…, Recent commands (last 50, with Clear Log, which deletes `command-log.json`, and Keep Command Log, which stops new entries, no restart, saves `commandLog`) and View Logs…. The log is `~/.config/nohands/command-log.json`, local only, mode 600.
 
 ## 5. Command grammar and dictation
 
@@ -100,7 +100,7 @@ The voice command table in `docs/voice-commands.md` is the user-facing list; the
 
 ## 11. Acceptance (manual, end to end)
 
-1. Launch `NoHands.app`, grant both permissions; the menu shows `CMD`.
+1. Launch `NoHands.app`, grant both permissions; the menu bar shows `Listening`.
 2. In TextEdit say "start dictating", then "hello world period this is a test exclamation mark new line second line". TextEdit shows `Hello world. This is a test!⏎Second line`.
 3. Say "stop dictating", "select all", "copy", "open safari", "new tab", "press command l", "type news dot ycombinator dot com", "enter". Safari loads the page.
 4. Say "show numbers", then "click <n>" on a visible link: it opens. Say "grid", "zoom 35", "click 40": the pointer clicks inside the sub-cell.
