@@ -28,6 +28,8 @@ import Testing
     #expect(MenuState.error("x").text == "Error: x")
     #expect(MenuState.error("x").showsRetry)
     #expect(!MenuState.listening.showsRetry)
-    #expect(MenuState.title(mode: .sleep, paused: false) == "ZZZ")
-    #expect(MenuState.title(mode: .dictation, paused: true) == "⏸ DICT")
+    for (mode, word) in [(Mode.command, "Listening"), (.dictation, "Dictating"), (.sleep, "Asleep")] {
+        #expect(MenuState.title(mode: mode, paused: false) == word)
+        #expect(MenuState.title(mode: mode, paused: true) == "Paused")
+    }
 }

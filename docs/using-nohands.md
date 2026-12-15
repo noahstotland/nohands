@@ -6,7 +6,7 @@ Panels, permissions, signing and logs. Back to the [README](../README.md).
 scripts/bundle.sh && open build/NoHands.app
 ```
 
-Build from an up-to-date `main` (`scripts/bundle.sh` warns when behind `origin/main`). A menu-bar app (no Dock icon) showing `CMD`, `DICT` or `ZZZ` for the mode.
+Build from an up-to-date `main` (`scripts/bundle.sh` warns when behind `origin/main`). A menu-bar app (no Dock icon) showing the mode: `Listening` (for commands), `Dictating`, `Asleep`, or `Paused`.
 
 - **Prompt board.** One row per spoken prompt at the top of the pointer's screen: blue while live (`listening…`, `heard`, `Reading · looking at the screen`, `step n · <intent>`, `✗ <why>`), yellow `held`, green `done`, red `failed`, `dropped` or `skipped (busy)`, grey `stopped` or ignored. Finished rows stay 1.5 s (3 s if failed or dropped); at most four; notices (`NoHands is listening`, `microphone error`) show above. Details: `docs/superpowers/specs/2026-11-08-nh-71-no-hands-rows-design.md`, `docs/superpowers/specs/2026-11-15-nh-118-thinking-progress-design.md`.
 - **Status bar.** Bottom right of the pointer's screen, below the corner panel; shows only with something to say (`Dictating`, `Asleep · say wake up`, `Paused`, `Loading speech model…`, a task step, a problem with its fix); hides with the grid or number badges. Off or Bottom Right from the menu (macOS user defaults, not `config.json`). Details: `docs/superpowers/specs/2026-11-07-nh-66-status-bar-overlay-design.md`, `docs/superpowers/specs/2026-11-15-nh-92-status-bar-corner-design.md`.
