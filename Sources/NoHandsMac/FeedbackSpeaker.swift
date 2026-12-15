@@ -1,4 +1,5 @@
 import AVFoundation
+import FluidAudio
 import Foundation
 import os
 import NoHandsCore
@@ -12,6 +13,13 @@ import NoHandsCore
     func speak(_ text: String)
     /// Stops the line playing, if any.
     func cut()
+    /// A few seconds of this speaker's voice as 16 kHz mono samples, never played, for the speaker check to recognize
+    /// NoHands' own voice by sound (NH-220); nil when it cannot be made.
+    func voiceSample() async -> [Float]?
+}
+
+extension FeedbackSpeaking {
+    public func voiceSample() async -> [Float]? { nil }
 }
 
 extension Action {
@@ -39,6 +47,10 @@ extension Action {
     private var utterance: AVSpeechUtterance?
     private var tracker: PlaybackTracker?
     private var timeout: Task<Void, Never>?
+    /// The voice sample, started with the first line said.
+    private var sample: Task<[Float]?, Never>?
+    /// What the voice sample says: a typical finish line, long enough for a reliable speaker embedding.
+    nonisolated static let sampleSentence = "Done. I opened the page and scrolled down to the results."
 
     public init(capture: @escaping @MainActor () -> MicrophoneCapture?) {
         self.capture = capture
@@ -48,6 +60,7 @@ extension Action {
 
     public func speak(_ text: String) {
         cut()
+        if sample == nil { sample = Task { await Self.synthesizeSample() } }
         let next = AVSpeechUtterance(string: text)
         next.prefersAssistiveTechnologySettings = true
         utterance = next
@@ -75,6 +88,42 @@ extension Action {
         synth.stopSpeaking(at: .immediate)
         capture()?.cancelPlayback()
         if current?.end == nil { current?.end = .now }
+    }
+
+    public func voiceSample() async -> [Float]? {
+        let task = sample ?? Task { await Self.synthesizeSample() }
+        sample = task
+        return await task.value
+    }
+
+    /// `sampleSentence` in the same voice settings as the spoken lines, rendered to buffers by a synthesizer of its own
+    /// (never played) and converted to 16 kHz mono. Nil when synthesis yields nothing within 10 s.
+    nonisolated static func synthesizeSample() async -> [Float]? {
+        let collected = OSAllocatedUnfairLock<(samples: [Float], done: Bool)>(initialState: ([], false))
+        let utterance = AVSpeechUtterance(string: sampleSentence)
+        utterance.prefersAssistiveTechnologySettings = true
+        return await withCheckedContinuation { (cont: CheckedContinuation<[Float]?, Never>) in
+            let synth = AVSpeechSynthesizer()
+            @Sendable func finish() {
+                let result = collected.withLock { s -> [Float]?? in
+                    guard !s.done else { return .none }
+                    s.done = true
+                    return .some(s.samples.isEmpty ? nil : s.samples)
+                }
+                if case .some(let samples) = result { cont.resume(returning: samples) }
+            }
+            synth.write(utterance) { buffer in
+                _ = synth   // keeps the synthesizer alive until the last buffer
+                guard let pcm = buffer as? AVAudioPCMBuffer else { return }
+                if pcm.frameLength == 0 { finish(); return }
+                guard let converted = try? AudioConverter().resampleBuffer(pcm) else { return }
+                collected.withLock { $0.samples += converted }
+            }
+            Task {
+                try? await Task.sleep(for: .seconds(10))
+                finish()
+            }
+        }
     }
 
     private func finished(_ id: ObjectIdentifier) {
