@@ -1,7 +1,8 @@
 # NH-191: Match spoken commands despite recognition errors: Design
 
 **Date:** 2026-12-14  **Ticket:** [NH-191](https://github.com/noahstotland/nohands/issues/191)
-**Status:** Approved
+**Status:** Shipped
+**Shipped:** in PR #202, as specified
 
 ## Goal
 
@@ -40,7 +41,7 @@ This change fixes that at the text level, in pure Core code with table tests:
 
 Rule changes inside the chain:
 
-- `parseClick`: before a number or name, drops one leading `on`, then one leading `the`, then `number` when a number follows (`click on save`, `click on the save button`, `click number five`, `click on 5`, `double click on twelve`). A rest that is empty after that (`click on`, `click the`) is no command (nil), so a pause after it is still merged. `click the save` and `click the save button` keep their names as today.
+- `parseClick`: before a number or name, drops one leading `on`, then one leading `the`, then `number` when a number follows (`click on save`, `click on the save button`, `click number five`, `click on 5`, `double click on twelve`). A rest that is empty after that (`click on`) is no command (nil), so a pause after it is still merged (`click the` stays the filler-table `click`, as today). A name drops every leading `the` (`click the uh the send button`); `click the save` and `click the save button` keep their names as today.
 - `parsePress`: drops `plus` between parts (`press command plus s`).
 - A bare chord: two or more tokens, all modifiers (or `cmd`, `alt`, `ctrl`) and a final key, is `press` (`command s`, `command plus s`, `Command-S` after `fold`, `control shift tab`). Checked after the exact table and every pattern, before the click rules, so `command mode` stays a mode change.
 
