@@ -39,20 +39,31 @@ public struct InterruptPolicy: Sendable {
     }
 }
 
-/// Detects a task loop proposing the same actions over and over.
+/// Detects a task loop proposing the same actions over and over, or going back and forth between two batches.
 public struct RepeatDetector: Sendable {
+    public enum Loop: Equatable, Sendable {
+        /// `limit` identical batches in a row.
+        case same
+        /// Four batches in a row alternating between two different ones: A, B, A, B.
+        case alternating
+    }
+
     public let limit: Int
-    private var last: [Action] = []
-    private var streak = 0
+    private var recent: [[Action]] = []
 
     public init(limit: Int = 3) { self.limit = max(1, limit) }
 
-    /// True when the last `limit` recorded lists are identical and non-empty. An empty list resets the streak.
-    public mutating func record(_ actions: [Action]) -> Bool {
-        guard !actions.isEmpty else { last = []; streak = 0; return false }
-        streak = (actions == last) ? streak + 1 : 1
-        last = actions
-        return streak >= limit
+    /// The loop the last recorded batches make, or nil. An empty list resets the detector.
+    public mutating func record(_ actions: [Action]) -> Loop? {
+        guard !actions.isEmpty else { recent = []; return nil }
+        recent.append(actions)
+        if recent.count > max(limit, 4) { recent.removeFirst() }
+        if recent.count >= limit, recent.suffix(limit).allSatisfy({ $0 == actions }) { return .same }
+        if recent.count >= 4 {
+            let last = Array(recent.suffix(4))
+            if last[0] == last[2], last[1] == last[3], last[0] != last[1] { return .alternating }
+        }
+        return nil
     }
 }
 

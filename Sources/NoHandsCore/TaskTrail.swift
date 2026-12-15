@@ -23,6 +23,24 @@ public struct TaskStepRecord: Equatable, Sendable {
     }
 }
 
+/// Where one step's time went, in ms (NH-194). Numbers only, so the line is safe in the public log.
+public struct StepTiming: Equatable, Sendable {
+    /// Reading the screen for this step (part of `settle`).
+    public var observeMs: Int
+    /// The model call, retries included; 0 for a step a plan supplied.
+    public var modelMs: Int
+    /// Running the step's actions.
+    public var actMs: Int
+    /// The whole wait for the screen before this step, `observeMs` included.
+    public var settleMs: Int
+    public init(observeMs: Int, modelMs: Int, actMs: Int, settleMs: Int) {
+        self.observeMs = observeMs; self.modelMs = modelMs; self.actMs = actMs; self.settleMs = settleMs
+    }
+
+    /// `observe=120ms model=900ms act=40ms settle=300ms`.
+    public var line: String { "observe=\(observeMs)ms model=\(modelMs)ms act=\(actMs)ms settle=\(settleMs)ms" }
+}
+
 /// What a running task is doing right now. Set by the runner, shown as one line on the corner panel.
 public enum TaskPhase: Equatable, Sendable { case reading, planning, thinking, acting }
 
