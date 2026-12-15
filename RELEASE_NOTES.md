@@ -1,5 +1,11 @@
 # Release notes
 
+## 2026-12-15 Task loop: remember actions, confirm done, survive errors (NH-194) (#199)
+
+Merged 2026-12-15 03:06 UTC.
+
+Tasks now get a second look before they end: when the model says it's done right after acting, NoHands checks the screen again and asks once more. Set `"confirmDone": false` to skip that check. A brief network or rate-limit error is retried instead of ending the task, a garbled model reply is asked again instead of half-running, and a task that flips between two actions now stops.
+
 ## 2026-12-15 speech benchmark that scores accuracy, false triggers and latency (NH-192) (#198)
 
 Merged 2026-12-15 03:02 UTC.
