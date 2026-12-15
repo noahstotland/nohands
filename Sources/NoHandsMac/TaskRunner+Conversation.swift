@@ -1,0 +1,475 @@
+import Foundation
+import CoreGraphics
+import NoHandsCore
+
+/// The session's count of requests the API called malformed (NH-206). Two keep every task on the classic loop until
+/// relaunch; it outlives a runner, which a backend switch replaces.
+@MainActor public final class ConversationLedger {
+    public static let shared = ConversationLedger()
+    public private(set) var rejections = 0
+    public init() {}
+    func reject() { rejections += 1 }
+}
+
+/// One turn of the conversation as it streams: what ran, what each call got back, and how the turn ends.
+@MainActor final class ConversationTurn {
+    enum Terminal { case done(String, id: String), stuck(String), ask(String, id: String), ignore }
+
+    let n: Int
+    let labels: [Int: UIElementInfo]
+    let observation: ScreenObservation
+    let picture: VisionInput?
+    /// The turn after a claimed `done`: act calls wait for the end of the reply (`runConversation`).
+    let holding: Bool
+    let started: ContinuousClock.Instant
+
+    var order: [String] = []
+    var results: [String: ToolResult] = [:]
+    var held: [(id: String, action: Action, expect: ExpectedOutcome?)] = []
+    var ran: [Action] = []
+    var targets: [Int: TargetName] = [:]
+    var failure: String?
+    var terminal: Terminal?
+    /// The batch is over: later calls are answered "not run".
+    var stopped = false
+    /// An act call reached the guards: the turn can no longer be asked again.
+    var acted = false
+    var actCalls = 0
+    var valid = 0
+    var actMs = 0
+    var checkMs = 0
+    var firstActionMs: Int?
+    var readings: [String] = []
+    var found: UIElementInfo?
+    var ended: (outcome: TaskOutcome, hud: String?)?
+    var begun = false
+
+    init(n: Int, labels: [Int: UIElementInfo], observation: ScreenObservation, picture: VisionInput?, holding: Bool,
+         started: ContinuousClock.Instant) {
+        self.n = n; self.labels = labels; self.observation = observation; self.picture = picture; self.holding = holding
+        self.started = started
+    }
+
+    func answer(_ id: String, _ text: String, error: Bool = false) {
+        results[id] = ToolResult(id: id, text: text, isError: error)
+    }
+
+    /// The first failure stops the batch.
+    func fail(_ id: String, _ text: String) {
+        answer(id, text, error: true)
+        failure = failure ?? text
+        stopped = true
+    }
+
+    /// Every call's result, in call order; a call never answered (the stream broke) is not run.
+    func toolResults(calls: [ToolCall]) -> [ToolResult] {
+        calls.map { results[$0.id] ?? ToolResult(id: $0.id, text: ToolResult.notRun, isError: true) }
+    }
+}
+
+extension TaskRunner {
+    enum ConversationEnd { case ended(TaskOutcome), fallBack(steps: Int, screen: Observed) }
+
+    /// A `done` that came with actions, waiting for the next turn to confirm it (NH-194).
+    struct Claim { var intent: String; var actions: [Action]; var labels: [Int: UIElementInfo]; var readings: [String] }
+
+    /// The user turn being sent: rebuilt without its picture when the API refuses it.
+    struct PendingTurn {
+        var request: StepRequest
+        var results: [ToolResult]?
+        var note: String?
+        var content: [OrderedJSON] {
+            results.map { ConversationTurns.results($0, request: request, note: note) } ?? ConversationTurns.first(request)
+        }
+        var hasPicture: Bool { if case .image? = request.vision { true } else { false } }
+    }
+
+    private enum Streamed { case reply(TurnEnd, ms: Int), end(TaskOutcome, hud: String?), fallBack }
+
+    /// Runs the task as one conversation with tools (NH-206). Each turn's tool calls run as they arrive, through the
+    /// same guards as the classic loop (`act`); each turn ends with one result per call and the fresh screen. A request
+    /// the API calls malformed, or a stream that breaks after an action ran, hands the task back with the steps used
+    /// and the current screen.
+    func runConversation(_ transport: any ConversationTransport, goal: String, mode: Mode, earlier: EarlierTask?,
+                         maxSteps: Int, playbackGoal: String, observation first: ScreenObservation,
+                         labels firstLabels: [Int: UIElementInfo], settled firstSettle: Duration) async -> ConversationEnd {
+        var observation = first, labels = firstLabels, settled = firstSettle
+        let builder = ConversationRequestBuilder(model: config.intentModel, effort: config.intentEffort, harness: taskHarness)
+        var convo = Conversation()
+        var picture = await conversationPicture(observation)
+        if isCancelled { return .ended(await finish(.stopped)) }
+        var pending = PendingTurn(request: StepRequest(goal: goal, step: 1, maxSteps: maxSteps, history: [], observation: observation,
+                                                       vision: picture, earlier: earlier, pastRoute: lastMatched))
+        var repeats = RepeatDetector(limit: 3)
+        var badReplies = 0
+        var askedAgainForMedia = false
+        var claimed: Claim?
+        var n = 0
+        while true {
+            n += 1
+            // A `done` claimed on the last step still gets its one confirm turn.
+            if n > maxSteps && claimed == nil { return .ended(await finish(.stuck(Self.stepLimit))) }
+            if isCancelled { return .ended(await finish(.stopped)) }
+            let observeMs = observedMs
+            setPhase(.thinking)
+            let confirming = claimed
+            claimed = nil
+            let turn = ConversationTurn(n: n, labels: labels, observation: observation, picture: picture,
+                                        holding: confirming != nil, started: now())
+            let reply: TurnEnd
+            let modelMs: Int
+            switch await streamTurn(transport, builder: builder, convo: &convo, pending: &pending, turn: turn, goal: goal, mode: mode) {
+            case .end(let outcome, let hud): return .ended(await finish(outcome, hud: hud))
+            case .fallBack:
+                return await handBack(turn, n: n, goal: goal, mode: mode, names: labels)
+            case .reply(let end, let ms):
+                reply = end
+                modelMs = max(0, ms - turn.actMs - turn.checkMs)
+            }
+            await transport.record(reply.usage)
+            PipelineLog.info("claude: turn \(n) \(modelMs + turn.actMs + turn.checkMs)ms first-action=\(turn.firstActionMs.map { "\($0)ms" } ?? "-") "
+                             + ClaudeUsage.logFragment(reply.usage))
+            if reply.stopReason == "refusal" {
+                return .ended(await finish(.failed(PipelineText.hud(for: IntentError.decode(.refusal)) ?? "error")))
+            }
+            for call in reply.held { turn.answer(call.id, "not run: the reply was cut off at the token limit", error: true) }
+
+            // The turn after a claimed `done`: act calls that repeat the claimed ones on the same targets confirm it
+            // and do not run a second time (they may have sent a message); any other act calls run now, in order.
+            var confirms = false
+            if let confirming {
+                let acts = turn.held.flatMap { TypedAddressGuard.rewrite([$0.action], goal: goal) }
+                if case .done? = turn.terminal, !acts.isEmpty, acts == confirming.actions,
+                   Self.sameLabels(acts, old: confirming.labels, fresh: labels, overlay: overlay.state) {
+                    for h in turn.held { turn.answer(h.id, "not run again: it already ran on the step that said done") }
+                    confirms = true
+                } else {
+                    for h in turn.held {
+                        if turn.stopped { turn.answer(h.id, ToolResult.notRun, error: true); continue }
+                        await runAct(h.id, h.action, h.expect, turn: turn, goal: goal, mode: mode)
+                    }
+                }
+            }
+            if let ended = turn.ended { return .ended(await finish(ended.outcome, hud: ended.hud)) }
+            if isCancelled { return .ended(await finish(.stopped)) }
+            // A held act that failed: the `done` or question after it does not stand.
+            if turn.failure != nil {
+                switch turn.terminal {
+                case .done(_, let id)?, .ask(_, let id)?: turn.answer(id, ToolResult.notRun, error: true); turn.terminal = nil
+                default: break
+                }
+            }
+
+            let intent = Self.clipped(reply.text.isEmpty ? ActionSummary.described(turn.ran, targets: turn.targets) : reply.text,
+                                      to: Self.questionLimit)
+            let names = routes == nil ? [:] : labels.mapValues(\.title)
+            // A reply with no usable call is a bad reply (NH-194): nothing ran; two in a row end the task.
+            if turn.valid == 0 {
+                badReplies += 1
+                if badReplies >= Self.maxBadReplies { return .ended(await finish(.failed(PipelineText.didntCatch))) }
+                if n >= maxSteps { return .ended(await finish(.stuck(Self.stepLimit))) }
+                let why = turn.failure ?? Self.badReply + "no tool call"
+                PipelineLog.info("task: step \(n) reply not run", detail: why)
+                onStatus?(.running("step \(n) · \(intent.isEmpty ? "step \(n)" : intent) ✗ \(why)"))
+                trail.begin(number: n, intent: intent.isEmpty ? "step \(n)" : intent)
+                trail.end(number: n, failure: why)
+                onTrail?(trail)
+                record(StepRecord(intent: intent, actions: [], failure: why))
+                convo.commit(reply: reply.content)
+                pending = PendingTurn(request: screenRequest(goal, n + 1, maxSteps, observation, picture),
+                                      results: turn.toolResults(calls: reply.calls), note: reply.calls.isEmpty ? ConversationTurns.nudge : nil)
+                continue
+            }
+            badReplies = 0
+            convo.commit(reply: reply.content)
+
+            stepsRun = n
+            if turn.begun, turn.failure != ActionExecutor.cancelled {
+                trail.end(number: n, failure: turn.failure)
+                trail.phase = .reading
+                onTrail?(trail)
+            }
+            settleTimes.append(Self.ms(settled))
+            let timing = StepTiming(observeMs: observeMs, modelMs: modelMs, actMs: turn.actMs, settleMs: Self.ms(settled))
+            stepTimings.append(timing)
+            PipelineLog.info("task: step \(n) \(timing.line)")
+            onStep?(n, IntentStep(intent: intent, status: Self.status(turn.terminal), actions: turn.ran), settled, turn.failure)
+            if let failure = turn.failure, failure != ActionExecutor.cancelled { onStatus?(.running("step \(n) · \(intent) ✗ \(failure)")) }
+            if isCancelled { return .ended(await finish(.stopped)) }
+            if !turn.ran.isEmpty, let loop = repeats.record(turn.ran) {
+                record(StepRecord(intent: intent, actions: turn.ran, failure: turn.failure, targets: turn.targets), names: names)
+                return .ended(await finish(.stuck(loop == .same ? Self.repeating : Self.alternating)))
+            }
+
+            switch turn.terminal {
+            case .ignore?:
+                return .ended(await finish(.ignored, hud: n > 1 ? Self.stoppedHUD(intent) : nil))
+            case .stuck(let reason)?:
+                record(StepRecord(intent: intent, actions: turn.ran, failure: turn.failure, targets: turn.targets), names: names)
+                return .ended(await finish(.stuck(reason)))
+            case .ask(let question, let id)?:
+                guard let said = await ask(question, n: n) else {
+                    return .ended(await finish(isCancelled ? .stopped : .stuck(Self.noAnswer)))
+                }
+                record(StepRecord(intent: question, actions: turn.ran, failure: turn.failure, userAnswer: String(said.prefix(Self.answerLimit)),
+                                  targets: turn.targets), names: names)
+                turn.results[id] = ToolResult(id: id, text: "asked", answer: said)
+            case .done(let summary, let id)?:
+                if n > maxSteps, !(turn.ran.isEmpty || confirms) { return .ended(await finish(.stuck(Self.stepLimit))) }
+                let verdict = confirms ? .accept(saveRoute: true) : DoneCheck.verdict(actions: turn.ran, confirmEnabled: config.confirmDone)
+                if verdict == .confirm {
+                    // Said done with actions: read the screen they left and ask once more before believing it.
+                    record(StepRecord(intent: summary, actions: turn.ran, targets: turn.targets, claimedDone: true), names: names)
+                    claimed = Claim(intent: summary, actions: turn.ran, labels: labels, readings: turn.readings)
+                    turn.answer(id, "said done: check the screen below. If the goal is met, call done alone; if not, continue.")
+                    break
+                }
+                routeAllowed = verdict == .accept(saveRoute: true)
+                let finalIntent = confirms || turn.ran.isEmpty ? confirming?.intent ?? summary : summary
+                let shown = turn.readings.isEmpty ? confirming?.readings ?? [] : turn.readings
+                let hud = shown.first.map { "\(finalIntent) — \($0.prefix(80))" }
+                let doneRecord = StepRecord(intent: summary, actions: turn.ran, targets: turn.targets)
+                guard MediaSignal.wantsPlayback(goal: playbackGoal) else {
+                    record(doneRecord, names: names)
+                    return .ended(await finish(.done(finalIntent), hud: hud))
+                }
+                // A goal to play something is done when it plays, not when the page loaded.
+                let start = beginSettle()
+                (observation, labels) = await settle(mode: mode, readings: turn.readings, found: turn.found)
+                settled = start.duration(to: .now)
+                lastSeen = observation
+                if isCancelled { return .ended(await finish(.stopped)) }
+                guard observation.media == .paused else {
+                    record(doneRecord, names: names)
+                    return .ended(await finish(.done(finalIntent), hud: hud))
+                }
+                record(StepRecord(intent: summary, actions: turn.ran, failure: Self.notPlaying, targets: turn.targets), names: names)
+                if askedAgainForMedia || n >= maxSteps { return .ended(await finish(.stuck(Self.notPlaying))) }
+                askedAgainForMedia = true
+                turn.answer(id, "\(Self.notPlaying): the Media line does not read playing", error: true)
+                picture = await conversationPicture(observation)
+                pending = PendingTurn(request: screenRequest(goal, n + 1, maxSteps, observation, picture),
+                                      results: turn.toolResults(calls: reply.calls))
+                continue
+            case nil:
+                record(StepRecord(intent: intent, actions: turn.ran, failure: turn.failure, targets: turn.targets), names: names)
+                if n >= maxSteps { return .ended(await finish(.stuck(Self.stepLimit))) }
+            }
+            // The fresh screen for the results turn.
+            let acted = observation
+            let start = beginSettle()
+            (observation, labels) = await settle(mode: mode, readings: turn.readings, after: turn.ran.isEmpty ? nil : turn.ran,
+                                                 found: turn.found)
+            if isCancelled { return .ended(await finish(.stopped)) }
+            await annotateTabs(&observation)
+            settled = start.duration(to: .now)
+            markScreenChange(from: acted, to: observation)
+            lastSeen = observation
+            picture = await conversationPicture(observation)
+            if isCancelled { return .ended(await finish(.stopped)) }
+            pending = PendingTurn(request: screenRequest(goal, n + 1, maxSteps, observation, picture),
+                                  results: turn.toolResults(calls: reply.calls))
+        }
+    }
+
+    /// Sends the pending turn and reads its reply, running each call as it is released. A transient failure before
+    /// any action ran is asked again under `RetryPolicy`; a refused picture is dropped once; a malformed request, or
+    /// a stream that breaks after an action ran, falls back.
+    private func streamTurn(_ transport: any ConversationTransport, builder: ConversationRequestBuilder,
+                            convo: inout Conversation, pending: inout PendingTurn, turn: ConversationTurn,
+                            goal: String, mode: Mode) async -> Streamed {
+        var retry = 0
+        var droppedPicture = false
+        while true {
+            convo.setPending(pending.content)
+            let body = builder.body(convo)
+            var stream = ConversationStream()
+            var end: TurnEnd?
+            var thrown: (any Error)?
+            var failedEvent: (status: Int, kind: String)?
+            await runCancellable { [weak self] in
+                guard let self else { return }
+                let lines = await transport.turn(body: body)
+                do {
+                    reading: for try await line in lines {
+                        for event in stream.feed(line) {
+                            switch event {
+                            case .call(let call): await self.handle(call, turn: turn, goal: goal, mode: mode)
+                            case .end(let e): end = e
+                            case .failed(let status, let kind): failedEvent = (status, kind)
+                            }
+                        }
+                        if self.isCancelled || turn.ended != nil { break reading }
+                    }
+                } catch {
+                    thrown = error
+                }
+            }
+            if isCancelled { return .end(.stopped, hud: nil) }
+            if let ended = turn.ended { return .end(ended.outcome, hud: ended.hud) }
+            if let end { return .reply(end, ms: Self.ms(turn.started.duration(to: now()))) }
+            if turn.acted {
+                PipelineLog.info("task: step \(turn.n) stream broke after an action ran; finishing in the classic loop")
+                return .fallBack
+            }
+            let error: IntentError
+            if let failedEvent { error = .http(failedEvent.status, failedEvent.kind) }
+            else if let e = thrown as? IntentError { error = e }
+            else if thrown is CancellationError { return .end(.stopped, hud: nil) }
+            else { error = .network(NSError(domain: "NoHands.ConversationStream", code: thrown == nil ? 1 : 2)) }
+            if case .cancelled = error { return .end(.stopped, hud: nil) }
+            if case .http(let status, let text) = error {
+                switch ConversationFallback.classify(status: status, body: text, hadPicture: pending.hasPicture && !droppedPicture) {
+                case .transient: break
+                case .withoutPicture:
+                    droppedPicture = true
+                    pending.request.vision = .unavailable("the picture was refused")
+                    PipelineLog.info("task: step \(turn.n) http \(status), sending again without the picture")
+                    continue
+                case .classic(let counts):
+                    if counts { conversationLedger.reject() }
+                    PipelineLog.info("task: step \(turn.n) http \(status), finishing in the classic loop"
+                                     + (counts ? " (rejection \(conversationLedger.rejections) this session)" : ""))
+                    return .fallBack
+                case .fail: return .end(.failed(PipelineText.hud(for: error) ?? "error"), hud: nil)
+                }
+            }
+            retry += 1
+            let failure = error.retryFailure
+            let retryAfter = await resolver.takeRetryAfter()
+            guard let wait = RetryPolicy.delay(for: failure, retry: retry, retryAfter: retryAfter,
+                                               elapsed: turn.started.duration(to: now()), deadline: callDeadline, jitter: random()) else {
+                return .end(.failed(PipelineText.hud(for: error) ?? "error"), hud: nil)
+            }
+            PipelineLog.info("task: step \(turn.n) retry \(retry) after \(Self.ms(wait))ms (\(failure.label))")
+            onStatus?(.running("step \(turn.n) · \(Self.retrying)"))
+            let sleep = self.sleep
+            await runCancellable { await sleep(wait) }
+            if isCancelled { return .end(.stopped, hud: nil) }
+            turn.order = []; turn.results = [:]; turn.held = []; turn.valid = 0; turn.failure = nil
+            turn.terminal = nil; turn.stopped = false
+        }
+    }
+
+    /// One released tool call: decoded, then run (or held, in a confirming turn) unless the batch already stopped.
+    private func handle(_ call: ToolCall, turn: ConversationTurn, goal: String, mode: Mode) async {
+        turn.order.append(call.id)
+        guard !turn.stopped else { turn.answer(call.id, ToolResult.notRun, error: true); return }
+        switch ConversationCall.decode(name: call.name, input: call.input) {
+        case .rejected(let reason):
+            let raw = call.inputIsObject ? "" : " (INVALID_JSON: \(call.input.prefix(120)))"
+            turn.fail(call.id, Self.badReply + reason + raw)
+        case .done(let summary): turn.valid += 1; turn.terminal = .done(summary, id: call.id); turn.stopped = true
+        case .stuck(let reason): turn.valid += 1; turn.terminal = .stuck(reason); turn.stopped = true; turn.answer(call.id, "stuck")
+        case .ask(let question): turn.valid += 1; turn.terminal = .ask(question, id: call.id); turn.stopped = true
+        case .act(let action, let expect):
+            turn.valid += 1
+            if action == .ignore { turn.terminal = .ignore; turn.stopped = true; turn.answer(call.id, "ignored"); return }
+            if turn.holding { turn.held.append((call.id, action, expect)); return }
+            await runAct(call.id, action, expect, turn: turn, goal: goal, mode: mode)
+        }
+    }
+
+    /// One `act` call through the shared guards and executor, then its expectation on the fresh screen.
+    private func runAct(_ id: String, _ action: Action, _ expect: ExpectedOutcome?, turn: ConversationTurn,
+                        goal: String, mode: Mode) async {
+        let actions = TypedAddressGuard.rewrite([action], goal: goal)
+        // The picture predates the batch: a point is only valid before anything else ran.
+        if turn.actCalls > 0, ScreenshotGeometry.holdsPoint(actions) { turn.fail(id, ScreenshotGeometry.notFirstReason); return }
+        turn.actCalls += 1
+        turn.acted = true
+        let summary = ActionSummary.described(actions, targets: Self.targets(actions, labels: turn.labels, overlay: overlay.state))
+        if turn.firstActionMs == nil { turn.firstActionMs = Self.ms(turn.started.duration(to: now())) }
+        if !turn.begun {
+            turn.begun = true
+            onStatus?(.running("step \(turn.n) · \(summary)"))
+            trail.begin(number: turn.n, intent: summary, actions: actions)
+            trail.phase = .acting
+            onTrail?(trail)
+        }
+        turn.targets.merge(Self.targets(actions, labels: turn.labels, overlay: overlay.state)) { $1 }
+        switch await act(actions, n: turn.n, intent: summary, goal: goal, mode: mode, labels: turn.labels,
+                         observation: turn.observation, picture: turn.picture, pointsNeedPicture: conversationShots != nil) {
+        case .end(let outcome, let hud):
+            turn.ended = (outcome, hud)
+            turn.stopped = true
+        case .acted(let failure, let ms):
+            turn.actMs += ms
+            turn.ran += actions
+            turn.readings += executor.takeReadings()
+            turn.found = executor.takeFound() ?? turn.found
+            if let failure { turn.fail(id, "FAILED: \(failure)"); turn.failure = failure; return }
+            guard let expect else { turn.answer(id, "ok"); return }
+            let checking = now()
+            let fresh = await settle(mode: mode, readings: turn.readings, after: actions, found: turn.found)
+            turn.checkMs += Self.ms(checking.duration(to: now()))
+            switch expect.check(fresh.observation) {
+            case .met: turn.answer(id, "ok; the expected screen is showing")
+            case .unchecked(let why): turn.answer(id, "ok; expectation not checked: \(why)")
+            case .missed(let why): turn.fail(id, "expectation missed: \(why)")
+            }
+        }
+    }
+
+    /// Asks the model's question and waits for the spoken answer; nil on silence, a timeout or a stop.
+    private func ask(_ question: String, n: Int) async -> String? {
+        let shown = Self.clipped(question, to: Self.questionLimit)
+        if isCancelled { return nil }
+        onStatus?(.running("step \(n) · ? \(shown)"))
+        onPrompt?(.question(shown))
+        trail.begin(number: n, intent: shown)
+        trail.phase = .reading
+        onTrail?(trail)
+        let reply = await awaitAnswer(.question, timeout: Self.answerTimeout)
+        if isCancelled { return nil }
+        guard let said = reply?.trimmingCharacters(in: .whitespacesAndNewlines), !said.isEmpty else { return nil }
+        trail.end(number: n, failure: nil)
+        onTrail?(trail)
+        return said
+    }
+
+    /// The task leaves the conversation: what the turn ran is recorded, and the classic loop takes the current screen.
+    private func handBack(_ turn: ConversationTurn, n: Int, goal: String, mode: Mode, names: [Int: UIElementInfo]) async -> ConversationEnd {
+        let titles = routes == nil ? [:] : names.mapValues(\.title)
+        if turn.acted {
+            record(StepRecord(intent: ActionSummary.described(turn.ran, targets: turn.targets), actions: turn.ran,
+                              failure: turn.failure, targets: turn.targets), names: titles)
+            stepsRun = n
+        }
+        _ = beginSettle()
+        var screen = await settle(mode: mode, readings: turn.readings, after: turn.ran.isEmpty ? nil : turn.ran, found: turn.found)
+        if isCancelled { return .ended(await finish(.stopped)) }
+        await annotateTabs(&screen.observation)
+        return .fallBack(steps: turn.acted ? n : n - 1, screen: screen)
+    }
+
+    /// The request whose screen block goes in a results turn.
+    private func screenRequest(_ goal: String, _ step: Int, _ maxSteps: Int, _ o: ScreenObservation, _ picture: VisionInput?) -> StepRequest {
+        StepRequest(goal: goal, step: step, maxSteps: maxSteps, history: [], observation: o, vision: picture)
+    }
+
+    /// The picture for a step of the conversation, or why there is none; nil when its screenshots are off.
+    func conversationPicture(_ observation: ScreenObservation) async -> VisionInput? {
+        guard let provider = conversationShots else { return nil }
+        if let why = ConversationPicture.withheld(observation: observation, secureInput: provider.secureInputActive()) {
+            return .unavailable(why)
+        }
+        var badges: [Int: UIElementInfo] = [:]
+        if case .labels(let shown) = overlay.state { badges = shown }
+        switch await captureCancellable(badges: badges, from: provider, maxSide: WindowScreenshotter.conversationMaxSide) {
+        case .image(let shot): return .image(shot)
+        case .notGranted: return .unavailable("screen recording not granted")
+        case .failed: return .unavailable("screen capture failed")
+        }
+    }
+
+    private static func status(_ terminal: ConversationTurn.Terminal?) -> StepStatus {
+        switch terminal {
+        case .done?: .done
+        case .stuck?: .stuck
+        case .ask?: .ask
+        case .ignore?: .ignore
+        case nil: .continue
+        }
+    }
+}

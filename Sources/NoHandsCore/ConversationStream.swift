@@ -8,7 +8,7 @@ public struct ToolCall: Equatable, Sendable {
     public init(id: String, name: String, input: String) { self.id = id; self.name = name; self.input = input }
 
     /// True when `input` parses as a JSON object; anything else is sent back as `{}` and answered as invalid.
-    var inputIsObject: Bool { (try? JSONSerialization.jsonObject(with: Data(input.utf8))) is [String: Any] }
+    public var inputIsObject: Bool { (try? JSONSerialization.jsonObject(with: Data(input.utf8))) is [String: Any] }
 }
 
 /// How a streamed reply ended.

@@ -1,5 +1,6 @@
 import Foundation
 import AppKit
+import Carbon.HIToolbox
 import CoreGraphics
 import CoreText
 import ImageIO
@@ -17,6 +18,15 @@ public enum ScreenshotResult: Sendable {
 public protocol ScreenshotProviding: Sendable {
     /// `badges` are the numbered elements the screen is showing now (empty when none); they are drawn into the picture.
     func capture(badges: [Int: UIElementInfo]) async -> ScreenshotResult
+    /// The same, with the picture's longest side at most `maxSide` pixels (NH-206).
+    func capture(badges: [Int: UIElementInfo], maxSide: CGFloat) async -> ScreenshotResult
+    /// True while secure input is on (a password prompt has the keyboard): no picture may be taken (NH-206).
+    func secureInputActive() -> Bool
+}
+
+extension ScreenshotProviding {
+    public func capture(badges: [Int: UIElementInfo], maxSide: CGFloat) async -> ScreenshotResult { await capture(badges: badges) }
+    public func secureInputActive() -> Bool { false }
 }
 
 /// ScreenCaptureKit capture of the frontmost app's focused window. Every ScreenCaptureKit call is made inside
@@ -28,6 +38,18 @@ public struct WindowScreenshotter: ScreenshotProviding {
     public init(ax: any ElementProviding) { self.ax = ax }
 
     public func capture(badges: [Int: UIElementInfo]) async -> ScreenshotResult {
+        await capture(badges: badges, maxSide: Self.visionMaxSide)
+    }
+
+    /// The vision fallback's picture size; the conversation loop asks for `conversationMaxSide`.
+    static let visionMaxSide: CGFloat = 1200
+    public static let conversationMaxSide: CGFloat = 1024
+
+    public func secureInputActive() -> Bool { IsSecureEventInputEnabled() }
+
+    public func capture(badges: [Int: UIElementInfo], maxSide: CGFloat) async -> ScreenshotResult {
+        // Never while a password prompt has the keyboard, whichever loop asks.
+        guard !secureInputActive() else { return .failed }
         // Preflight never prompts; only the menu item asks for the grant.
         guard Permissions.screenRecordingGranted() else { return .notGranted }
         guard let app = NSWorkspace.shared.frontmostApplication, let focused = ax.focusedWindowFrame() else { return .failed }
@@ -41,7 +63,7 @@ public struct WindowScreenshotter: ScreenshotProviding {
                     && ScreenshotGeometry.sameFrame($0.frame, focused)
             }) else { return .failed }
             let filter = SCContentFilter(desktopIndependentWindow: window)
-            let size = ScreenshotGeometry.imageSize(window: window.frame.size, backingScale: CGFloat(filter.pointPixelScale))
+            let size = ScreenshotGeometry.imageSize(window: window.frame.size, backingScale: CGFloat(filter.pointPixelScale), maxSide: maxSide)
             let config = SCStreamConfiguration()
             config.width = Int(size.width)
             config.height = Int(size.height)
