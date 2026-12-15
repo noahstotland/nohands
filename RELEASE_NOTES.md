@@ -1,5 +1,11 @@
 # Release notes
 
+## 2026-12-15 Close the guard gaps for model steps: point clicks, quoted screen text, per-call checks (NH-217) (#221)
+
+Merged 2026-12-15 05:44 UTC.
+
+During a task, a click by screen point on a window's close, minimize or zoom button or a tab's close box now needs the request to ask for it, and a click on a button such as Send waits for your yes, as a click on it by name does. A click at a point where nothing can be read is refused unless the request says close, and then it waits for your yes. Text from the screen can no longer pass for the prompt's own structure, and with agent-desktop no screenshot is taken while a password field has focus.
+
 ## 2026-12-15 match inflected verbs, compounds and near-miss stops; never a hesitation (NH-214) (#216)
 
 Merged 2026-12-15 05:17 UTC.
