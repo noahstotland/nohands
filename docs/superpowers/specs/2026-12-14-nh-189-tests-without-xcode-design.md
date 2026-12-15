@@ -1,8 +1,9 @@
 # NH-189: Run the tests on a Mac with only the Command Line Tools
 
 **Date:** 2026-12-14
-**Status:** Approved
+**Status:** Shipped
 **Ticket:** [NH-189](https://github.com/noahstotland/nohands/issues/189)
+**Shipped:** in PR #190, as specified
 
 ## Goal
 
