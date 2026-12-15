@@ -262,6 +262,14 @@ private let done = (name: "done", input: #"{"summary":"Typed both"}"#)
         #expect(!bodies[1].contains("The user said while you worked"))
         #expect(bodies[2].contains("The user said while you worked") == (words != nil), "\(words ?? "-")")
     }
+    // The reply in flight ends the task: the words were never sent and stay for the pipeline to run as a request.
+    let claude = ScriptedClaude([.calls([typeA]), .late([done])])
+    let r = runner(claude, input: FakeInput())
+    let task = Task { await r.run(goal: "type alpha", mode: .command) }
+    await until { await claude.bodies.count == 2 }
+    r.steer("also type beta", cancelStep: false)
+    #expect(await task.value == .done("Typed both") && r.steered == ["also type beta"])
+    #expect((await claude.bodies).count == 2)
 }
 
 @MainActor @Test func aTakeoverPausesTheTaskAndContinueResumesItOnAFreshScreen() async {
@@ -288,4 +296,17 @@ private let done = (name: "done", input: #"{"summary":"Typed both"}"#)
         #expect(bodies.count == turns, "\(said)")
         if turns == 3 { #expect(bodies[2].contains(ConversationTurns.resumed) && bodies[2].contains("Freshly moved")) }
     }
+    // A takeover while no reply streams (here: right after "continue", before the re-read) pauses before the next turn.
+    let claude = ScriptedClaude([.calls([typeA]), .hang, .calls([done])])
+    let r = runner(claude, input: FakeInput(), sleep: { d in if d >= .seconds(30) { try? await Task.sleep(for: .seconds(3600)) } })
+    let task = Task { await r.run(goal: "type alpha", mode: .command) }
+    await until { await claude.bodies.count == 2 }
+    #expect(r.takeOver())
+    await until { r.awaitedAnswer == .resume }
+    r.answer("continue")
+    #expect(r.takeOver())
+    await until { r.awaitedAnswer == .resume }
+    #expect((await claude.bodies).count == 2)   // nothing was sent while the user had the mouse
+    r.answer("continue")
+    #expect(await task.value == .done("Typed both"))
 }

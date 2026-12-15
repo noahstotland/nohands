@@ -273,6 +273,10 @@ import NoHandsCore
     /// The watch of the spoken task that runs now (`watchingTask`), and whether a takeover ended it.
     var takeoverWatch: UserTakeoverWatch?
     var takeoverEnded = false
+    /// The newest utterance that steered the running task: held after it if its words were never sent.
+    private var steeredJob: Job?
+    /// Re-reads `isBusy` once NoHands' speech has ended, so the flag does not stay set until the next utterance.
+    private var busyRecheck: Task<Void, Never>?
 
     /// A task runs, or NoHands' speech plays (or ended under a second ago): a near miss of a stop phrase stops then.
     var isBusy: Bool {
@@ -284,6 +288,14 @@ import NoHandsCore
         let busy = isBusy
         busyFlag.withLock { $0 = busy }
         if let merge { Task { await merge.set(busy: busy) } }
+        busyRecheck?.cancel()
+        busyRecheck = nil
+        if busy, activeTask == nil {   // busy only because NoHands speaks: look again when that may have ended
+            busyRecheck = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(1))
+                if !Task.isCancelled { self?.syncBusy() }
+            }
+        }
     }
 
     /// The merge window released a stop while busy (NH-227): acted on at once, outside the job queue, so it never waits
@@ -311,6 +323,8 @@ import NoHandsCore
             return true
         }
         guard at < barrier else { releasedStop = nil; return false }
+        // A stop said just before it (two stops while the task unwound) is absorbed too.
+        if attention.isStop(text, busy: true) { executor.releaseHeldButton(); return true }
         overlay.report(row ?? newPromptID(), text: text, status: .stopped(PipelineText.dropped))
         PipelineLog.utterance(trace: trace, transcript: text, outcome: "dropped", detail: "dropped")
         return true
@@ -900,6 +914,7 @@ import NoHandsCore
                   verdict == .append || verdict == .cancelAndAppend {
             // Words for the running task (NH-227): sent with its next turn; a negation cuts off the step in flight.
             runner.steer(Steering.words(job.transcript, attention: attention), cancelStep: verdict == .cancelAndAppend)
+            steeredJob = job
             overlay.report(job.id, text: job.transcript, status: .done(TaskRunner.addedToTask))
             let kind = verdict == .append ? "steer" : "steer(cancel)"
             PipelineLog.utterance(trace: job.trace, transcript: job.transcript, outcome: kind, detail: kind)
@@ -1183,6 +1198,7 @@ import NoHandsCore
         let earlier = FollowUp.memory(lastTask, endedAt: lastTaskEnded, now: .now, windowMs: config.followUpWindowMs, goal: pending.goal)
         let generation = runnerGeneration, stops = stopGeneration
         tookOver = false
+        steeredJob = nil
         let mode = modeMachine.mode
         let outcome: TaskOutcome
         if pausable {
@@ -1197,6 +1213,12 @@ import NoHandsCore
                 await runner.run(goal: pending.goal, mode: mode, earlier: earlier)
             }
         }
+        // Words added to the task that it ended before sending (its reply in flight was the last): held, to run next,
+        // as before NH-227. Never after a stop.
+        if !runner.steered.isEmpty, outcome != .stopped, stops == stopGeneration, let job = steeredJob,
+           heldJob.map({ ($0.trace.speechEnd ?? .now) < (job.trace.speechEnd ?? .now) }) ?? true { hold(job) }
+        runner.steered = []
+        steeredJob = nil
         if generation != runnerGeneration || stops != stopGeneration {
             lastTask = nil   // a backend switch or a pause during the run ends the conversation
         } else if let kept = runner.lastTask {

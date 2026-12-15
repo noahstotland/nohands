@@ -200,7 +200,8 @@ public enum TaskOutcome: Equatable, Sendable {
     public static let addedToTask = "added to the task"
     /// The failure a step cut off by the user's correction is recorded with.
     static let cutOffByUser = "cut off: the user spoke"
-    /// Words the user added while the task ran, sent with the next turn (conversation loop only).
+    /// Words the user added while the task ran, sent with the next turn (conversation loop only). Words still here when
+    /// `run` returns were never sent (the reply in flight ended the task): the pipeline runs them as a request.
     var steered: [String] = []
     /// A reply is streaming, or its calls run: a negation or a takeover can cut it off.
     var streaming = false
@@ -255,6 +256,7 @@ public enum TaskOutcome: Equatable, Sendable {
     /// sent. One at a time; `run` takes it, `dropPrepared` drops it.
     public func prepare(mode: Mode) {
         guard preparing == nil, prepared == nil else { return }
+        cancelled = false   // a stop of the last task must not stop this read (no task runs while preparing)
         let conversation = resolver.conversation != nil
             && LoopChooser.useConversation(loop: config.taskLoop, backend: config.effectiveBackend, hasTransport: true,
                                            rejections: conversationLedger.rejections)

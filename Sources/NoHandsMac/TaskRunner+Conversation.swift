@@ -138,16 +138,19 @@ extension TaskRunner {
             // A `done` claimed on the last step still gets its one confirm turn.
             if n > maxSteps && claimed == nil { return .ended(await finish(.stuck(Self.stepLimit))) }
             if isCancelled { return .ended(await finish(.stopped)) }
-            // The turn boundary (NH-227): a takeover pauses here; the user's words go into the turn about to be sent.
-            if pauseRequested {
-                pauseRequested = false
-                guard await waitToResume(n: n) else {
-                    return .ended(await finish(.stopped, hud: isCancelled ? nil : UserTakeover.tookOver))
+            // The turn boundary (NH-227): a takeover pauses here; the user's words go into the turn about to be sent. A
+            // takeover during the re-read pauses again before the turn streams (nothing between here and the stream
+            // waits).
+            while pauseRequested || refresh {
+                if pauseRequested {
+                    pauseRequested = false
+                    guard await waitToResume(n: n) else {
+                        return .ended(await finish(.stopped, hud: isCancelled ? nil : UserTakeover.tookOver))
+                    }
+                    if !notes.contains(ConversationTurns.resumed) { notes.append(ConversationTurns.resumed) }
+                    refresh = true
+                    continue
                 }
-                notes.append(ConversationTurns.resumed)
-                refresh = true
-            }
-            if refresh {
                 refresh = false
                 let start = beginSettle()
                 var fresh = await observeTimed(mode: mode).result
@@ -183,6 +186,8 @@ extension TaskRunner {
             switch await streamTurn(transport, builder: builder, convo: &convo, pending: &pending, turn: turn, goal: goal, mode: mode) {
             case .end(let outcome, let hud): return .ended(await finish(outcome, hud: hud))
             case .fallBack:
+                inConversation = false   // the classic loop never pauses: a takeover from here on stops the task
+                if pauseRequested { return .ended(await finish(.stopped, hud: UserTakeover.tookOver)) }
                 return await handBack(turn, n: n, goal: goal, mode: mode, names: labels)
             case .interrupted:
                 // Nothing of the cut-off reply is kept; the next turn says which of its calls ran, on a fresh screen.
@@ -218,6 +223,7 @@ extension TaskRunner {
             // The turn after a claimed `done`: act calls that repeat the claimed ones on the same targets confirm it
             // and do not run a second time (they may have sent a message); any other act calls run now, in order.
             var confirms = false
+            var heldSkipped = false   // a takeover kept the held acts from running: the done or question after them does not stand
             if let confirming {
                 let acts = TypedAddressGuard.rewrite(turn.held.map(\.action), goal: goal)
                 if case .done? = turn.terminal, !acts.isEmpty, acts == confirming.actions,
@@ -232,7 +238,10 @@ extension TaskRunner {
                     // Not a confirmation: the held acts run now as an ordinary step. The call that ended the reply
                     // (`done`, a question) came after them and does not stop them; a failure in the reply does.
                     for h in turn.held {
-                        if turn.failure != nil || turn.ended != nil { turn.answer(h.id, ToolResult.notRun, error: true); continue }
+                        if turn.failure != nil || turn.ended != nil || pauseRequested {
+                            heldSkipped = heldSkipped || pauseRequested
+                            turn.answer(h.id, ToolResult.notRun, error: true); continue
+                        }
                         await runAct(h.id, h.action, h.expect, turn: turn, goal: goal, mode: mode)
                     }
                 }
@@ -240,7 +249,7 @@ extension TaskRunner {
             if let ended = turn.ended { return .ended(await finish(ended.outcome, hud: ended.hud)) }
             if isCancelled { return .ended(await finish(.stopped)) }
             // A held act that failed: the `done` or question after it does not stand.
-            if turn.failure != nil {
+            if turn.failure != nil || heldSkipped {
                 switch turn.terminal {
                 case .done(_, let id)?, .ask(_, let id)?: turn.answer(id, ToolResult.notRun, error: true); turn.terminal = nil
                 default: break
@@ -268,7 +277,13 @@ extension TaskRunner {
                 // goes again with the nudge.
                 if reply.content.isEmpty {
                     // A results turn takes the new step number; the first turn stays as it was (step 1 carries the request).
-                    if pending.results != nil { pending.note = ConversationTurns.nudge; pending.request.step = n + 1 }
+                    if pending.results != nil {
+                        // Added to the note, which may carry the user's words or a resume note the model has not seen.
+                        if pending.note?.contains(ConversationTurns.nudge) != true {
+                            pending.note = [pending.note, ConversationTurns.nudge].compactMap { $0 }.joined(separator: "\n")
+                        }
+                        pending.request.step = n + 1
+                    }
                     continue
                 }
                 convo.commit(reply: reply.content)
