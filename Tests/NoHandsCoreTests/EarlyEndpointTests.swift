@@ -45,7 +45,7 @@ private let chunk = [Float](repeating: 0.1, count: 4096)
     func seg(_ n: Int, voicedEnd: Int, id: Int = 1) -> UtteranceSegment {
         UtteranceSegment(id: id, samples: (0..<n).map(Float.init), voicedEnd: voicedEnd)
     }
-    var ledger = EarlyCloseLedger(sampleRate: 100, maxEarlySeconds: 4)       // 400 samples
+    var ledger = EarlyCloseLedger(sampleRate: 100, maxEarlySeconds: 4, chunk: 50)       // 400 samples
     #expect(ledger.audio(forEarly: seg(300, voicedEnd: 250))?.count == 300)
     #expect(ledger.audio(forEarly: seg(300, voicedEnd: 0)) == nil)           // no voice
     #expect(ledger.audio(forEarly: seg(401, voicedEnd: 400)) == nil)         // over 4 s
@@ -55,6 +55,9 @@ private let chunk = [Float](repeating: 0.1, count: 4096)
     #expect(ledger.audio(forEarly: seg(600, voicedEnd: 250)) == nil)         // noise after the close: nothing voiced
     #expect(ledger.audio(forFull: seg(600, voicedEnd: 250)) == nil)
     #expect(ledger.audio(forFull: later)?.count == 500)                      // the full close dropped the entry
+    ledger.recordEarlyClose(seg(320, voicedEnd: 300, id: 2))                 // a close inside a chunk (short pause)
+    #expect(ledger.audio(forEarly: seg(400, voicedEnd: 350, id: 2)) == nil)  // voice in that chunk is the closed words
+    #expect(ledger.audio(forEarly: seg(450, voicedEnd: 400, id: 2))?.first == 320)
 }
 
 @Test func freeTextPredicateOnGrammarPhrases() {

@@ -22,9 +22,10 @@ func usage() -> Never {
                                       early text is ready after the true end of speech)
       nohands-cli bench <dir>        (replays each .wav in the folder through the VAD, early close and ASR, parses the text,
                                       and prints per-file latency plus p50 and p95 per stage; executes nothing)
-      nohands-cli speech-bench <dir> [--real-time] [--json <file>] [--user-config] [--verbose]
+      nohands-cli speech-bench <dir> [--real-time] [--json <file>] [--user-config] [--partials on|off] [--verbose]
                                      (scores each file of a corpus folder's manifest.json through the app's speech path:
                                       accuracy, false accepts, share sent to the model, word error rate, latency;
+                                      --partials off replays the path without partial transcripts;
                                       executes nothing; writes <dir>/speech-bench.json unless --json)
       nohands-cli make-speech-corpus <dir> [--phrases <file>] [--copies N]
                                      (renders scripts/speech-corpus.json with say across voices, rates and noise, and

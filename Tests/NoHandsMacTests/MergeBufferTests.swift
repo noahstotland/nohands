@@ -25,7 +25,7 @@ private func make(_ sink: Sink, window: Int = 80, unfinished: Int = 200, attenti
         merger: UtteranceMerger(windowMs: window, unfinishedWindowMs: unfinished),
         gate: attention,
         isComplete: { VoicePipeline.isComplete($0, mode: $1, grammar: grammar, attention: attention) },
-        carriesSpokenText: { VoicePipeline.carriesSpokenText($0, grammar: grammar, attention: attention) },
+        wait: { EndpointPolicy(grammar: grammar, attention: attention).wait(for: $0, mode: $1) },
         onHold: { sink.hold($0) },
         emit: { text, _ in sink.emit(text) })
 }
@@ -196,6 +196,7 @@ private func make(_ sink: Sink, window: Int = 80, unfinished: Int = 200, attenti
 @Test func earlyTranscriptAcceptsOnlyWhatIsSafeToActOnNow() async throws {
     struct Row {
         var text: String
+        var pause = false   // the short-pause pass instead of the VAD's early pass
         var mode: Mode = .command
         var pending: String? = nil
         var attention = ""
@@ -224,6 +225,15 @@ private func make(_ sink: Sink, window: Int = 80, unfinished: Int = 200, attenti
         Row(text: "go back", attention: "computer", accepted: false, emitted: []),
         Row(text: "computer click", attention: "computer", accepted: false, emitted: []),
         Row(text: "computer stop", attention: "computer", accepted: true, emitted: ["computer stop"]),
+        Row(text: "close tab", accepted: false, emitted: []),                            // destructive: the full wait
+        Row(text: "empty trash", accepted: false, emitted: []),                          // asks first
+        Row(text: "stop dictating", mode: .dictation, accepted: true, emitted: ["stop dictating"]),
+        Row(text: "show numbers", pause: true, accepted: true, emitted: ["show numbers"]),
+        Row(text: "stop", pause: true, accepted: true, emitted: ["stop"]),
+        Row(text: "scroll down", pause: true, accepted: false, emitted: []),            // "scroll down five" may follow
+        Row(text: "click twelve", pause: true, accepted: false, emitted: []),
+        Row(text: "show numbers", pause: true, pending: "click the", accepted: false, emitted: []),
+        Row(text: "stop dictating", pause: true, mode: .dictation, accepted: false, emitted: []),
     ]
     for row in rows {
         let sink = Sink()
@@ -233,16 +243,19 @@ private func make(_ sink: Sink, window: Int = 80, unfinished: Int = 200, attenti
             await b.transcript(pending, trace: LatencyTrace())
             await b.speechStarted()
         }
-        let accepted = await b.earlyTranscript(row.text, trace: LatencyTrace())
+        let accepted = row.pause ? await b.pauseTranscript(row.text, trace: LatencyTrace())
+                                 : await b.earlyTranscript(row.text, trace: LatencyTrace())
         #expect(accepted == row.accepted, "\(row.text) \(row.mode)")
         #expect(sink.out == row.emitted, "\(row.text) \(row.mode)")
     }
 }
 
-@Test func earlyPassIsWantedOnlyInCommandMode() async {
+@Test func passesAreWantedByMode() async {
     let b = make(Sink())
-    for (mode, wanted) in [(Mode.command, true), (.dictation, false), (.sleep, false)] {
+    // (mode, early pass, short-pause pass, partials)
+    for (mode, early, pause, partials) in [(Mode.command, true, true, true), (.dictation, true, false, true), (.sleep, false, false, false)] {
         await b.set(mode: mode)
-        #expect(await b.wantsEarlyPass == wanted, "\(mode)")
+        let got = (await b.wantsEarlyPass, await b.wantsPausePass, await b.wantsPartials)
+        #expect(got == (early, pause, partials), "\(mode)")
     }
 }
