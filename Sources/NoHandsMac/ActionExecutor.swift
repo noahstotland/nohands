@@ -470,16 +470,43 @@ extension OverlayController: OverlayPresenting {
         }
     }
 
-    /// The same for a press at `point`, by the point-click rule (`PointClickGuard`) on what is there now: a window or
-    /// tab control the goal did not ask for, or a guarded title nobody confirmed. `pointLike`: a click at a point, the
-    /// cursor or a grid cell, a drag's end or a release, where a point nothing can be read at is refused too (a click
-    /// on a label or name knows its element). Reads nothing outside a model step.
-    func pressRefusal(at point: CGPoint, pointLike: Bool) -> String? {
+    /// The same for a press at `point` whose element is not known from the walk.
+    func pressRefusal(at point: CGPoint, pointLike: Bool) -> String? { pressRefusal(nil, at: point, pointLike: pointLike) }
+
+    /// The one press check (NH-222), by the point-click rule (`PointClickGuard`) on what the press lands on: a window or
+    /// tab control the goal did not ask for, or a guarded title nobody confirmed. `known`: the listed element pressed by
+    /// label or name (AXPress, an agent-desktop ref, a click fallback), judged by its role, subrole and title. `point`:
+    /// where a click goes, hit-tested now; with none, a known button whose subrole is unknown is hit-tested at its centre
+    /// (`PointClickGuard.hits`). `pointLike`: a click at a point, the cursor or a grid cell, a drag's end or a release,
+    /// where a point nothing can be read at is refused too. Reads nothing outside a model step.
+    func pressRefusal(_ known: UIElementInfo?, at point: CGPoint?, pointLike: Bool) -> String? {
         guard let pressGuard else { return nil }
-        switch PointClickGuard.verdict([ax.hitTest(at: point)], goal: pressGuard.goal, confirmed: pressGuard.confirmed, pointLike: pointLike) {
+        let ax = self.ax
+        let hits = PointClickGuard.hits(known: known, at: point, hitTest: ax.hitTest(at:))
+        switch PointClickGuard.verdict([hits], goal: pressGuard.goal, confirmed: pressGuard.confirmed, pointLike: pointLike) {
         case .run: return nil
         case .refuse(let why): return why
         case .ask(let verbs): return "\(verbs) not confirmed, look again"
+        }
+    }
+
+    /// The listed element a click or move by label, badge number or name means, for the press check; nil for a point.
+    func knownElement(_ target: MoveTarget, named: [UIElementInfo]?) -> UIElementInfo? {
+        switch target {
+        case .label(let n): return labelSnapshot?[n]
+        case .numbered(let n): if case .labels(let shown) = overlay.state { return shown[n] } else { return nil }
+        case .element(let name): return TargetResolver.lookup(name, in: named ?? labelSnapshot.map { Array($0.values) } ?? [],
+                                                              labels: labelSnapshot).element
+        case .point, .relative, .screenCenter: return nil
+        }
+    }
+
+    func knownElement(_ target: ClickTarget, named: [UIElementInfo]?) -> UIElementInfo? {
+        switch target {
+        case .label(let n): return knownElement(MoveTarget.label(n), named: named)
+        case .numbered(let n): return knownElement(MoveTarget.numbered(n), named: named)
+        case .element(let name): return knownElement(MoveTarget.element(named: name), named: named)
+        case .point, .cursor: return nil
         }
     }
 
@@ -511,7 +538,7 @@ extension OverlayController: OverlayPresenting {
                 }
                 // A numbered element with a ref is clicked semantically; a point click is the fallback.
                 if case .label(let n) = target, let e = labelSnapshot?[n], let ref = e.ref, let harness {
-                    if let refusal = pressRefusal(title: e.title) { return refusal }
+                    if let refusal = pressRefusal(e, at: nil, pointLike: false) { return refusal }
                     switch await act(harness, .click(ref: ref, button: button, count: count)) {
                     case .delivered: hideStaleOverlay(); return nil
                     case .failed(let m): return m
@@ -544,7 +571,7 @@ extension OverlayController: OverlayPresenting {
                         case .fail(let m): return m
                         case .click(let live): at = live
                         case .press:
-                            if let refusal = pressRefusal(title: c.element.title) { return refusal }
+                            if let refusal = pressRefusal(c.element, at: nil, pointLike: false) { return refusal }
                             guard c.provider.pressElement(c.element, allowMoved: ClickCheck.mayFollowMove(c.element, among: c.seen)) else {
                                 return ClickCheck.covered
                             }
@@ -553,7 +580,8 @@ extension OverlayController: OverlayPresenting {
                             return nil
                         }
                     }
-                    if let refusal = pressRefusal(at: at, pointLike: Self.isPointLike(target, overlay: overlay.state)) { return refusal }
+                    let known = checked?.element ?? knownElement(target, named: named)
+                    if let refusal = pressRefusal(known, at: at, pointLike: Self.isPointLike(target, overlay: overlay.state)) { return refusal }
                     overlay.markClick(at: at)
                     try await input.visibleClick(at: at, button: button, count: count, glideMs: config.pointerGlideMs,
                                                  holdMs: Self.clickHoldMs)
@@ -575,7 +603,12 @@ extension OverlayController: OverlayPresenting {
                 if Task.isCancelled { return Self.cancelled }
                 switch resolveMove(target, elements: named) {
                 case .failure(let m): return m
-                case .point(let p): try await input.glide(to: p, durationMs: config.pointerGlideMs)
+                case .point(let p):
+                    // A move with a button held is a drag: any release (a stop, `releaseAll`) lands here (NH-222).
+                    if pressGuard != nil, !pressed.isEmpty || input.isHoldingButton(),
+                       let refusal = pressRefusal(knownElement(target, named: named), at: p,
+                                                  pointLike: Self.isPointLike(target, overlay: overlay.state)) { return refusal }
+                    try await input.glide(to: p, durationMs: config.pointerGlideMs)
                 }
             case .scroll(let direction, let amount):
                 guard (1...100).contains(amount) else { return "bad scroll amount" }
@@ -684,6 +717,8 @@ extension OverlayController: OverlayPresenting {
             return nil
         } catch let e as Unresolved {
             return e.message
+        } catch let e as PressRefused {
+            return e.reason
         } catch is HarnessOnly {
             return Self.needsHarness
         } catch is CancellationError {

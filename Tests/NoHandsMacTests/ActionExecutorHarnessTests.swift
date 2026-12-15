@@ -243,3 +243,54 @@ private let labels: [Int: UIElementInfo] = [
     #expect(await x.execute([.click(.element(named: "tenth video"), button: .left, count: 1)], labels: shown)
         == "no element named 'tenth video'; say its label number from the list")
 }
+
+@MainActor @Test func everyClickFallbackRunsThePressCheck() async {
+    let close = "blocked: the click lands on a window's close button, not allowed for this request"
+    let closeBox: [PointHit] = [.element(HitElement(role: "AXButton", subrole: "AXCloseButton"))]
+    let plain = UIElementInfo(id: 1, frame: CGRect(x: 10, y: 10, width: 20, height: 20), title: "", role: "AXButton", ref: "@s1:e1", subrole: "")
+    let targets: [ElementTarget] = [.label(1)]
+    let candidates: [Action] = targets.flatMap { t in
+        [.setValue(t, "x"), .typeInto(t, "x"), .clearField(t), .selectOption(t, "x"), .setChecked(t, true), .setChecked(t, nil),
+         .setExpanded(t, true), .focusElement(t), .scrollTo(t), .scrollIn(t, .down, amount: 1), .readValue(t)]
+    }
+    let fallbacks = candidates.filter { IrreversibleGuard.pressRoute($0) == .clickFallback }
+    #expect(fallbacks.count == 7)
+    // each one clicks the element's centre natively, or when agent-desktop does not deliver; a close box is there now
+    for action in fallbacks {
+        for harness in [nil, FakeHarness()] {
+            harness?.actResults = [.notDelivered("x")]
+            let (x, i, e, _, _, _) = makeHarnessed(harness: harness)
+            e.hits = closeBox
+            x.pressGuard = PressGuard(goal: "reply to Anna")
+            #expect(await x.execute([action], labels: [1: plain]) == close, "\(action) / harness \(harness != nil)")
+            #expect(!i.calls.contains { $0.hasPrefix("click") }, "\(action) / harness \(harness != nil)")
+        }
+    }
+}
+
+@MainActor @Test func aLabelledWindowButtonIsNotPressedByRefAXPressOrADragWithTheButtonHeld() async {
+    let frame = CGRect(x: 10, y: 10, width: 20, height: 20)
+    let desktop = UIElementInfo(id: 1, frame: frame, title: "", role: "button", ref: "@s1:e1")   // agent-desktop: no subrole
+    let native = UIElementInfo(id: 1, frame: frame, title: "", role: "AXButton", subrole: "AXZoomButton")
+    let closeBox: [PointHit] = [.element(HitElement(role: "AXButton", subrole: "AXCloseButton"))]
+    let click: [Action] = [.click(.label(1), button: .left, count: 1)]
+    let closing = "blocked: the click lands on a window's close button, not allowed for this request"
+    // (label, the step, a button already held, failure)
+    let table: [(UIElementInfo, [Action], Bool, String)] = [
+        (desktop, click, false, closing),   // read at its centre before the ref click
+        (native, click, false, "blocked: the click lands on a window's zoom button, not allowed for this request"),   // AXPress, by subrole
+        (native, [.moveCursor(.point(CGPoint(x: 5, y: 5)))], true, closing),
+    ]
+    for (label, actions, holding, failure) in table {
+        let (x, i, e, _, h, _) = makeHarnessed()
+        let walker = FakeElements()
+        walker.rechecked = .init(live: frame, hit: .other, pressable: true, title: "")
+        e.hits = closeBox
+        i.holding = holding
+        let y = label.ref == nil
+            ? ActionExecutor(input: i, ax: e, overlay: FakeOverlay(), config: AppConfig(), labelWalker: walker) : x
+        y.pressGuard = PressGuard(goal: "reply to Anna")
+        #expect(await y.execute(actions, labels: [1: label]) == failure, "\(actions)")
+        #expect(i.calls.isEmpty && h!.calls.isEmpty && walker.pressedElements.isEmpty, "\(actions): \(i.calls) \(h!.calls)")
+    }
+}

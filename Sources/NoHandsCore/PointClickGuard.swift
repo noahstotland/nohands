@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 /// One element the hit test read: the element at a point, or one of its parents.
 public struct HitNode: Equatable, Sendable {
@@ -14,16 +15,28 @@ public struct HitNode: Equatable, Sendable {
     }
 }
 
-/// What a press at a point lands on: its role, subrole and press title, and whether it sits in a tab.
+/// What a press lands on: its role, subrole and press title, and whether it sits in a tab. Read live by the hit test,
+/// or known from the walk for a press by label or name (NH-222).
 public struct HitElement: Equatable, Sendable {
     public var role: String
     public var subrole: String?
     public var title: String?
     public var inTab: Bool
+    /// False when the subrole could not be read (a listed element whose read failed, or agent-desktop, which does not
+    /// report one): such a button may be a window's button.
+    public var subroleKnown: Bool
 
-    public init(role: String, subrole: String? = nil, title: String? = nil, inTab: Bool = false) {
-        self.role = role; self.subrole = subrole; self.title = title; self.inTab = inTab
+    public init(role: String, subrole: String? = nil, title: String? = nil, inTab: Bool = false, subroleKnown: Bool = true) {
+        self.role = role; self.subrole = subrole; self.title = title; self.inTab = inTab; self.subroleKnown = subroleKnown
     }
+
+    /// What the walk knows about a listed element.
+    public init(_ e: UIElementInfo) {
+        self.init(role: e.role, subrole: e.subrole, title: e.title, inTab: e.inTab, subroleKnown: e.subrole != nil)
+    }
+
+    /// A button (any naming) whose subrole is unknown: it may be a window's button, so it cannot settle a press alone.
+    var mayBeWindowButton: Bool { !subroleKnown && PointClickGuard.plain(role) == "button" }
 }
 
 /// What the hit test found in one app at a point: an element, or nothing it could read (it failed or timed out).
@@ -83,21 +96,38 @@ public enum PointClickGuard {
         }
     }
 
-    /// Which window or tab control `e` is, by subrole for a window's buttons and by role and name for a tab's close
-    /// box (never by position); nil for anything else. A plain "Close" outside a tab is a banner's or dialog's own
-    /// close control, which the tab rules tell the model to use.
+    /// A role or subrole in plain form: lowercased with any `ax` prefix, `_`, `-` and spaces removed, so AX's names
+    /// (`AXCloseButton`) and agent-desktop's (`close_button`, `button`) compare alike.
+    public static func plain(_ name: String?) -> String {
+        var n = (name ?? "").lowercased().filter { !"_- ".contains($0) }
+        if n.hasPrefix("ax") { n.removeFirst(2) }
+        return n
+    }
+
+    /// AX's own names for a window's buttons, used when the subrole is unknown (agent-desktop gives only the name).
+    static let windowButtonNames: [String: Kind] = ["close button": .windowClose, "minimize button": .minimize,
+                                                    "minimise button": .minimize, "zoom button": .zoom,
+                                                    "full screen button": .zoom]
+
+    /// Which window or tab control `e` is, by subrole for a window's buttons (by AX's own name for them when the
+    /// subrole is unknown) and by role and name for a tab's close box (never by position); nil for anything else. A
+    /// plain "Close" outside a tab is a banner's or dialog's own close control, which the tab rules tell the model to use.
     static func kind(_ e: HitElement) -> Kind? {
-        switch e.subrole {
-        case "AXCloseButton": return e.inTab ? .tabClose : .windowClose
-        case "AXMinimizeButton": return .minimize
-        case "AXZoomButton", "AXFullScreenButton": return .zoom
+        switch plain(e.subrole) {
+        case "closebutton": return e.inTab ? .tabClose : .windowClose
+        case "minimizebutton": return .minimize
+        case "zoombutton", "fullscreenbutton": return .zoom
         default: break
         }
-        guard e.role == "AXButton" else { return nil }
+        guard plain(e.role) == "button" else { return nil }
         let name = (e.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if name == "close tab" || name.hasPrefix("close tab ") { return .tabClose }
+        if !e.subroleKnown, let kind = windowButtonNames[name] { return kind == .windowClose && e.inTab ? .tabClose : kind }
         return e.inTab && ["close", "×", "x", "✕"].contains(name) ? .tabClose : nil
     }
+
+    /// Roles a click only focuses: their title names no press (a composer titled "Send a message" is not Send).
+    static let textEntryRoles: Set<String> = ["textfield", "textarea", "searchfield", "combobox"]
 
     static let minimizeWords: Set<String> = ["minimize", "minimizes", "minimizing", "minimized", "minimise", "minimises",
                                              "minimising", "minimised", "hide", "hides", "hiding"]
@@ -126,27 +156,48 @@ public enum PointClickGuard {
         case refuse(String)
     }
 
-    /// The verdict on a step's presses at points. `hits` holds one list per press point: what the hit test found in
-    /// each app it read there (the window's owner, and the front app when that differs). Every hit is judged and the
-    /// strictest wins: a refusal, else every verb to ask about, in order, else run. `confirmed`: the verbs the user
-    /// already said yes to. `pointLike`: a point, cursor, grid cell, drag end or release, where the element is not
-    /// known from the walk; only then does a point with nothing readable get the strictest rule (refused, or asked
-    /// about as an unknown click when the request allows closing).
+    /// The verdict on a step's presses, however each arrives (a point, a label, a name, AXPress, agent-desktop or a
+    /// click fallback; NH-222). `hits` holds one list per press: what the hit test found in each app it read there (the
+    /// window's owner, and the front app when that differs) and, for a known element, the element (`hits(known:at:)`).
+    /// Every hit is judged and the strictest wins: a refusal, else every verb to ask about, in order, else run.
+    /// `confirmed`: the verbs the user already said yes to. A press with nothing that settles it (an element whose
+    /// subrole is known, whose role is not a button, or that AX's name says is a window button) gets the strictest rule (refused, or asked about as an unknown
+    /// click when the request allows closing) when it is `pointLike` (a point, cursor, grid cell, drag end or release,
+    /// where the element is not known from the walk) or holds a button whose subrole could not be read.
     public static func verdict(_ hits: [[PointHit]], goal: String, confirmed: Set<String> = [], pointLike: Bool) -> Verdict {
         let press = PressGuard(goal: goal, confirmed: confirmed)
         var asked: [String] = []
         func ask(_ verb: String) { if !confirmed.contains(verb), !asked.contains(verb) { asked.append(verb) } }
         for point in hits {
             let read = point.compactMap { hit -> HitElement? in if case .element(let e) = hit { e } else { nil } }
-            if read.isEmpty, pointLike, !point.isEmpty {
+            // A button of unknown subrole is settled only by AX's own name for a window button (`kind`).
+            let open = read.filter { $0.mayBeWindowButton && kind($0) == nil }
+            if open.count == read.count, !point.isEmpty, pointLike || !open.isEmpty {
                 guard ShortcutGuard.allowsClose(goal: goal) else { return .refuse(unreadableReason) }
                 ask(unknownClick)
             }
             for e in read {
                 if let kind = kind(e), !allows(kind, goal: goal) { return .refuse(kind.reason) }
+                if textEntryRoles.contains(plain(e.role)) { continue }
                 if let verb = IrreversibleGuard.unconfirmed(title: e.title, guard: press) { ask(verb) }
             }
         }
         return asked.isEmpty ? .run : .ask(asked.joined(separator: " and "))
+    }
+
+    /// Where a live hit test can settle a known element: its centre, when it is a button whose subrole is unknown and it
+    /// has a frame (NH-222); nil otherwise.
+    public static func probe(for e: UIElementInfo) -> CGPoint? {
+        guard HitElement(e).mayBeWindowButton, e.frame != .zero else { return nil }
+        return CGPoint(x: e.frame.midX, y: e.frame.midY)
+    }
+
+    /// The one list a press is judged by (NH-222): what the live hit test finds at `point` (a press at a point or a
+    /// click fallback) or, with none, at `probe(for:)` of the known element; then the known element itself.
+    public static func hits(known: UIElementInfo?, at point: CGPoint?, hitTest: (CGPoint) -> [PointHit]) -> [PointHit] {
+        var out: [PointHit] = []
+        if let at = point ?? known.flatMap(probe(for:)) { out += hitTest(at) }
+        if let known { out.append(.element(HitElement(known))) }
+        return out
     }
 }
