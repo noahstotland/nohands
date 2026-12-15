@@ -258,7 +258,8 @@ import Foundation
 @Test func packRegistryConfig() throws {
     let key = Data(repeating: 7, count: 32).base64EncodedString(), url = URL(string: "https://packs.example.org/i.json")!
     let table: [(String, PackRegistry.Setting, Int)] = [
-        ("{}", .none, PackRegistry.defaultKeys.count),
+        ("{}", .url(URL(string: PackRegistry.defaultURL)!), 1),
+        (#"{"packRegistryURL":"\#(PackRegistry.defaultURL)"}"#, .url(URL(string: PackRegistry.defaultURL)!), 1),
         (#"{"packRegistryURL":""}"#, .off, 0),
         (#"{"packRegistryURL":"https://packs.example.org/i.json"}"#, .url(url), 0),
         (#"{"packRegistryURL":"https://packs.example.org/i.json","packRegistryKey":"\#(key)"}"#, .url(url), 1),

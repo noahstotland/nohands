@@ -126,7 +126,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
     public var taskScreenshots: Bool = true
     /// Record each command in the command log (NH-156). Off, nothing new is recorded; existing entries stay until cleared.
     public var commandLog: Bool = true
-    /// The pack registry URL (NH-85): nil is the default (none set yet), `""` turns the registry off. Read through `packRegistry`.
+    /// The pack registry URL (NH-85): nil is the default registry (NH-243), `""` turns the registry off. Read through `packRegistry`.
     public var packRegistryURL: String?
     /// Base64 of the registry's 32-byte Ed25519 public key; required for any URL other than the default.
     public var packRegistryKey: String?
@@ -305,9 +305,8 @@ public struct AppConfig: Codable, Equatable, Sendable {
     /// custom URL (none when it is missing or malformed), and none when the registry is off or refused.
     public var packRegistryTrustedKeys: [PackRegistry.TrustedKey] {
         switch packRegistry {
-        case .none: return PackRegistry.defaultKeys
         case .url(let url): return PackRegistry.trustedKeys(url: url, customKey: packRegistryKey)
-        case .off, .invalid: return []
+        case .none, .off, .invalid: return []
         }
     }
 
