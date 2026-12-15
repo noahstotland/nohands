@@ -4,16 +4,47 @@ import CoreGraphics
 /// The kinds of hardware input the takeover watch reads the age of. Only how long ago one happened, never which key.
 public enum InputKind: CaseIterable, Sendable { case key, button, scroll }
 
+/// One event NoHands posted (or had another process post for it).
+public enum OwnPost: Equatable, Sendable {
+    case key, buttonDown, buttonUp, scroll
+    case pointer(CGPoint)
+    /// agent-desktop starts acting for NoHands (it posts from its own process, so nothing else is recorded): input
+    /// from now until `delegated` is NoHands's.
+    case delegating
+    /// agent-desktop acted for NoHands from `start` to now; the pointer is expected where it is now (`at`).
+    case delegated(start: Double, at: CGPoint?)
+}
+
 /// What NoHands itself posted, on the system uptime clock (seconds), so its own events are not taken for the user's.
 public struct OwnInput: Equatable, Sendable {
     public var lastPost: [InputKind: Double] = [:]
     /// Where NoHands last put the pointer, and when.
     public var pointer: CGPoint?
     public var pointerAt: Double?
-    public init(lastPost: [InputKind: Double] = [:], pointer: CGPoint? = nil, pointerAt: Double? = nil) {
+    /// The last span another process acted for NoHands; open-ended (to infinity) while it still acts.
+    public var delegated: ClosedRange<Double>?
+    public init(lastPost: [InputKind: Double] = [:], pointer: CGPoint? = nil, pointerAt: Double? = nil,
+                delegated: ClosedRange<Double>? = nil) {
         self.lastPost = lastPost
         self.pointer = pointer
         self.pointerAt = pointerAt
+        self.delegated = delegated
+    }
+
+    /// Records a post made at `now`. A button's up is not recorded: the clock read is time since the last *down*, and
+    /// a down held long before its up (a drag, a held click) must stay NoHands's own.
+    public mutating func record(_ post: OwnPost, now: Double) {
+        switch post {
+        case .key: lastPost[.key] = now
+        case .buttonDown: lastPost[.button] = now
+        case .buttonUp: break
+        case .scroll: lastPost[.scroll] = now
+        case .pointer(let p): pointer = p; pointerAt = now
+        case .delegating: delegated = now...Double.infinity
+        case .delegated(let start, let at):
+            delegated = min(start, now)...now
+            if let at { pointer = at; pointerAt = now }
+        }
     }
 }
 
@@ -60,6 +91,7 @@ public enum UserTakeover {
             let at = s.now - age
             guard at > start.at else { continue }
             if let posted = own.lastPost[kind], at >= posted - ownLead, at <= posted + ownWindow { continue }
+            if let span = own.delegated, at >= span.lowerBound - ownLead, at <= span.upperBound + ownWindow { continue }
             switch kind {
             case .key: return .key
             case .button: return .button
@@ -67,6 +99,7 @@ public enum UserTakeover {
             }
         }
         guard let pointer = s.pointer else { return nil }
+        if let span = own.delegated, s.now <= span.upperBound + ownWindow { return nil }
         let ownMove = own.pointerAt.flatMap { $0 >= start.at ? $0 : nil }
         if let ownMove, s.now - ownMove <= ownWindow { return nil }
         guard let expected = ownMove != nil ? own.pointer : start.pointer else { return nil }

@@ -32,3 +32,22 @@ import Testing
         #expect(UserTakeover.detect(sample, own: row.own, start: start) == row.expected, "\(row.name)")
     }
 }
+
+@Test func ownDragsAndAgentDesktopActionsAreNotATakeover() {
+    let start = TakeoverStart(at: 100, pointer: .zero)
+    let p = CGPoint(x: 400, y: 300)
+    // Each row: what NoHands recorded, then one poll.
+    let table: [(name: String, posts: [(OwnPost, Double)], now: Double, ages: [InputKind: Double], pointer: CGPoint, expected: TakeoverReason?)] = [
+        ("own down held long before its up", [(.buttonDown, 105), (.buttonUp, 105.4)], 110, [.button: 5], .zero, nil),
+        ("agent-desktop still acting", [(.delegating, 106)], 107, [.key: 0.5, .button: 0.2], p, nil),
+        ("agent-desktop done, pointer where it left it", [(.delegating, 106), (.delegated(start: 106, at: p), 108)], 110,
+         [.key: 3], p, nil),
+        ("a key after agent-desktop finished", [(.delegating, 106), (.delegated(start: 106, at: p), 108)], 110, [.key: 1], p, .key),
+    ]
+    for row in table {
+        var own = OwnInput()
+        for (post, at) in row.posts { own.record(post, now: at) }
+        let sample = TakeoverSample(now: row.now, ages: row.ages, pointer: row.pointer)
+        #expect(UserTakeover.detect(sample, own: own, start: start) == row.expected, "\(row.name)")
+    }
+}

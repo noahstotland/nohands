@@ -72,6 +72,15 @@ public enum ClickCheck {
     }
 }
 
+extension ClickCheck {
+    /// Whether a recheck may take an element whose frame changed as the same one, matched by role and title: only
+    /// when no other element the step saw has that role and title (a list of "Reply" buttons needs the exact frame).
+    public static func mayFollowMove(_ element: UIElementInfo, among seen: [UIElementInfo]) -> Bool {
+        guard !element.title.isEmpty else { return false }
+        return seen.filter { $0.role == element.role && $0.title == element.title }.count <= 1
+    }
+}
+
 public enum ScrollAim {
     /// The focused window's centre when the pointer is outside it (the scroll goes there); nil to scroll where it is.
     public static func point(pointer: CGPoint?, window: CGRect?) -> CGPoint? {

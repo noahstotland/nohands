@@ -57,3 +57,14 @@ import Testing
         #expect(zip(path, path.dropFirst()).allSatisfy { $0.x <= $1.x }, "never backs up")
     }
 }
+
+@Test func aMovedElementIsFollowedOnlyWhenItsTitleIsUnique() {
+    func e(_ title: String, _ role: String = "AXButton") -> UIElementInfo { UIElementInfo(id: 0, frame: .zero, title: title, role: role) }
+    let table: [(UIElementInfo, [UIElementInfo], Bool)] = [
+        (e("Save"), [e("Save"), e("Cancel")], true),
+        (e("Reply"), [e("Reply"), e("Reply")], false),
+        (e("Reply"), [e("Reply"), e("Reply", "AXLink")], true),
+        (e(""), [e("")], false),
+    ]
+    for (element, seen, expected) in table { #expect(ClickCheck.mayFollowMove(element, among: seen) == expected, "\(element.title)") }
+}
