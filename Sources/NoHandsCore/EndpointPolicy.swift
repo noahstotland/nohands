@@ -49,8 +49,15 @@ public struct EndpointPolicy: Sendable {
         switch mode {
         case .sleep: return .long
         // Only the dictation commands may close early, and never on the short pause: a pause in a sentence that
-        // starts "command mode" must not switch modes and send the rest of the sentence to the model.
-        case .dictation: return ModeMachine.isDictationCommand(transcript, attention: attention) ? .middle : .long
+        // starts "command mode" must not switch modes and send the rest of the sentence to the model. Deleting
+        // ("scratch that", "delete word") and edits that name words ("replace coffee with tea … and milk") wait the
+        // full silence, as in command mode.
+        case .dictation:
+            guard ModeMachine.isDictationCommand(transcript, attention: attention) else { return .long }
+            if ModeMachine.isDictationEscape(transcript, attention: attention) { return .middle }
+            let words = if case .addressed(let rest) = attention.check(transcript) { rest } else { transcript }
+            guard let edit = CommandGrammar.parseEdit(words, textFocused: true) else { return .long }
+            return edit.targetsPhrase || Self.isDestructive(.editText(edit, otherwise: nil)) ? .long : .middle
         case .command: break
         }
         if attention.isStop(transcript) { return .short }

@@ -18,4 +18,6 @@ import Testing
     var left: [String] = []
     while let item = q.popFirst() { left.append(item) }
     #expect(left == ["stop", "stop it"])
+    var capped = BoundedQueue<String>(capacity: 1, hardLimit: 2)   // a stuck consumer: past the limit the oldest goes
+    #expect([capped.push("a", .keep), capped.push("b", .keep), capped.push("c", .keep)] == [[], [], ["a"]])
 }

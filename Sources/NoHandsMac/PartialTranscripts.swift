@@ -109,8 +109,8 @@ final class PipelineQueue<Element: Sendable>: AsyncSequence, Sendable {
     }
     private let state: OSAllocatedUnfairLock<State>
 
-    init(capacity: Int) {
-        state = OSAllocatedUnfairLock(initialState: State(queue: BoundedQueue(capacity: capacity)))
+    init(capacity: Int, hardLimit: Int? = nil) {
+        state = OSAllocatedUnfairLock(initialState: State(queue: BoundedQueue(capacity: capacity, hardLimit: hardLimit)))
     }
 
     /// Queues `element` (or hands it straight to a waiting consumer) and returns the items it pushed out.

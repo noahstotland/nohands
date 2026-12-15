@@ -15,9 +15,10 @@
   the voiced end instead was tried and made accuracy worse (79.8%), so it was reverted.
 - **The instant stop is stricter than the spec's rule.** Outside a pause the whole newest partial must be stable
   (the last two partials agree on all of it), not only its stable words: `StopWords` treats "the" as filler, so
-  "stop the", the start of "stop the music", is a stop phrase and would have stopped a task. At a pause the whole
-  partial still decides, so "stop the" followed by a 200 ms hesitation stops a task, as it did before at the 350 ms
-  early close.
+  "stop the", the start of "stop the music", is a stop phrase and would have stopped a task on the first decode
+  that heard it. Two decodes that both end on "stop the" (a hesitation of 150 to 250 ms), or a pause after it, still
+  stop a task, as a pause did before at the 350 ms early close; NH-191's longer stop forms ("stop all the …",
+  "just stop the …") behave the same way.
 - **With no task, a stop partial only cuts NoHands' speech.** The spec had it take over the row and absorb the stop
   utterance. As shipped the utterance still runs as usual when it ends, so "cancel" said over speech still hides the
   numbers and closes a file list.
@@ -39,6 +40,13 @@
 - **`EndpointReplay` times a held command at the full close**, the time it acts, not at the early close.
 - **Small edit outside the owned files:** `Sources/nohands-cli/main.swift` gains `[--partials on|off]` in the usage
   line. (The `extends` check reads `CommandGrammar.packs` and `CommandGrammar.exact`, which NH-191 made internal.)
+- **In dictation, deletes and edits that name words wait the full silence** (`EndpointPolicy`, dictation branch):
+  the spec let every dictation command close at `middle`. As shipped only the escape phrases and edits that neither
+  delete nor name words do ("stop dictating", "command mode", "capitalize that"); "scratch that", "delete word",
+  "delete that" and "replace … with …" wait `long`, as destructive and open-ended commands do in command mode.
+- **The recognizer queue drops a closed utterance only past 8 waiting** (`BoundedQueue.hardLimit`), logged and
+  shown in the HUD as `skipped (busy)`; the spec kept every closed utterance. The transcript queue holds 2, as on
+  `main`, not 4.
 - **On NH-191's API, a near miss never closes on the short pause.** NH-191 landed during this work. A command its
   approximate pass matched (`GrammarMatch.kind == .approximate`, such as "hide grit" for "hide grid") waits
   `middle` at most, so more audio can still correct the word.

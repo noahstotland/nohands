@@ -439,11 +439,11 @@ import NoHandsCore
         guard requested == stopGeneration else { return }   // stop()/pause() arrived while we were loading
 
         let (chunks, chunkCont) = AsyncStream<[Float]>.makeStream(bufferingPolicy: .unbounded)
-        // Recognizer passes: a closed utterance is never dropped; early and pause passes may be, oldest first (the full
-        // pass still runs); a partial replaces the one waiting.
-        let utterances = PipelineQueue<ASRJob>(capacity: 4)
+        // Recognizer passes: early and pause passes may be dropped, oldest first (the full pass still runs); a partial
+        // replaces the one waiting; a closed utterance is dropped only when 8 are waiting (the recognizer is stuck).
+        let utterances = PipelineQueue<ASRJob>(capacity: 4, hardLimit: 8)
         // Transcripts waiting for the consumer: a stop is never dropped; anything else is, oldest first, and reported.
-        let jobs = PipelineQueue<Job>(capacity: 4)
+        let jobs = PipelineQueue<Job>(capacity: 2)
 
         let mergeGrammar = self.mergeGrammar
         let attention = self.attention
@@ -505,7 +505,11 @@ import NoHandsCore
                     case .early, .pause: priority = .normal
                     case .partial: priority = .latest
                     }
-                    if !utterances.push(job, priority).isEmpty {
+                    let dropped = utterances.push(job, priority)
+                    if dropped.contains(where: { $0.kind == .full }) {
+                        PipelineLog.warning("asr backlog: dropped a closed utterance (the recognizer is too far behind)")
+                        Task { @MainActor [weak self] in self?.overlay.showHUD(PipelineText.skippedBusy) }
+                    } else if !dropped.isEmpty {
                         PipelineLog.warning("asr backlog: skipped an early pass (the full pass still runs)")
                     }
                 }

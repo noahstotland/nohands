@@ -27,7 +27,10 @@ import Testing
         ("click", .command, "", .long),                        // dangling word
         ("make it bigger", .command, "", .long),               // a task request
         ("stop dictating", .dictation, "", .middle),           // dictation commands: never the short pause
-        ("scratch that", .dictation, "", .middle),
+        ("command mode", .dictation, "", .middle),
+        ("capitalize that", .dictation, "", .middle),
+        ("scratch that", .dictation, "", .long),               // deletes: the full silence, as in command mode
+        ("replace coffee with tea", .dictation, "", .long),    // names words that may go on
         ("show numbers", .dictation, "", .long),               // dictated words
         ("stop", .dictation, "", .long),                       // typed in dictation
         ("show numbers", .sleep, "", .long),
