@@ -53,7 +53,7 @@ extension ActionExecutor {
     private func act(_ command: DesktopCommand, on r: Resolved,
                      fallback: (CGPoint) throws -> Void) async throws -> String? {
         if let harness, r.ref != nil {
-            switch await harness.act(command) {
+            switch await act(harness, command) {
             case .delivered: return nil
             case .failed(let m): return m
             case .elementChanged: return Self.elementChanged
@@ -139,7 +139,7 @@ extension ActionExecutor {
             }
             if m.disabled { return "'\(name)' is disabled" }
             if let refusal = pressRefusal(title: m.name) { return refusal }
-            return outcome(await harness.act(.click(ref: m.ref, button: .left, count: 1)))
+            return outcome(await act(harness, .click(ref: m.ref, button: .left, count: 1)))
         case .menuItem(let name, let exact):
             guard let last = MenuMatch.leaf(of: name) else { return "no menu item called \(name)" }
             // agent-desktop looks a title up in the whole menu bar and cannot keep to a submenu path, so a path of three or more
@@ -164,15 +164,15 @@ extension ActionExecutor {
             if exactOnly, MenuMatch.plain(m.name) != MenuMatch.plain(last) { return "no menu item called \(last)" }
             if m.disabled { return "menu item \(last) is disabled" }
             if let refusal = pressRefusal(title: m.name) { return refusal }
-            return outcome(await harness.act(.click(ref: m.ref, button: .left, count: 1)))
+            return outcome(await act(harness, .click(ref: m.ref, button: .left, count: 1)))
         case .closeApp(let app):
-            if let harness { return outcome(await harness.act(.closeApp(app))) }
+            if let harness { return outcome(await act(harness, .closeApp(app))) }
             guard ax.activate(appNamed: app) else { return "no app named \(app)" }
             _ = await waitForFront(app)
             try input.press(KeyChord(.q, [.command]))
             return nil
         case .windowAction(let op, let app, let title):
-            if let harness { return outcome(await harness.act(.window(op, app: app, title: title))) }
+            if let harness { return outcome(await act(harness, .window(op, app: app, title: title))) }
             if let app, !ax.activate(appNamed: app) { return "no app named \(app)" }
             switch op {
             case .focus: return nil
@@ -183,7 +183,7 @@ extension ActionExecutor {
             case .maximize, .restore: return Self.needsHarness
             }
         case .clipboardSet(let text):
-            if let harness { return outcome(await harness.act(.clipboardSet(text: text))) }
+            if let harness { return outcome(await act(harness, .clipboardSet(text: text))) }
             clipboard.write(text)
             return nil
         case .readClipboard:
@@ -206,7 +206,7 @@ extension ActionExecutor {
             return nil
         case .dismissNotifications(let app):
             guard let harness else { return Self.needsHarness }
-            return outcome(await harness.act(.dismissAllNotifications(app: app)))
+            return outcome(await act(harness, .dismissAllNotifications(app: app)))
         case .waitFor(.mediaPlaying, let timeoutMs):
             return await waitForMediaPlaying(timeoutMs: timeoutMs)
         case .waitFor(let condition, let timeoutMs):
@@ -228,7 +228,7 @@ extension ActionExecutor {
                 command = .wait(.element, value: predicate, app: nil, ref: ref, timeoutMs: timeoutMs)
             case .mediaPlaying: return nil   // handled above
             }
-            switch await harness.act(command) {
+            switch await act(harness, command) {
             case .delivered: return nil
             case .elementChanged: return Self.elementChanged
             case .failed, .notDelivered: return "wait timed out"
@@ -265,7 +265,7 @@ extension ActionExecutor {
             } else if let ref = b.ref, let refusal = pressRefusal(title: labelSnapshot?.values.first(where: { $0.ref == ref })?.title) {
                 return refusal
             }
-            let m = outcome(await harness.act(.drag(fromRef: a.ref, fromXY: a.xy, toRef: b.ref, toXY: b.xy)))
+            let m = outcome(await act(harness, .drag(fromRef: a.ref, fromXY: a.xy, toRef: b.ref, toXY: b.xy)))
             if m == nil, usedOverlay { hideStaleOverlay() }
             return m
         }
