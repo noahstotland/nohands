@@ -266,7 +266,8 @@ private func today() -> String {
 }
 
 /// Puts the Mac back after a scenario, touching only what the scenario opened. Nothing that posts input runs once the
-/// user has taken over, or when the start failed.
+/// user has taken over or when the start app or page could not be opened; after a start that never reached its start
+/// state, `escape` and `closeTab` still run under their in-front checks and `closeWindow` does not (no window list).
 /// - `closeWindow`: only while the start app's process is in front, and only on a focused window that was not there
 ///   before the task. If closing it shows a save sheet on that same window, that sheet's own `Don't Save` or `Delete`
 ///   button discards the scenario's document.
