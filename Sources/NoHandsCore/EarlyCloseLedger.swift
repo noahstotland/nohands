@@ -33,10 +33,13 @@ public struct EarlyCloseLedger: Sendable {
         return rest
     }
 
-    /// The audio for the full pass, or nil when an early close used everything voiced. Closes the segment.
+    /// The audio for the full pass, or nil when an early close used everything voiced. Closes the segment. Ends one
+    /// chunk after the last voiced one, as an early pass's audio does: the rest is the silence that closed the
+    /// utterance, and decoding it can change the words ("Close window." heard as "Closed window.").
     public mutating func audio(forFull segment: UtteranceSegment) -> [Float]? {
         defer { used = used.filter { $0.key > segment.id } }
-        return remainder(of: segment)
+        let end = segment.voicedEnd > 0 ? min(segment.samples.count, segment.voicedEnd + chunk) : segment.samples.count
+        return remainder(of: UtteranceSegment(id: segment.id, samples: Array(segment.samples[..<end]), voicedEnd: segment.voicedEnd))
     }
 
     private func remainder(of segment: UtteranceSegment) -> [Float]? {

@@ -9,6 +9,8 @@ import Testing
         ("show grid", .command, "", .short),
         ("dictation mode", .command, "", .short),             // switching mode is undone by switching back
         ("scroll down five", .command, "", .short),
+        ("go to sleep", .command, "", .short),               // "go to sleep five" only parses as a site name
+        ("start dictating", .command, "", .short),
         ("stop", .command, "", .short),
         ("Stop.", .command, "", .short),
         ("scroll down", .command, "", .middle),               // "scroll down five" may follow

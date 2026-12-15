@@ -80,7 +80,8 @@ public struct EndpointPolicy: Sendable {
     }
 
     /// True when a longer command starts with these words: a global or front-app pack phrase that begins with them and
-    /// has more, or the words followed by a number still parsing ("scroll down" + "five").
+    /// has more, or the words followed by a number still parsing as a command that takes no free text ("scroll down" +
+    /// "five"; not "go to sleep" + "five", which only parses as a site name).
     public func extends(_ phrase: String, frontmost: String? = nil) -> Bool {
         let words = CommandGrammar.normalize(phrase)
         guard !words.isEmpty else { return false }
@@ -89,6 +90,7 @@ public struct EndpointPolicy: Sendable {
         if let frontmost, let pack = grammar.packs.phrases(for: frontmost), pack.keys.contains(where: { $0.hasPrefix(lead) }) {
             return true
         }
-        return grammar.match(phrase + " five", frontmost: frontmost) != nil
+        guard let longer = grammar.match(phrase + " five", frontmost: frontmost) else { return false }
+        return !longer.actions.carriesSpokenText
     }
 }

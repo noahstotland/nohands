@@ -191,12 +191,15 @@ public enum EndpointReplay {
         // A full pass transcribed what the early close left (all of the segment when none was accepted). Early passes
         // see fewer samples than the full segment, so the last call with that count is the full pass.
         for (segment, chunkEnd) in closedSegments {
+            // As `EarlyCloseLedger.audio(forFull:)`: voice after a close counts from the next chunk, and the pass ends
+            // one chunk after the last voiced one.
+            let end = segment.voicedEnd > 0 ? min(segment.samples.count, segment.voicedEnd + 4096) : segment.samples.count
             let count: Int
             if let used = usedByEarly[segment.id] {
-                guard segment.voicedEnd > (used + 4095) / 4096 * 4096 else { continue }   // as `EarlyCloseLedger`
-                count = segment.samples.count - used
+                guard segment.voicedEnd > (used + 4095) / 4096 * 4096 else { continue }
+                count = end - used
             } else {
-                count = segment.samples.count
+                count = end
             }
             guard let idx = events.lastIndex(where: { if case .call(let n, _, _, _) = $0 { return n == count }; return false }),
                   case .call(_, let text, let ms, _) = events[idx], !text.isEmpty else { continue }   // the app abandons an empty pass

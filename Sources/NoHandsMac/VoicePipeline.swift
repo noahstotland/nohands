@@ -112,8 +112,11 @@ import NoHandsCore
     static let heldJobMaxAge: Duration = .seconds(60)
     /// Prompt rows are numbered in the order heard.
     private var nextPromptID = 0
-    /// A stop partial already stopped the task: the stop utterance it came from is absorbed when it arrives.
-    private var stoppedFromPartial = false
+    /// When a stop partial last stopped the task: the stop utterance it came from is absorbed when it arrives (within
+    /// `fastStopWindow`), and further partials are not acted on meanwhile.
+    private var stoppedFromPartial: ContinuousClock.Instant?
+    static let fastStopWindow: Duration = .seconds(5)
+    private var fastStopActive: Bool { stoppedFromPartial.map { $0.duration(to: .now) < Self.fastStopWindow } ?? false }
     /// The row the merge window opened for words still being spoken; the job they become takes it over.
     private var listeningID: Int?
 
@@ -201,10 +204,10 @@ import NoHandsCore
         guard !text.isEmpty else {
             if let id = listeningID { overlay.report(id, text: "", status: .ignored("")) }
             listeningID = nil
-            stoppedFromPartial = false   // the speech it came from ended without an utterance
+            stoppedFromPartial = nil   // the speech it came from ended without an utterance
             return
         }
-        if stoppedFromPartial { return }   // the row already says the task stopped
+        if fastStopActive { return }   // the row already says the task stopped
         let id = listeningID ?? newPromptID()
         listeningID = id
         overlay.report(id, text: text, status: .listening)
@@ -536,7 +539,7 @@ import NoHandsCore
         executor.releaseAll()   // release a held mouse button and drop any grid/labels overlay
         if let heldJob { reportDropped(heldJob, log: false) }
         heldJob = nil
-        stoppedFromPartial = false
+        stoppedFromPartial = nil
         modeMachine.forgetDictationRecord()   // "scratch that" after a pause must not delete text it never typed
         runner?.cancel()
         activeTask?.cancel()    // also covers a cancel() that lands before run() starts (run() clears its flag)
@@ -582,14 +585,14 @@ import NoHandsCore
     /// or NoHands speaks stops it now (`StopFastPath`); the stop utterance it is part of is absorbed later. Internal
     /// so tests can drive it.
     func partialHeard(_ partial: PartialTranscript, trace: LatencyTrace) {
-        guard !stopped, !stoppedFromPartial else { return }
+        guard !stopped, !fastStopActive else { return }
         let speaking = speaker?.current.map { $0.end == nil } ?? false
         let state = StopFastPath.State(mode: modeMachine.mode, taskRunning: activeTask != nil, speaking: speaking)
         guard StopFastPath.shouldStop(partial, state: state, attention: attention) else { return }
         speaker?.cut()
         let row = listeningID ?? newPromptID()
         listeningID = nil
-        stoppedFromPartial = true
+        stoppedFromPartial = .now
         if activeTask != nil {
             stopTask(Job(id: row, transcript: partial.text, trace: trace, shown: true))
         } else {
@@ -614,11 +617,11 @@ import NoHandsCore
     /// Routes one transcript and executes it. Internal so tests can drive the pipeline without audio.
     /// Returns once the utterance is handled; an LLM utterance only starts a task (see `waitForTask()`).
     func handle(transcript text: String, trace: LatencyTrace) async {
-        if stoppedFromPartial {
-            stoppedFromPartial = false
-            // The stop a partial already acted on: its row says so. A stop with no task left only lets go of a held
-            // mouse button, as any stop does.
-            if attention.isStop(text) {
+        if fastStopActive, attention.isStop(text) {
+            stoppedFromPartial = nil
+            // The stop a partial already acted on. With the task still unwinding it goes through `busy` as usual (it
+            // drops a command held meanwhile); otherwise its row says so and it only lets go of a held mouse button.
+            if activeTask == nil {
                 executor.releaseHeldButton()
                 if let row = listeningID { overlay.report(row, text: text, status: .stopped(PipelineText.stopping)) }
                 listeningID = nil
