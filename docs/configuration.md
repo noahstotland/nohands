@@ -37,9 +37,9 @@ Optional file `~/.config/nohands/config.json`; every key may be omitted. Changes
 | `echoCancellation` | `true` | |
 | `speakFeedback` | `off` | `off`, `outcomes`, `all` |
 | `attentionWord` | `""` | up to three words |
-| `speakerThreshold` | `0.5` | 0 to 1; used only with an enrolled voice; see Speaker verification below |
-| `speakerShortThreshold` | `0.4` | 0 to 1, at most `speakerThreshold`; the bar for under a second of speech |
-| `speakerConfidentThreshold` | `0.55` | 0 to 1, at least `speakerThreshold`; the bar for commands that close, delete, send, lock or ask first |
+| `speakerThreshold` | `0.55` | 0 to 1; used only with an enrolled voice; see Speaker verification below |
+| `speakerShortThreshold` | `0.5` | 0 to 1, at most `speakerThreshold`; the bar for under a second of speech |
+| `speakerConfidentThreshold` | `0.58` | 0 to 1, at least `speakerThreshold`; the bar for commands that close, delete, send, lock or ask first |
 | `visionFallback` | `false` | the classic loop's picture on a failed step; see [Tasks](tasks.md#multi-step-tasks) |
 | `taskLoop` | `auto` | `auto` and `conversation` run Claude tasks as one conversation with tools; `classic` keeps one request per step; the local model always uses `classic`; see [Tasks](tasks.md#multi-step-tasks) |
 | `taskScreenshots` | `true` | with Claude and the conversation loop, each step sends a picture of the focused window; `false` sends none and refuses point clicks (a close box clicked by point is otherwise stopped only by the prompt); see [Privacy](privacy.md) and [Tasks](tasks.md#multi-step-tasks) |

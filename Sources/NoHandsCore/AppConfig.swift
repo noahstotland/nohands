@@ -82,9 +82,9 @@ public struct AppConfig: Codable, Equatable, Sendable {
     /// 0 to 1) an utterance needs to act. `speakerShortThreshold` is the lower bar for under a second of speech, where
     /// scores are lower; `speakerConfidentThreshold` the bar for commands that close, delete, send, lock or ask first.
     /// `load` keeps short ≤ threshold ≤ confident.
-    public var speakerThreshold: Double = 0.5
-    public var speakerShortThreshold: Double = 0.4
-    public var speakerConfidentThreshold: Double = 0.55
+    public var speakerThreshold: Double = 0.55
+    public var speakerShortThreshold: Double = 0.5
+    public var speakerConfidentThreshold: Double = 0.58
     /// What NoHands says out loud: `off`, `outcomes` (a task's finish line) or `all` (also questions and readings).
     /// Unlike the other keys it takes effect without a restart when the menu or a voice phrase changes it.
     public var speakFeedback: SpeakLevel = .off
