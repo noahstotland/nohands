@@ -26,7 +26,12 @@ swift run nohands-cli parse "new folder" --app com.apple.Notes
 
 ## Get packs from a registry
 
-A registry is one signed list of packs at an `https` address. NoHands looks at it only when you ask: in the menu bar, **Packs > Browse…** opens a window with the list and **Packs > Check for pack updates** looks for newer versions; in the terminal, the `pack search`, `pack install` and `pack update` commands do the same. Nothing is fetched at launch or in the background, and nothing you say can start a fetch.
+A registry is one signed list of packs at an `https` address. NoHands looks at it in two ways:
+
+- **By itself, for an app with no pack.** When an app comes to the front that no built-in or installed pack covers (on or off), NoHands looks for it in the registry and, if a pack lists it, downloads and installs it with no question. The HUD shows `Added Notion commands`. Every check below still applies; only the `Install?` question is left out. It never replaces an installed pack, never installs a pack you removed, and asks the registry about each app at most once a day (the list itself is fetched at most once a day while NoHands runs). After a failed fetch it waits 10 minutes before trying again. It runs beside listening, so a slow or failed fetch never delays a command. What it looked for is in `~/.config/nohands/auto-packs.json`. Set `"autoPacks": false` in `config.json` to turn it off.
+- **When you ask.** In the menu bar, **Packs > Browse…** opens a window with the list and **Packs > Check for pack updates** looks for newer versions; in the terminal, the `pack search`, `pack install` and `pack update` commands do the same. These show what a pack does and install only after a yes.
+
+Nothing else fetches from the registry, and installed packs are never updated by themselves.
 
 ```bash
 swift run nohands-cli pack search notes      # packs whose id, name or description contain "notes"
@@ -44,7 +49,7 @@ Before you are asked, NoHands has already checked:
 - The pack's file matches the SHA-256 the list promised, passes every rule in [Limits and rejections](#limits-and-rejections), and has the same id, version and apps as its list entry, so what you see in Browse is what you install.
 - A pack is never installed over a newer version. Registry versions are plain numbers such as `1.2.0`; a pack you installed from a file with a version that is not numbers shows `installed from a file` and is never offered an update. Remove it and install it from the registry if you want one.
 
-Nothing is written to `~/.config/nohands/packs/` until all of that has passed and you have said yes. An installed pack then runs from disk, with the network off, like any other.
+Nothing is written to `~/.config/nohands/packs/` until all of that has passed and you have said yes (or, for an app with no pack, until all of it has passed). An installed pack then runs from disk, with the network off, like any other.
 
 ### Pick a registry
 

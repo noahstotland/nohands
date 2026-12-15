@@ -23,9 +23,9 @@ public enum FetchError: Error, Equatable, Sendable {
     }
 }
 
-/// The one place a pack is fetched from a registry. It is created only from the Packs menu handlers, the Browse window
-/// and `nohands-cli pack search|install|update`, never from the voice pipeline or the task loop (`NetworkBoundaryTests`
-/// scans for that). GET only, two fixed headers, no query or body, https with a public host at every hop, size caps
+/// The one place a pack is fetched from a registry. It is created only from the Packs menu handlers, the Browse window,
+/// `nohands-cli pack search|install|update` and `AutoPackInstaller` (app activation), never from the voice pipeline or
+/// the task loop (`NetworkBoundaryTests` scans for that). GET only, two fixed headers, no query or body, https with a public host at every hop, size caps
 /// read as the bytes arrive, and nothing is written to `packs/`: the caller installs after a yes.
 public struct PackFetcher: Sendable {
     static let userAgent = "NoHands-packs/1"

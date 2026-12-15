@@ -22,7 +22,9 @@ private func swiftFiles() -> [(path: String, text: String)] {
     }
     let callers = mentioning(["PackFetcher"], in: files)
     #expect(callers.contains("NoHandsMac/PackFetcher.swift") && callers.isSubset(of: [
-        "NoHandsMac/PackFetcher.swift", "NoHands/PackBrowser.swift", "nohands-cli/PackCommands.swift"]), "PackFetcher callers: \(callers)")
+        "NoHandsMac/PackFetcher.swift", "NoHands/PackBrowser.swift", "nohands-cli/PackCommands.swift",
+        // Installs a registry pack when an app with no pack comes to the front (NH-244), never from a command.
+        "NoHandsMac/AutoPackInstaller.swift"]), "PackFetcher callers: \(callers)")
     let commandPath = files.filter { f in
         ["VoicePipeline.swift", "CommandGrammar.swift", "ModeMachine.swift", "TaskRunner.swift"].contains { f.path.hasSuffix("/" + $0) } || f.path.contains("/ActionExecutor")
     }
