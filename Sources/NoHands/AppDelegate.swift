@@ -928,7 +928,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.taskAX = taskAX
                 pipelineHarness = harness
                 let executor = ActionExecutor(input: CGEventInputSynthesizer(), ax: ax, overlay: overlay, config: config,
-                                              harness: harness, mediaAX: taskAX)
+                                              harness: harness, mediaAX: taskAX, hardware: HIDInputReader())
                 let observer = ScreenObserver(ax: taskAX,
                                               maxElements: config.observedElementCap, harness: harness,
                                               snapshotTimeoutMs: config.agentDesktopSnapshotMs)
