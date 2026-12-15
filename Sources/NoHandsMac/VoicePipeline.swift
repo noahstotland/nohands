@@ -380,18 +380,19 @@ import NoHandsCore
             let mergeGrammar = self.mergeGrammar
             acoustic = AcousticRescorer(
                 margins: config.acousticMargins, grammar: { mergeGrammar.withLock { $0 } }, macros: config.macros,
-                context: { [weak self] in await self?.acousticContext() ?? AcousticContext(mode: .sleep) },
+                context: { [weak self] end in await self?.acousticContext(end: end) ?? AcousticContext(mode: .sleep) },
                 notice: { [weak self] message in Task { @MainActor in self?.onNotice?(message) } })
         }
     }
 
     /// What acoustic scoring chooses among now: the mode, the front app, the kept read's names while it may serve,
-    /// app names, the user's vocabulary, whether a task runs, and whether NoHands is speaking (or just stopped).
-    private func acousticContext() -> AcousticContext {
-        let speaking = speaker?.current.map { line in line.end.map { .now <= $0 + SpeakerRule.ownVoiceTail } ?? true } ?? false
-        return AcousticContext(mode: modeMachine.mode, frontmost: frontmostBundleID(), screenNames: executor.keptNames(),
-                               appNames: knownTargets.appNames(), vocabulary: config.vocabulary.entries.map(\.say),
-                               taskRunning: isTaskActive, speaking: speaking)
+    /// app names, the user's vocabulary, whether a task runs, whether NoHands was speaking when the voice ended at `end`
+    /// (the echo check's own rule), and whether a task or a confirm waits for an answer.
+    private func acousticContext(end: ContinuousClock.Instant) -> AcousticContext {
+        AcousticContext(mode: modeMachine.mode, frontmost: frontmostBundleID(), screenNames: executor.keptNames(),
+                        appNames: knownTargets.appNames(), vocabulary: config.vocabulary.entries.map(\.say),
+                        taskRunning: isTaskActive, speaking: SpeakerRule.isSpeaking(at: end, spoken: speaker?.current),
+                        awaitingAnswer: runner?.isAwaitingAnswer == true || confirming)
     }
 
     /// Looks pack phrases up in `packs` from the next utterance on. An utterance already being routed finishes on the
@@ -508,12 +509,15 @@ import NoHandsCore
     /// before anything else sees it, except a stop or a mode phrase, which is passed on as heard (`Vocabulary.rewrite`).
     /// With `partials` on, partial, pause and early passes go to `onPartial` (the stop fast path) and the merge buffer's
     /// listening row; partial decode times set `cadence`. `rescore` (acoustic scoring) may replace a closed utterance's
-    /// transcript with a candidate phrase the audio supports. Passes run only within the ledger's early limit (4 s of an
+    /// transcript with a candidate phrase the audio supports; it gets the words, the audio and when the voice ended. Passes run only within the ledger's early limit (4 s of an
     /// open utterance): longer speech shows its words when it ends, and a stop in it takes the normal path.
+    /// Acoustic scoring of a closed utterance (NH-219): the words, the audio, and when the voice ended.
+    public typealias Rescore = @Sendable (String, [Float], ContinuousClock.Instant) async -> String
+
     nonisolated static func runASR(_ jobs: PipelineQueue<ASRJob>, transcriber: any Transcribing, merge: MergeBuffer,
                                    vocabulary: Vocabulary = Vocabulary(), attention: AttentionGate = .off,
                                    cadence: OSAllocatedUnfairLock<PartialCadence>? = nil, partials: Bool = true,
-                                   rescore: (@Sendable (String, [Float]) async -> String)? = nil,
+                                   rescore: Rescore? = nil,
                                    onPartial: @escaping @Sendable (PartialTranscript, LatencyTrace) -> Void = { _, _ in }) async {
         func corrected(_ heard: String) -> String { vocabulary.rewrite(heard, attention: attention) }
         var ledger = EarlyCloseLedger()
@@ -575,7 +579,9 @@ import NoHandsCore
                     var text = corrected(try await transcriber.transcribe(audio))
                     // Acoustic scoring (NH-219) judges one utterance alone: not words that join held ones (the merged
                     // command may need the exact words), and not with an attention word (no candidate carries it).
-                    if let rescore, !text.isEmpty, !attention.isOn, !(await merge.isHolding) { text = await rescore(text, audio) }
+                    if let rescore, !text.isEmpty, !attention.isOn, !(await merge.isHolding) {
+                        text = await rescore(text, audio, trace.utteranceEnd ?? .now)
+                    }
                     trace.asrDone = .now
                     if text.isEmpty {
                         await merge.speechAbandoned()
@@ -692,10 +698,10 @@ import NoHandsCore
         }
 
         let transcriber = self.transcriber
-        let rescore: (@Sendable (String, [Float]) async -> String)?
+        let rescore: Rescore?
         if let acoustic {
             Task.detached { await acoustic.load() }
-            rescore = { @Sendable text, audio in await acoustic.rescore(text, audio: audio).text }
+            rescore = { @Sendable text, audio, end in await acoustic.rescore(text, audio: audio, end: end).text }
         } else {
             rescore = nil
         }

@@ -34,7 +34,7 @@ public struct AcousticCandidate: Equatable, Sendable {
 
 /// What the candidate set is built from, gathered off the audio path: the mode, the front app, the names the user may
 /// say (visible element names from a kept read that is still fresh, app names, the user's `vocabulary`) and whether a
-/// task runs, and whether NoHands is speaking. Screen names are used on the Mac for this and sent nowhere.
+/// task runs, whether NoHands is speaking, and whether an answer is awaited. Screen names are used on the Mac for this and sent nowhere.
 public struct AcousticContext: Equatable, Sendable {
     public var mode: Mode
     public var frontmost: String?
@@ -45,10 +45,13 @@ public struct AcousticContext: Equatable, Sendable {
     /// NoHands is speaking, or stopped less than `SpeakerRule.ownVoiceTail` ago: the words may be its own echo, which
     /// the echo check must see as heard.
     public var speaking: Bool
+    /// A task or a confirm waits for an answer ("continue", "yes"): the words are a reply, not a command.
+    public var awaitingAnswer: Bool
 
     public init(mode: Mode = .command, frontmost: String? = nil, screenNames: [String] = [], appNames: [String] = [],
-                vocabulary: [String] = [], taskRunning: Bool = false, speaking: Bool = false) {
+                vocabulary: [String] = [], taskRunning: Bool = false, speaking: Bool = false, awaitingAnswer: Bool = false) {
         self.speaking = speaking
+        self.awaitingAnswer = awaitingAnswer
         self.mode = mode
         self.frontmost = frontmost
         self.screenNames = screenNames
@@ -93,7 +96,7 @@ public enum AcousticCandidates {
     public static func shouldScore(_ transcript: String, seconds: Double, context: AcousticContext, grammar: CommandGrammar,
                                    macros: Macros = Macros()) -> Bool {
         let words = CommandGrammar.normalize(transcript)
-        guard context.mode == .command, !context.speaking, !words.isEmpty, words.count <= maxWords, seconds <= maxSeconds,
+        guard context.mode == .command, !context.speaking, !context.awaitingAnswer, !words.isEmpty, words.count <= maxWords, seconds <= maxSeconds,
               !StopWords.isStop(transcript, busy: context.taskRunning), macros.match(transcript) == nil else { return false }
         guard let hit = grammar.match(transcript, frontmost: context.frontmost) else { return true }
         if case .approximate = hit.kind { return true }

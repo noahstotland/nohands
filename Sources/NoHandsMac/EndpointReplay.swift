@@ -75,7 +75,7 @@ public enum EndpointReplay {
     public static func run(samples original: [Float], config: AppConfig, transcriber: any Transcribing,
                            mode: Mode = .command, realTime: Bool = true, trueEnd knownEnd: Double? = nil,
                            known: KnownTargets = .none,
-                           rescore: (@Sendable (String, [Float]) async -> String)? = nil) async throws -> Report {
+                           rescore: VoicePipeline.Rescore? = nil) async throws -> Report {
         var samples = original
         var trueEnd = 0
         var w = 0

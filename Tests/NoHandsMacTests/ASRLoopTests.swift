@@ -26,7 +26,7 @@ private func job(_ kind: VoicePipeline.ASRJob.Kind, chunks: Int, voiced: Int, id
 /// and the sample counts the transcriber was given.
 private func drive(_ jobs: [VoicePipeline.ASRJob], replies: [Result<String, Error>], vocabulary: Vocabulary = Vocabulary(),
                    attention: AttentionGate = .off, settleMs: Int = 150,
-                   rescore: (@Sendable (String, [Float]) async -> String)? = nil) async throws -> (emitted: [String], counts: [Int], partials: [PartialTranscript]) {
+                   rescore: VoicePipeline.Rescore? = nil) async throws -> (emitted: [String], counts: [Int], partials: [PartialTranscript]) {
     let grammar = CommandGrammar()
     let policy = EndpointPolicy(grammar: grammar, attention: attention)
     let (out, outCont) = AsyncStream<String>.makeStream(bufferingPolicy: .unbounded)
@@ -132,7 +132,7 @@ private func drive(_ jobs: [VoicePipeline.ASRJob], replies: [Result<String, Erro
 @Test func acousticScoringSeesOnlyALoneUtteranceWithoutTheAttentionWord() async throws {
     // A stand-in scorer that hears every "tap" as "tab" and records what it was asked about.
     let asked = OSAllocatedUnfairLock<[String]>(initialState: [])
-    let rescore: @Sendable (String, [Float]) async -> String = { text, _ in
+    let rescore: VoicePipeline.Rescore = { text, _, _ in
         asked.withLock { $0.append(text) }
         return text == "tap" ? "tab" : text
     }

@@ -22,14 +22,14 @@ public actor AcousticRescorer {
     private let margins: AcousticMargins
     private let grammar: @Sendable () -> CommandGrammar
     private let macros: Macros
-    private let context: @Sendable () async -> AcousticContext
+    private let context: @Sendable (ContinuousClock.Instant) async -> AcousticContext
     private let notice: @Sendable (String) -> Void
     private let keepScores: Bool
     private var scorer: AcousticScorer?
     private var loading: Task<AcousticScorer?, Never>?
 
     public init(margins: AcousticMargins, grammar: @escaping @Sendable () -> CommandGrammar, macros: Macros = Macros(),
-                keepScores: Bool = false, context: @escaping @Sendable () async -> AcousticContext,
+                keepScores: Bool = false, context: @escaping @Sendable (ContinuousClock.Instant) async -> AcousticContext,
                 notice: @escaping @Sendable (String) -> Void = { _ in }) {
         self.margins = margins
         self.grammar = grammar
@@ -56,13 +56,13 @@ public actor AcousticRescorer {
     }
 
     /// The words to act on for `heard`, decoded from `audio` (16 kHz), and the scoring record when it was scored.
-    public func rescore(_ heard: String, audio: [Float]) async -> (text: String, record: AcousticRecord?) {
+    public func rescore(_ heard: String, audio: [Float], end: ContinuousClock.Instant = .now) async -> (text: String, record: AcousticRecord?) {
         let seconds = Double(audio.count) / 16_000
         let words = CommandGrammar.normalize(heard).count
         // The checks that need no context first: most utterances stop here.
         guard words > 0, words <= AcousticCandidates.maxWords, seconds <= AcousticCandidates.maxSeconds,
               !StopWords.isStop(heard), let scorer else { return (heard, nil) }
-        let context = await context()
+        let context = await context(end)
         let grammar = grammar()
         guard AcousticCandidates.shouldScore(heard, seconds: seconds, context: context, grammar: grammar, macros: macros)
         else { return (heard, nil) }

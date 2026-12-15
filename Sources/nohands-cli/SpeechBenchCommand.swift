@@ -79,13 +79,13 @@ func speechBench(_ args: [String]) async -> Int32 {
     } catch { fail("speech-bench: can't load the speech model: \(error)") }
     let scoringContext = OSAllocatedUnfairLock(initialState: AcousticContext())
     let records = OSAllocatedUnfairLock<[AcousticRecord]>(initialState: [])
-    var rescore: (@Sendable (String, [Float]) async -> String)?
+    var rescore: VoicePipeline.Rescore?
     if scoringMode != "off" {
         let rescorer = AcousticRescorer(margins: acousticMargins, grammar: { grammar }, macros: config.macros,
-                                        keepScores: scoresPath != nil, context: { scoringContext.withLock { $0 } })
+                                        keepScores: scoresPath != nil, context: { _ in scoringContext.withLock { $0 } })
         guard await rescorer.load() else { fail("speech-bench: can't load the acoustic scoring model") }
-        rescore = { text, audio in
-            let (out, record) = await rescorer.rescore(text, audio: audio)
+        rescore = { text, audio, end in
+            let (out, record) = await rescorer.rescore(text, audio: audio, end: end)
             if let record { records.withLock { $0.append(record) } }
             return out
         }
