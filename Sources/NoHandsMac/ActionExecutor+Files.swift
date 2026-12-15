@@ -15,6 +15,7 @@ extension ActionExecutor {
     /// Opens a hit the speaker picked from the list. The guard runs again: the list may be old.
     public func openPicked(_ hit: FileHit) async -> String? {
         fileContext = .spoken
+        keptRead = nil   // it acts outside `execute`, which drops the kept read after every other action (NH-204)
         return await open(hit)
     }
 

@@ -200,7 +200,7 @@ extension OverlayController: OverlayPresenting {
     /// browser player's buttons. Nil walks with `ax`.
     private let mediaAX: (any ElementProviding)?
     /// How long a freshly exposed Chromium page tree gets to build before the one re-walk.
-    let exposureSettle: Duration
+    private let exposureSettle: Duration
     /// How long an app that just came to the front may take to show a window (a cold launch on a loaded Mac).
     private let windowTimeout: Duration
     private var pressed: Set<MouseButton> = []
@@ -236,7 +236,7 @@ extension OverlayController: OverlayPresenting {
     /// after one that may bring another app forward on purpose (which clears it). See `focusFailure()`.
     private var aim: FocusSnapshot?
     /// Reads the user's own input clocks while a task runs; nil (tests, the CLI) never watches. See `watchingForTakeover`.
-    private let hardware: (any HardwareInputReading)?
+    let hardware: (any HardwareInputReading)?
     /// The walker the task loop observes with: the step's labels carry its ids, so a label click is rechecked through
     /// it. Nil: label clicks are not rechecked.
     private let labelWalker: (any ElementProviding)?
@@ -394,8 +394,12 @@ extension OverlayController: OverlayPresenting {
     /// Runs a task's `body` while watching for the user's own key presses, clicks, scrolls and pointer moves (no event
     /// tap: see `UserTakeoverWatch`). The first one calls `stop`; once `body` returns, the prompt's row `id` says the user
     /// took over. With `stopOnUserInput` off, or no hardware reader, `body` just runs.
+    /// While the task runs, only the task loop moves the screen watcher's subscription (NH-204): the command-mode
+    /// follower holds off, so a step's settle is judged on the app it acted in, as in NH-200.
     public func watchingForTakeover<T>(row id: Int, text: String, stop: @escaping @MainActor () -> Void,
                                        _ body: () async -> T) async -> T {
+        watcher?.holdFollowing(true)
+        defer { watcher?.holdFollowing(false) }
         guard config.stopOnUserInput, let hardware else { return await body() }
         let input = self.input
         let watch = UserTakeoverWatch(reader: hardware, own: { input.ownInput() })

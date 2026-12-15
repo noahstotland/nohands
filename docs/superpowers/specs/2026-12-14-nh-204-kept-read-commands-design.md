@@ -3,7 +3,7 @@
 **Date:** 2026-12-14
 **Status:** Shipped
 **Ticket:** [NH-204](https://github.com/noahstotland/nohands/issues/204)
-**Shipped:** in PR #208, as specified
+**Shipped:** in PR #208, with differences: [as-built](../as-built/2026-12-14-nh-204-kept-read-commands.md)
 
 ## Goal
 

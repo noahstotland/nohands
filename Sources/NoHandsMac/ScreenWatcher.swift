@@ -17,6 +17,13 @@ public protocol ScreenWatching: Sendable {
     func nowMs() -> Int
     /// The frontmost app's pid, read now (any thread).
     func frontmostPID() -> Int32?
+    /// A task starts (true) or ends (false): while one runs, the command-mode follower does not move the
+    /// subscription (NH-204).
+    @MainActor func holdFollowing(_ held: Bool)
+}
+
+extension ScreenWatching {
+    @MainActor public func holdFollowing(_ held: Bool) {}
 }
 
 /// The one watcher of the process: the AX callback's context pointer is this object, so it must never go away.
@@ -42,7 +49,17 @@ public final class ScreenWatcher: ScreenWatching {
     /// lost focus is unsubscribed first; NoHands itself is never subscribed). The next `followFrontmost()` reports a
     /// subscription started here.
     @MainActor public func followInBackground() {
+        guard subscription.holds == 0 else { subscription.skippedWhileHeld = true; return }
         if follow() { subscription.startedUnseen = true }
+    }
+
+    /// While a task runs only the task loop moves the subscription, so a step's settle is judged on the app it acted in
+    /// (NH-200). A follow skipped meanwhile runs when the last hold ends.
+    @MainActor public func holdFollowing(_ held: Bool) {
+        subscription.holds = max(0, subscription.holds + (held ? 1 : -1))
+        guard subscription.holds == 0, subscription.skippedWhileHeld else { return }
+        subscription.skippedWhileHeld = false
+        followInBackground()
     }
 
     /// True when the subscription was started just now (another app, or a retry).
@@ -94,6 +111,9 @@ private func screenNoticeCallback(_ observer: AXObserver, _ element: AXUIElement
     private var sourceAdded = false
     /// Set when `followInBackground()` started a subscription the task loop has not been told about yet.
     var startedUnseen = false
+    /// Running tasks (`holdFollowing`), and whether a background follow was skipped while one ran.
+    var holds = 0
+    var skippedWhileHeld = false
 
     nonisolated init() {}
 
@@ -129,7 +149,10 @@ private func screenNoticeCallback(_ observer: AXObserver, _ element: AXUIElement
 
     private func stop() {
         guard let observer, let app else { return }
-        for notice in registered { _ = AXObserverRemoveNotification(observer, app, notice.rawValue as CFString) }
+        // An app that stopped answering (often why the user left it) costs one timeout, not one per notice.
+        for notice in registered where AXObserverRemoveNotification(observer, app, notice.rawValue as CFString) == .cannotComplete {
+            break
+        }
         if sourceAdded { CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes) }
         (self.observer, self.app, registered, sourceAdded) = (nil, nil, [], false)
     }

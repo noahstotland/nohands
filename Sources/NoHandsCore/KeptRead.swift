@@ -10,10 +10,14 @@ public enum KeptRead {
         return KeptStamp(pid: pid, generation: log.generation, atMs: nowMs)
     }
 
-    /// Whether the walk stamped `stamp` may serve now: walked for the same screens, and `NoticeLog.mayReuse` holds (same
-    /// app followed and in front, nothing notified since, an app that notifies, not too old).
-    public static func mayServe(_ stamp: KeptStamp?, log: NoticeLog, frontmost: Int32?, nowMs: Int, sameScreens: Bool) -> Bool {
+    /// Whether the walk stamped `stamp` may serve now: walked for the same screens, no key press, click or scroll of the
+    /// user's own since it began (`inputAgoMs`: how long ago the last one was; nil when it cannot be read), and
+    /// `NoticeLog.mayReuse` holds (same app followed and in front, nothing notified since, an app that notifies, not
+    /// too old). Apps do not reliably notify a scroll or a key press, so the user's own count as a change.
+    public static func mayServe(_ stamp: KeptStamp?, log: NoticeLog, frontmost: Int32?, nowMs: Int, sameScreens: Bool,
+                                inputAgoMs: Int? = nil) -> Bool {
         guard let stamp, sameScreens else { return false }
+        if let inputAgoMs, inputAgoMs <= nowMs - stamp.atMs { return false }
         return log.mayReuse(stamp, frontmost: frontmost, nowMs: nowMs)
     }
 

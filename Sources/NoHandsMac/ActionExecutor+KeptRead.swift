@@ -24,9 +24,11 @@ extension ActionExecutor {
     /// The elements for `show numbers` and `click <name>`: the kept read when `KeptRead.mayServe` holds, else a fresh
     /// walk (which is kept in turn). `kept` says which one it was.
     func lookupElements() async -> (elements: [UIElementInfo], kept: Bool) {
+        // The user's own last key press, click or scroll (nil without a reader: the CLI, tests).
+        let inputAgoMs = hardware.flatMap { h in InputKind.allCases.map { h.secondsSince($0) }.min() }.map { Int($0 * 1000) }
         if let watcher, let k = keptRead,
            KeptRead.mayServe(k.stamp, log: watcher.log(), frontmost: watcher.frontmostPID(), nowMs: watcher.nowMs(),
-                             sameScreens: k.screens == ax.screenRectsCG()) {
+                             sameScreens: k.screens == ax.screenRectsCG(), inputAgoMs: inputAgoMs) {
             PipelineLog.info("lookup: kept read (\(k.elements.count) elements)")
             return (k.elements, true)
         }

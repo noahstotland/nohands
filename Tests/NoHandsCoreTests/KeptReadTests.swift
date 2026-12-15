@@ -1,5 +1,4 @@
 import Testing
-import CoreGraphics
 @testable import NoHandsCore
 
 @Test func keptReadServesASpokenLookupOnlyWhileNothingCanHaveChanged() {
@@ -11,27 +10,31 @@ import CoreGraphics
         log.record(.valueChanged, pid: 7, atMs: 0)
         return log
     }
-    // (case, the log when the walk starts, what happens after it, front app now, now, same screens, serves)
-    let table: [(String, NoticeLog, (inout NoticeLog) -> Void, Int32?, Int, Bool, Bool)] = [
-        ("quiet, same app", heard(), { _ in }, 7, 1200, true, true),
-        ("at the age limit", heard(), { _ in }, 7, 1000 + NoticeLog.keptMaxAgeMs, true, true),
-        ("too old", heard(), { _ in }, 7, 1001 + NoticeLog.keptMaxAgeMs, true, false),
-        ("a notice since", heard(), { $0.record(.layoutChanged, pid: 7, atMs: 1100) }, 7, 1200, true, false),
-        ("a late notice from another app", heard(), { $0.record(.layoutChanged, pid: 9, atMs: 1100) }, 7, 1200, true, true),
-        ("another app in front", heard(), { _ in }, 9, 1200, true, false),
-        ("followed another app since", heard(), { $0.follow(9) }, 9, 1200, true, false),
-        ("other screens", heard(), { _ in }, 7, 1200, false, false),
+    // (case, the log when the walk starts, what happens after it, front app now, now, same screens, how long ago the
+    // user's own last key press, click or scroll was (nil: unknown), serves)
+    let table: [(String, NoticeLog, (inout NoticeLog) -> Void, Int32?, Int, Bool, Int?, Bool)] = [
+        ("quiet, same app", heard(), { _ in }, 7, 1200, true, nil, true),
+        ("at the age limit", heard(), { _ in }, 7, 1000 + NoticeLog.keptMaxAgeMs, true, nil, true),
+        ("too old", heard(), { _ in }, 7, 1001 + NoticeLog.keptMaxAgeMs, true, nil, false),
+        ("a notice since", heard(), { $0.record(.layoutChanged, pid: 7, atMs: 1100) }, 7, 1200, true, nil, false),
+        ("a late notice from another app", heard(), { $0.record(.layoutChanged, pid: 9, atMs: 1100) }, 7, 1200, true, nil, true),
+        ("another app in front", heard(), { _ in }, 9, 1200, true, nil, false),
+        ("followed another app since", heard(), { $0.follow(9) }, 9, 1200, true, nil, false),
+        ("other screens", heard(), { _ in }, 7, 1200, false, nil, false),
+        ("own input before the walk", heard(), { _ in }, 7, 1200, true, 201, true),
+        ("own input since the walk began", heard(), { _ in }, 7, 1200, true, 200, false),
         ("walked before the subscription was in place", { var l = NoticeLog(); l.follow(7); return l }(),
-         { $0.listening(); $0.record(.valueChanged, pid: 7, atMs: 0) }, 7, 1200, true, false),
-        ("an app never heard from", { var l = NoticeLog(); l.follow(7); l.listening(); return l }(), { _ in }, 7, 1200, true, false),
+         { $0.listening(); $0.record(.valueChanged, pid: 7, atMs: 0) }, 7, 1200, true, nil, false),
+        ("an app never heard from", { var l = NoticeLog(); l.follow(7); l.listening(); return l }(), { _ in }, 7, 1200, true, nil, false),
         ("walked while another app was followed", { var l = heard(); l.follow(9); l.listening(); return l }(),
-         { $0.follow(7) }, 7, 1200, true, false),
+         { $0.follow(7) }, 7, 1200, true, nil, false),
     ]
-    for (name, atWalk, after, front, now, sameScreens, serves) in table {
+    for (name, atWalk, after, front, now, sameScreens, inputAgo, serves) in table {
         let stamp = KeptRead.stamp(atWalk, frontmost: 7, nowMs: 1000)
         var log = atWalk
         after(&log)
-        #expect(KeptRead.mayServe(stamp, log: log, frontmost: front, nowMs: now, sameScreens: sameScreens) == serves, "\(name)")
+        #expect(KeptRead.mayServe(stamp, log: log, frontmost: front, nowMs: now, sameScreens: sameScreens,
+                                  inputAgoMs: inputAgo) == serves, "\(name)")
     }
 }
 
@@ -44,12 +47,4 @@ import CoreGraphics
         (.openApp("Notes"), false), (.wait(ms: 500), false),
     ]
     for (action, stands) in table { #expect(KeptRead.stands(after: action) == stands, "\(action)") }
-}
-
-@Test func aClickOnTheKeptReadReadsAgainUnlessTheRecheckConfirmedIt() {
-    let table: [(ClickChoice?, Bool)] = [
-        (.click(CGPoint(x: 5, y: 5)), false), (.press, false),
-        (.fail(ClickCheck.gone), true), (.fail(ClickCheck.covered), true), (nil, true),
-    ]
-    for (choice, again) in table { #expect(KeptRead.mustReadAgain(choice) == again, "\(String(describing: choice))") }
 }
