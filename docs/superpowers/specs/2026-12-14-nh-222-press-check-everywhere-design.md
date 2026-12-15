@@ -1,8 +1,9 @@
 # NH-222: Apply the press check to labelled window buttons and to element actions that fall back to a click
 
 **Date:** 2026-12-14
-**Status:** Approved
+**Status:** Shipped
 **Ticket:** [NH-222](https://github.com/noahstotland/nohands/issues/222)
+**Shipped:** in PR #225, as specified
 
 ## Goal
 
