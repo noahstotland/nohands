@@ -77,6 +77,7 @@ func speechBench(_ args: [String]) async -> Int32 {
             fail("speech-bench: can't load the end-of-utterance model: \(error.localizedDescription)")
         }
     }
+    let timed = endOfTurn.map(TimedDetector.init)
     print("files=\(entries.count) asr=\(config.asrModelVersion) silenceMs=\(config.silenceMs) earlySilenceMs=\(config.earlySilenceMs) "
           + "mergeWindowMs=\(config.mergeWindowMs) partials=\(config.partialTranscripts ? "on" : "off") shortPauseMs=\(config.shortPauseMs) "
           + "endOfTurn=\(endOfTurn == nil ? "off" : measureOnly ? "measure" : "on") mode=\(realTime ? "real-time" : "fast") config=\(userConfig ? "user" : "defaults") "
@@ -115,7 +116,7 @@ func speechBench(_ args: [String]) async -> Int32 {
             report = try await EndpointReplay.run(samples: samples, config: config, transcriber: asr, mode: mode,
                                                   realTime: realTime, trueEnd: entry.speechEnd,
                                                   known: entry.known.map(KnownTargets.init) ?? .none, frontmost: entry.app,
-                                                  endOfTurn: measureOnly ? nil : endOfTurn)
+                                                  endOfTurn: measureOnly ? nil : timed)
             heard = report?.emitted ?? []
             if entry.expect == .stop, let ms = report?.fastStopMs { fastStops.append(ms) }
         } catch {
@@ -174,6 +175,13 @@ func speechBench(_ args: [String]) async -> Int32 {
             print("   \(sanitized(row.key).padding(toLength: 11, withPad: " ", startingAt: 0)) files=\(row.files) marked=\(row.marked) "
                   + "early=\(row.early) saved p50=\(LatencyStats.format(row.savedP50Ms)) p95=\(LatencyStats.format(row.savedP95Ms))")
         }
+        if let timed, !measureOnly {
+            func times(_ v: [Double]) -> String {
+                "p50=\(LatencyStats.format(LatencyStats.percentile(v, 50))) p95=\(LatencyStats.format(LatencyStats.percentile(v, 95))) "
+                    + "max=\(LatencyStats.format(v.max())) (\(v.count) calls)"
+            }
+            print("model time on the audio loop: per piece \(times(await timed.pieceMs))  utterance start \(times(await timed.startMs))")
+        }
     }
     func p(_ v: Double?) -> String { LatencyStats.format(v) }
     print("end of speech to action = endpoint (audio time) + recognizer (compute) + merge hold")
@@ -216,6 +224,23 @@ private func endOfTurnMark(_ clip: [Float], model: EndOfTurnModel, trueEnd: Doub
         if await model.feed(Array(samples[i - 1024..<i])) { return Double(i) / 16 - trueEnd * 1000 }
     }
     return nil
+}
+
+/// Times each call into the end-of-utterance model: the audio loop waits for it. A call with more than one piece is
+/// the first of an utterance (its audio so far).
+private actor TimedDetector: EndOfTurnDetecting {
+    let model: EndOfTurnModel
+    var pieceMs: [Double] = []
+    var startMs: [Double] = []
+    init(_ model: EndOfTurnModel) { self.model = model }
+    func feed(_ samples: [Float]) async -> Bool {
+        let t0 = ContinuousClock.now
+        let ended = await model.feed(samples)
+        let elapsed = t0.duration(to: .now) / .milliseconds(1)
+        if samples.count > 1024 { startMs.append(elapsed) } else { pieceMs.append(elapsed) }
+        return ended
+    }
+    func reset() async { await model.reset() }
 }
 
 private struct NotInFolder: LocalizedError {

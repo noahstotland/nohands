@@ -687,25 +687,31 @@ import NoHandsCore
         let vadTask = Task.detached {
             var front = SpeechFrontEnd(vad: vad, merge: merge, partials: partials, shortPauseMs: shortPauseMs, cadence: cadence)
             var turns = EndOfTurnFeed(detector: nil)
+            func send(_ job: ASRJob) async {
+                if job.kind != .abandoned { speakerTap.record(job) }   // no audio, no transcript
+                let dropped = utterances.push(job, Self.queuePriority(job.kind))
+                guard !dropped.isEmpty else { return }
+                // As if the speech came to nothing: a pending merge resumes its window, a partial's row clears.
+                await Self.recognizerDropped(dropped, merge: merge)
+                if dropped.contains(where: { $0.kind == .full }) {
+                    PipelineLog.warning("asr backlog: dropped a closed utterance (the recognizer is too far behind)")
+                    Task { @MainActor [weak self] in self?.overlay.showHUD(PipelineText.skippedBusy) }
+                } else if dropped.contains(where: { $0.kind == .early || $0.kind == .pause }) {
+                    PipelineLog.warning("asr backlog: skipped an early pass (the full pass still runs)")
+                }
+            }
             for await piece in chunks {
                 // The end-of-utterance model is used once it has loaded (NH-228); until then, or if it can't load, the
                 // waits are by silence only.
                 if turns.detector == nil, let model = endOfTurn?.withLock({ $0 }) {
                     turns = EndOfTurnFeed(detector: model, silenceMs: silenceMs)
                 }
-                for job in await turns.step(front.feed(piece).jobs, piece: piece) {
-                    if job.kind != .abandoned { speakerTap.record(job) }   // no audio, no transcript
-                    let dropped = utterances.push(job, Self.queuePriority(job.kind))
-                    guard !dropped.isEmpty else { continue }
-                    // As if the speech came to nothing: a pending merge resumes its window, a partial's row clears.
-                    await Self.recognizerDropped(dropped, merge: merge)
-                    if dropped.contains(where: { $0.kind == .full }) {
-                        PipelineLog.warning("asr backlog: dropped a closed utterance (the recognizer is too far behind)")
-                        Task { @MainActor [weak self] in self?.overlay.showHUD(PipelineText.skippedBusy) }
-                    } else if dropped.contains(where: { $0.kind == .early || $0.kind == .pause }) {
-                        PipelineLog.warning("asr backlog: skipped an early pass (the full pass still runs)")
-                    }
-                }
+                let jobs = await front.feed(piece).jobs
+                // A piece that only asks for a partial needs no tag: queued before the model hears the piece, so its
+                // time never delays the partial (the stop fast path).
+                let sent = jobs.allSatisfy { $0.kind == .partial } ? jobs : []
+                for job in sent { await send(job) }
+                for job in await turns.step(jobs, piece: piece) where sent.isEmpty || job.kind != .partial { await send(job) }
             }
             utterances.finish()
         }

@@ -17,9 +17,9 @@ private actor FakeDetector: EndOfTurnDetecting {
     func reset() async { heard = 0; resets += 1 }
 }
 
-private func job(_ kind: VoicePipeline.ASRJob.Kind, _ id: Int, _ samples: Int) -> VoicePipeline.ASRJob {
-    VoicePipeline.ASRJob(kind: kind, segment: UtteranceSegment(id: id, samples: [Float](repeating: 0.1, count: samples), voicedEnd: samples),
-                         at: .now)
+private func job(_ kind: VoicePipeline.ASRJob.Kind, _ id: Int, _ samples: Int, voicedEnd: Int? = nil) -> VoicePipeline.ASRJob {
+    VoicePipeline.ASRJob(kind: kind, segment: UtteranceSegment(id: id, samples: [Float](repeating: 0.1, count: samples),
+                                                               voicedEnd: voicedEnd ?? samples), at: .now)
 }
 
 @Test func theFeedHearsEachUtteranceOnceTagsPauseAndEarlyPassesAndAddsOnePassWhenTheEndComesLater() async {
@@ -43,12 +43,16 @@ private func job(_ kind: VoicePipeline.ASRJob.Kind, _ id: Int, _ samples: Int) -
         #expect(out.map { "\($0.kind) \($0.segment.samples.count) \($0.endOfTurn)" } == want.map { "\($0.0) \($0.1) \($0.2)" }, "step \(n)")
     }
     #expect(await detector.feeds == [1000, 100, 100, 100, 100, 100, 100, 100, 1700, 100])
-    #expect(await detector.resets == 1)
-    // An end heard too close to the full silence adds no pass: the full pass is about to decide.
-    for (silenceMs, added) in [(510, false), (520, true)] {   // within 160 or 320 samples of the pause pass
+    #expect(await detector.resets == 2)   // each utterance starts from a reset
+    // An end heard too close to the full silence adds no pass: the full pass is about to decide. Partials that keep
+    // coming through the quiet (no new voice) do not restart the count.
+    for (silenceMs, partials, added) in [(510, false, false), (520, false, true), (510, true, false)] {   // limit 160 or 320 samples
         var late = EndOfTurnFeed(detector: FakeDetector(endAfter: 1300), silenceMs: silenceMs)
-        for jobs in [[job(.pause, 4, 1000)], [], []] { _ = await late.step(jobs, piece: piece) }
-        #expect(await late.step([], piece: piece).isEmpty != added, "\(silenceMs)")   // the end, 300 samples on
+        let quiet: [[VoicePipeline.ASRJob]] = partials ? [[job(.partial, 4, 1100, voicedEnd: 1000)], [job(.partial, 4, 1200, voicedEnd: 1000)]] : [[], []]
+        for jobs in [[job(.pause, 4, 1000)]] + quiet { _ = await late.step(jobs, piece: piece) }
+        let last = partials ? [job(.partial, 4, 1300, voicedEnd: 1000)] : []
+        let out = await late.step(last, piece: piece)   // the end, 300 samples after the pause pass
+        #expect(out.contains { $0.endOfTurn } == added, "\(silenceMs) \(partials)")
     }
     var none = EndOfTurnFeed(detector: nil)                    // no model: nothing is tagged or added
     #expect(await none.step([job(.pause, 3, 5000)], piece: piece).map(\.endOfTurn) == [false])

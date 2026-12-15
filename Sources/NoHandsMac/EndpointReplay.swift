@@ -190,8 +190,8 @@ public enum EndpointReplay {
             }
             guard pass.kind != .partial else { continue }
             // A held command's words are released at the full close with no new decode, so its release also follows
-            // the early pass: it was not taken there.
-            let heldForSafety = pass.kind == .early && policy.isHeldForSafety(text, mode: mode, frontmost: frontmost)
+            // the early pass, and any pause pass after it (the end-of-utterance model's): it was taken at neither.
+            let heldForSafety = policy.isHeldForSafety(text, mode: mode, frontmost: frontmost)
             let took: Bool
             if let next, case .emit = next, !heldForSafety { took = true } else { took = false }
             if earlyText == nil || (took && !accepted) { earlyText = text }
@@ -202,7 +202,7 @@ public enum EndpointReplay {
             if took {
                 usedByEarly[pass.id] = pass.samples
                 closes.append((.early, pass.chunkEnd, text, ms))
-            } else if heldForSafety {
+            } else if heldForSafety, pass.kind == .early {
                 heldEarly[pass.id] = (pass.samples, text)
             }
         }
