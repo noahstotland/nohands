@@ -54,6 +54,27 @@ public struct ConversationRequestBuilder: Sendable {
         ]).serialized
         return Data((String(head.dropLast()) + ",\"messages\":[" + conversation.messages.joined(separator: ",") + "]}").utf8)
     }
+
+    /// The prompt cache's pre-warm (NH-227): the same model, system prompt (with its breakpoint), tools and effort as
+    /// `body`, with `max_tokens` 0 (prefill only, no output billed), not streamed, no top-level automatic caching (it
+    /// would key the cache to the placeholder) and one fixed placeholder message: no words, no screen.
+    public func warmUpBody() -> Data {
+        let ephemeral = OrderedJSON.object([("type", .string("ephemeral"))])
+        return Data(OrderedJSON.object([
+            ("model", .string(model)),
+            ("max_tokens", .int(0)),
+            ("system", .array([.object([
+                ("type", .string("text")),
+                ("text", .string(ConversationPrompt.system(for: harness))),
+                ("cache_control", ephemeral),
+            ])])),
+            ("tools", ConversationTools.definitions),
+            ("output_config", .object([("effort", .string(effort))])),
+            ("messages", .array([.object([("role", .string("user")), ("content", .string(Self.warmUpPlaceholder))])])),
+        ]).serialized.utf8)
+    }
+
+    static let warmUpPlaceholder = "warm-up"
 }
 
 /// The answer to one tool call.
@@ -74,8 +95,10 @@ public struct ToolResult: Equatable, Sendable {
 /// The user turns of a conversation (NH-206).
 public enum ConversationTurns {
     /// The classic user message (earlier task, goal, site routes, saved route, the screen, `Request:`) and the picture.
-    public static func first(_ request: StepRequest) -> [OrderedJSON] {
-        [text(ClaudeRequestBuilder.userBlocks(request: request).joined())] + image(request.vision)
+    /// `note` (words the user added before the first reply, a takeover) follows the request, cleared like a result.
+    public static func first(_ request: StepRequest, note: String? = nil) -> [OrderedJSON] {
+        [text(ClaudeRequestBuilder.userBlocks(request: request).joined())]
+            + (note.map { [text(ClaudeRequestBuilder.screenText($0, limit: 800))] } ?? []) + image(request.vision)
     }
 
     /// One `tool_result` per call, in order, then the fresh screen (`Step n of m` first) and its picture. `note` goes
@@ -89,6 +112,24 @@ public enum ConversationTurns {
     }
 
     public static let nudge = "Your last turn called no tool. Call act, done, stuck or ask_user."
+
+    /// What the user said while the task ran (NH-227): each utterance sanitized and cut like the goal, quoted, oldest
+    /// first. The newest always fits; older ones go first when they would pass `userWordsLimit`, so the note stays
+    /// whole within a turn's note limit (the loop puts it first).
+    public static func userWords(_ words: [String]) -> String {
+        var kept: [String] = [], size = 0
+        for word in words.reversed() {
+            let quoted = "\"" + ClaudeRequestBuilder.sanitize(word, limit: EarlierTask.goalLimit) + "\""
+            if !kept.isEmpty, size + quoted.count + 1 > userWordsLimit { break }
+            kept.insert(quoted, at: 0)
+            size += quoted.count + 1
+        }
+        return "The user said while you worked (their own words, part of the request): " + kept.joined(separator: " ")
+    }
+    static let userWordsLimit = 600
+
+    /// The note after the task was paused because the user took over (NH-227).
+    public static let resumed = "The user took over the mouse and keyboard, then said continue. The screen below is fresh: anything may have changed."
 
     /// Result text is code's own words, but it can quote model text (an expectation, a kind name): it is cut and
     /// cleared of the answer marker. The user's answer alone follows the marker.

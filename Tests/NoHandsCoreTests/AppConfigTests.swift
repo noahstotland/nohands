@@ -289,6 +289,18 @@ import Foundation
     }
 }
 
+@Test func earlyStartAndTakeoverPauseKeys() throws {
+    let table: [(json: String?, early: Bool, pause: Int)] = [
+        (nil, true, 60), (#"{"earlyStart":false,"takeoverPauseSeconds":0}"#, false, 0),
+        (#"{"takeoverPauseSeconds":-3}"#, true, 0), (#"{"takeoverPauseSeconds":9000}"#, true, 600),
+        (#"{"earlyStart":"no","takeoverPauseSeconds":"x"}"#, true, 60),
+    ]
+    for row in table {
+        let c = try AppConfig.load(from: row.json.map { Data($0.utf8) }, environment: [:])
+        #expect(c.earlyStart == row.early && c.takeoverPauseSeconds == row.pause, "\(row.json ?? "nil")")
+    }
+}
+
 @Test func taskLoopAndScreenshotKeys() throws {
     // (json, taskLoop, taskScreenshots, conversation screenshots in effect)
     let table: [(String, TaskLoop, Bool, Bool)] = [
