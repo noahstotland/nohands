@@ -289,6 +289,7 @@ private let labels: [Int: UIElementInfo] = [
         (desktop, click, false, closing),   // read at its centre before the ref click
         (native, click, false, "blocked: the click lands on a window's zoom button, not allowed for this request"),   // AXPress, by subrole
         (native, [.moveCursor(.point(CGPoint(x: 5, y: 5)))], true, closing),
+        (UIElementInfo(id: 1, frame: frame, title: "List", role: "AXList", subrole: ""), [.scrollIn(.label(1), .down, amount: 1)], true, closing),
     ]
     for (label, actions, holding, failure) in table {
         let (x, i, e, _, h, _) = makeHarnessed()

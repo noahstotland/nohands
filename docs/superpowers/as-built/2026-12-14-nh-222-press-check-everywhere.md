@@ -22,4 +22,6 @@
 - A pressable group inside a text field (a clickable element in a contenteditable) is not asked about for its title. Window and tab controls there are still refused.
 - AX's window-button names are English. On another system language, a traffic light that no hit test can read is not known by name. Every on-screen one is still read at its centre.
 - The listed element for an agent-desktop `find` match is found by ref. If `find` returns refs from another snapshot, the match is judged by name, which is still safe.
+- Because of the off-screen close-box rule above, a dialog's own "Close" button that agent-desktop marks `offscreen` or returns frameless is refused unless the request has a close word. This fails closed.
+- The held-button check at a native drag's start has no test of its own: the test fakes return the same hit at every point, so the drag's end check would refuse first. The `move_cursor` and `scroll_element` cases are tested. The check before the step sees a move with a button held only through `move_cursor`; a drag start or scroll point reached while a button is held is caught at press time.
 - A model step's `window` minimize or maximize action is not held to the minimize or zoom words. This predates the ticket, and new guarded verbs are out of scope.
