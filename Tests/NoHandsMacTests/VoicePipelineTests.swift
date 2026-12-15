@@ -472,22 +472,34 @@ private func step(_ intent: String, _ status: StepStatus, _ actions: [Action] = 
 }
 
 @MainActor @Test func stopPartialCancelsATaskWithoutAQueuedUtterance() async {
-    let r = rig()
-    let entered = Gate(), release = Gate()
-    r.resolver?.scripted = [step("type a", .continue, [.typeText("a")]), step("type b", .done, [.typeText("b")])]
-    r.resolver?.onResolve = { n in if n == 2 { entered.open(); await release.wait() } }
-    await r.pipeline.handle(transcript: "play the newest video", trace: trace())
-    await entered.wait()                                                           // the task is resolving step 2
-    r.pipeline.partialHeard(PartialTranscript(text: "stop", stable: ""), trace: trace())   // not stable yet: nothing
-    #expect(r.pipeline.isTaskActive)
-    r.pipeline.partialHeard(PartialTranscript(text: "stop", stable: "stop"), trace: trace())
-    release.open()
-    await r.pipeline.waitForTask()
-    #expect(r.pipeline.lastTaskOutcome == .stopped)
-    #expect(r.typed == ["type:a"])
-    await r.pipeline.handle(transcript: "stop", trace: trace())                   // the stop utterance itself arrives later
-    #expect(r.overlay.statuses.last == "stopped (1 step)")                        // absorbed: no second row
-    #expect(r.overlay.statuses.filter { $0 == PromptStatus.stopped(PipelineText.stopping).text }.count == 1)
+    // (the stop utterance's final words, it arrives before the task has unwound)
+    let table: [(String, Bool)] = [("stop", false), ("stop", true), ("Aboard.", false), ("Aboard.", true)]   // "Aboard." is abort
+    for (final, early) in table {
+        let r = rig()
+        let entered = Gate(), release = Gate()
+        r.resolver?.scripted = [step("type a", .continue, [.typeText("a")]), step("type b", .done, [.typeText("b")])]
+        r.resolver?.onResolve = { n in if n == 2 { entered.open(); await release.wait() } }
+        await r.pipeline.handle(transcript: "play the newest video", trace: trace())
+        await entered.wait()                                                           // the task is resolving step 2
+        r.pipeline.partialHeard(PartialTranscript(text: "abort", stable: ""), trace: trace())   // not stable yet: nothing
+        #expect(r.pipeline.isTaskActive)
+        r.pipeline.partialHeard(PartialTranscript(text: "abort", stable: "abort"), trace: trace())
+        let words = trace()
+        if early {                                                                     // the stop utterance itself,
+            await r.pipeline.handle(transcript: final, trace: words)
+            r.pipeline.stopReleased(final, trace: words)                               // also handed to the stop lane
+        }
+        release.open()
+        await r.pipeline.waitForTask()
+        if !early {
+            await r.pipeline.handle(transcript: final, trace: trace())
+            await r.pipeline.waitForTask()
+        }
+        let row = "\(final) \(early)"
+        #expect(r.pipeline.lastTaskOutcome == .stopped && r.typed == ["type:a"], "\(row)")
+        #expect(r.resolver?.calls == 2, "\(row)")                                     // absorbed: never a new request
+        #expect(r.overlay.statuses.filter { $0 == PromptStatus.stopped(PipelineText.stopping).text }.count == 1, "\(row)")
+    }
 }
 
 @MainActor @Test func aStopPartialWithNoTaskOnlyCutsTheSpeechAndTheUtteranceStillActs() async {
@@ -865,23 +877,38 @@ private struct Typing: HardwareInputReading {
 
 // MARK: - NH-227: near-miss stops, the stop lane, early start
 
-@MainActor @Test func aNearMissStopStopsARunningTaskAndIsNoStopWhenIdle() async {
-    // (a task runs, stopped)
-    for running in [true, false] {
-        let r = rig()
+@MainActor @Test func aNearMissStopIsAStopOnlyWhenSpokenWhileATaskRunsOrNoHandsSpeaks() async {
+    enum State { case running, speaking, endedWhileQueued, idle }
+    // (state when "Aboard." (abort) was spoken, the task stopped, what was typed, model requests in all)
+    let table: [(State, Bool, [String], Int)] = [
+        (.running, true, ["type:a"], 2),
+        (.speaking, false, [], 0),                          // a stop: it never runs as a request
+        (.endedWhileQueued, false, ["type:a", "type:b"], 2), // spoken during the task, handled after it: dropped
+        (.idle, false, ["type:a", "type:b"], 2),            // an ordinary request
+    ]
+    for (state, stopped, typed, requests) in table {
+        let (r, fake, _) = talking(state == .speaking ? .outcomes : .off)   // no finish line said after a task
         let entered = Gate(), release = Gate()
         r.resolver?.scripted = [step("type a", .continue, [.typeText("a")]), step("type b", .done, [.typeText("b")])]
         r.resolver?.onResolve = { n in if n == 2 { entered.open(); await release.wait() } }
-        if running {
+        if state == .running || state == .endedWhileQueued {
             await r.pipeline.handle(transcript: "play the newest video", trace: trace())
             await entered.wait()
         }
-        await r.pipeline.handle(transcript: "Aboard.", trace: trace())   // sounds like "abort"
+        if state == .endedWhileQueued {   // the task ends while the words wait behind another utterance
+            release.open()
+            await r.pipeline.waitForTask()
+        }
+        if state == .speaking {
+            await r.pipeline.handle(transcript: "spoken feedback on", trace: trace())   // the line is still playing
+            fake.current = SpokenLine(text: "Spoken feedback on.", start: .now)
+        }
+        await r.pipeline.handle(transcript: "Aboard.", trace: trace(), busy: state == .endedWhileQueued)
         release.open()
         await r.pipeline.waitForTask()
-        #expect(r.input.calls.contains("releaseAll") == running, "\(running)")
-        #expect((r.pipeline.lastTaskOutcome == .stopped) == running, "\(running)")
-        #expect(r.typed == (running ? ["type:a"] : ["type:a", "type:b"]), "\(running)")   // idle: an ordinary request
+        #expect((r.pipeline.lastTaskOutcome == .stopped) == stopped, "\(state)")
+        #expect(r.typed == typed, "\(state)")
+        #expect(r.resolver?.calls == requests, "\(state)")
     }
 }
 

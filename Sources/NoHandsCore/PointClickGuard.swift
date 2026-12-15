@@ -166,6 +166,21 @@ public enum PointClickGuard {
         }
     }
 
+    /// A model step's `window` action (NH-231): minimize and maximize do what the minimize and zoom buttons do, so they
+    /// need the same words in the request; restore and focus always run. Nil when every one is allowed.
+    public static func windowActionBlocked(_ actions: [Action], goal: String) -> String? {
+        for case .windowAction(let op, _, _) in actions {
+            let kind: Kind
+            switch op {
+            case .minimize: kind = .minimize
+            case .maximize: kind = .zoom
+            case .restore, .focus: continue
+            }
+            if !allows(kind, goal: goal) { return "blocked: window \(op.rawValue) not allowed for this request" }
+        }
+        return nil
+    }
+
     /// What the user is asked to confirm for a point nothing could be read at.
     public static let unknownClick = "unknown click"
     static let unreadableReason = "blocked: the element at that point could not be read"
