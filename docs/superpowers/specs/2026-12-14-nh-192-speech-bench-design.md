@@ -110,8 +110,8 @@ One entry per phrase, about 175 phrases:
   hyphens and digits ("10" scores as "ten").
 - `SpeechTally`: per-group counts, accuracy, false-accept rate, model share, word error rate and latency
   percentiles (`LatencyStats.percentile`), and the `SpeechBenchReport` JSON shape.
-- `NoiseMixer`: SplitMix64, pink noise, active-power SNR scaling. `WAVFile`: 16-bit PCM encode and decode
-  (skipping chunks it does not need).
+- `NoiseMixer`: SplitMix64, pink noise, active-power SNR scaling. `WAVFile`: 16-bit PCM encode (files are read
+  back with the converter the other commands use).
 
 ### 7. Docs
 
@@ -153,7 +153,7 @@ Unit tests in `Tests/NoHandsCoreTests/SpeechBenchTests.swift`, one table per rul
 normalisation; routing a heard transcript to an outcome (stop first, dictation typing, per-app and focused
 phrases, `after`); the verdict for each expectation; tallies, rates and percentiles per group; the corpus plan
 (deterministic, every voice, rate and noise level used, unique file names); the noise mixer hitting the target
-ratio deterministically; WAV encode and decode round trip with an extra chunk. `scripts/test.sh` passes and
+ratio deterministically; the WAV header and sample encoding. `scripts/test.sh` passes and
 `swift build --disable-keychain` is clean.
 
 Manual: run `scripts/make-speech-corpus.sh` and `nohands-cli speech-bench .build/speech-corpus` on this branch
