@@ -39,11 +39,14 @@ This ticket gives the shortcut guard a table of chords that send, submit, delete
 
 - `held(_:labels:goal:overlay:cursor:)` gains two defaulted parameters, `app: String? = nil` and `packs: PackSet = .builtIns`. Existing callers compile unchanged and get the chord check with the app unknown, so every row applies.
 - An internal overload takes `shortcuts: ShortcutContext?` (`app`, `packs`); nil skips the chord check. `PackFile` uses it with nil, so pack phrases the user says are judged exactly as before (the ticket leaves spoken commands alone, and a pack's own chord already asks first when its phrase or actions say so).
-- In the loop, each action is passed to `ShortcutGuard.heldVerb` before the walk; a verb it returns joins the verbs asked about, so one yes still covers exactly what was asked (`say yes to send and delete`).
+- In the loop, each action is passed to `ShortcutGuard.heldVerb` before the walk. A verb it returns joins the verbs asked about, so one yes still covers exactly what was asked (`say yes to send and delete`).
+- Some actions may bring another app forward: opening an app, file or URL, a click at a point or at the cursor, a menu item, a `click_in`, command-Tab, and anything else outside a fixed list of in-app actions (`keepsFrontApp`). After one of them, the rest of the step is judged with the app unknown, or in the app `open_app` names when the guard knows it (`ShortcutGuard.bundleID(opening:)`). The labels' focus then no longer counts.
 - `allows(verbNamed:goalWords:)` (internal): the existing goal-word test, by verb name; an unknown name allows nothing.
 - `verbNamed(_ phraseWords:) -> String?` (internal): the verb a phrase names, the loop `namesVerb` already runs, now returning the name; `namesVerb` calls it.
 - Return in a compose field (`Walk`):
   - The walk now tracks focus from a click on a text field (`click` on a label or a named element whose role is a field) and from `type_into`, as it does from `focus`.
+  - A line break in typed text (`type_text`, `type_into`, `set_value`) is a Return key press (`TextSegmenter`), so it gets the same check as a plain Return.
+  - With focus unknown (nothing focused in the labels, or after an app switch), a plain Return in an app in `returnSendsApps` presses Send.
   - A plain Return (no modifier but `function`) on a focused text field or text area (`AXTextField`/`AXTextArea` or `textfield`/`textarea`, title without "search") presses, in this order: Send, when the front app is in `returnSendsApps`; else the first button in the labels whose title names a guarded verb and whose frame is within 80 points of the field on both axes. That name goes through the usual verb and goal check. With neither, nothing changes (the field's own title, as today).
   - The front app unknown does not turn on the chat-app rule (every search box would ask), only the nearby-button rule.
 
@@ -87,4 +90,4 @@ This closes a prompt-injection path (OWASP LLM01, excessive agency): a chord now
 - Return in a compose field: next to a Send button (held, allowed by "send"), in a chat app with no button (held), in a search field (free), with shift (free), far from the button (free).
 - Packs: a pack that maps a guarded chord without asking leaves it guarded, and a marked chord in an installed pack becomes guarded in its app only.
 
-`IrreversibleGuardTests`: one row changes on purpose. command-Return on a focused text field was expected to pass and now asks "send"; that row now uses a plain Return.
+`IrreversibleGuardTests`: one row changes on purpose. command-Return on a focused text field used to pass; it now asks "send".

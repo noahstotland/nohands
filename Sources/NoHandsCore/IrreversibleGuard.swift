@@ -144,11 +144,15 @@ public enum IrreversibleGuard {
                 if !asked.contains(unnamedMenuItem) { asked.append(unnamedMenuItem) }
                 continue
             }
-            if let shortcuts, let verb = ShortcutGuard.heldVerb(action, goalWords: goalWords, app: shortcuts.app, packs: shortcuts.packs),
+            if let shortcuts, let verb = ShortcutGuard.heldVerb(action, goalWords: goalWords, app: walk.app, packs: shortcuts.packs),
                !asked.contains(verb) {
                 asked.append(verb)
             }
-            guard let name = walk.step(action) else { continue }
+            let pressed = walk.step(action)
+            // An action that may bring another app forward leaves the rest of the step in an app the check cannot see:
+            // unknown (every chord row applies), or the app `open_app` names when the guard knows it.
+            if shortcuts != nil, !keepsFrontApp(action) { walk.switchApp(to: ShortcutGuard.bundleID(opening: action)) }
+            guard let name = pressed else { continue }
             // The executor finds a named target by exact title, else a partial match ("order" finds "Place order"), in a
             // live walk that may differ from `labels`, so every label it could pick is checked too.
             var candidates = [words(name)]
@@ -186,9 +190,32 @@ public enum IrreversibleGuard {
         let overlay: OverlayState
         var pointer: CGPoint?
         /// The front app's bundle ID, nil when unknown.
-        let app: String?
+        var app: String?
+        /// An earlier action in the step may have brought another app forward, so the labels' focus no longer counts.
+        var switched = false
         var focusedByStep = false
         var focus: UIElementInfo?
+
+        mutating func switchApp(to bundleID: String?) {
+            app = bundleID
+            switched = true
+            focusedByStep = false
+            focus = nil
+        }
+
+        /// What a plain Return (a key press or a typed line break) presses now: the focused button; the compose target of
+        /// the focused field; Send when focus is unknown in an app whose field sends on Return; else nil.
+        func returnTarget() -> String? {
+            let sendsOnReturn = app.map(ShortcutGuard.returnSendsApps.contains) ?? false
+            if focusedByStep {
+                guard let focus else { return sendsOnReturn ? "send" : nil }
+                return Walk.isField(focus) ? composeTarget(focus) ?? focus.title : focus.title
+            }
+            let listed = switched ? [] : labels.keys.sorted().compactMap { labels[$0] }.filter { $0.states.contains("focused") }
+            if let button = listed.first(where: { $0.role.lowercased().contains("button") }) { return button.title }
+            if let field = listed.first(where: Walk.isField) { return composeTarget(field) }
+            return listed.isEmpty && sendsOnReturn ? "send" : nil
+        }
 
         init(labels: [Int: UIElementInfo], overlay: OverlayState, pointer: CGPoint?, app: String? = nil) {
             self.labels = labels
@@ -279,13 +306,24 @@ public enum IrreversibleGuard {
                 focusIfField(tier(of: name, in: Array(labels.values)).first)
                 return name
             case .clickIn(_, let name): return name
-            case .typeInto(.label(let n), _): focusIfField(labels[n]); return labels[n]?.title
+            // A line break in typed text is a Return key press (`TextSegmenter`).
+            case .typeText(let text) where breaksLine(text): return returnTarget()
+            case .typeInto(.label(let n), let text):
+                focusIfField(labels[n])
+                return breaksLine(text) ? returnTarget() : nil
             case .click(.cursor, _, _), .releaseMouse: return under(pointer)?.title
             case .click(.point(let p), _, _): pointer = p; return under(p)?.title
             case .menuItem(let path, _): return MenuMatch.leaf(of: path)
-            case .setValue(.label(let n), _): return labels[n]?.title
-            case .typeInto(.named(let name), _): focusIfField(tier(of: name, in: Array(labels.values)).first); return name
-            case .setValue(.named(let name), _), .selectOption(.named(let name), _), .setChecked(.named(let name), _): return name
+            case .setValue(.label(let n), let text):
+                guard breaksLine(text) else { return labels[n]?.title }
+                focusIfField(labels[n])
+                return returnTarget() ?? labels[n]?.title
+            case .typeInto(.named(let name), let text), .setValue(.named(let name), let text):
+                if case .typeInto = action { focusIfField(tier(of: name, in: Array(labels.values)).first) }
+                guard breaksLine(text) else { return name }
+                focusIfField(tier(of: name, in: Array(labels.values)).first)
+                return returnTarget() ?? name
+            case .selectOption(.named(let name), _), .setChecked(.named(let name), _): return name
             // Moving the cursor or focus onto the button is the first half of pressing it (click at the cursor, Return, Space).
             case .moveCursor(let target):
                 let name: String?
@@ -310,17 +348,30 @@ public enum IrreversibleGuard {
                 return name
             case .pressKey(let chord) where chord.key == .return || (chord.key == .space && chord.modifiers.isEmpty):
                 // A plain Return in a compose field presses its send button (a chat app's field sends on Return).
-                let plainReturn = chord.key == .return && chord.modifiers.subtracting([.function]).isEmpty
-                let listed = labels.keys.sorted().compactMap { labels[$0] }.filter { $0.states.contains("focused") }
-                if focusedByStep {
-                    if plainReturn, let focus, Walk.isField(focus), let target = composeTarget(focus) { return target }
-                    return focus?.title
-                }
-                if let button = listed.first(where: { $0.role.lowercased().contains("button") }) { return button.title }
-                guard plainReturn, let field = listed.first(where: Walk.isField) else { return nil }
-                return composeTarget(field)
+                if chord.key == .return, chord.modifiers.subtracting([.function]).isEmpty { return returnTarget() }
+                if focusedByStep { return focus?.title }
+                if switched { return nil }
+                return labels.keys.sorted().compactMap { labels[$0] }
+                    .first { $0.states.contains("focused") && $0.role.lowercased().contains("button") }?.title
             default: return nil
             }
+        }
+    }
+
+    private static func breaksLine(_ text: String) -> Bool { text.contains { $0 == "\n" || $0 == "\r" || $0 == "\r\n" } }
+
+    /// Actions that act inside the app in front and cannot bring another one forward. Anything else (opening an app,
+    /// file or URL, a click at a point or the cursor, a menu item, a Dock click, command-Tab) may.
+    private static func keepsFrontApp(_ action: Action) -> Bool {
+        switch action {
+        case .pressKey(let chord): return !(chord.key == .tab && chord.modifiers.contains(.command))
+        case .click(.label, _, _), .click(.element, _, _), .click(.numbered, _, _): return true
+        case .typeText, .moveCursor, .scroll, .wait, .showGrid, .zoomGrid, .showLabels, .hideOverlay, .setValue, .typeInto,
+             .clearField, .selectOption, .setChecked, .setExpanded, .focusElement, .scrollTo, .scrollIn, .clipboardSet,
+             .readClipboard, .readPage, .readValue, .findOnPage, .waitFor, .checkMedia, .editText, .rewriteText, .look,
+             .listTabs:
+            return true
+        default: return false
         }
     }
 

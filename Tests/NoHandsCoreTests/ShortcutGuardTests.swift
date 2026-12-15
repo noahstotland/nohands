@@ -126,6 +126,11 @@ private let finder = "com.apple.finder", mail = "com.apple.mail", slack = "com.t
     #expect(IrreversibleGuard.held([.pressKey(KeyChord(.return, [.command, .shift]))], labels: [:], goal: "tidy up", app: slack) == nil)
     #expect(IrreversibleGuard.held([.pressKey(KeyChord(.delete, [.command])), .pressKey(KeyChord(.d, [.command, .shift]))],
                                    labels: [:], goal: "tidy up", app: mail) == "delete and send")
+    // A step that may bring another app forward first is judged in that app, or in an unknown one (every row applies).
+    let emptyTrash = Action.pressKey(KeyChord(.delete, [.command, .option, .shift]))
+    #expect(IrreversibleGuard.held([.openApp("Finder"), emptyTrash], labels: [:], goal: "find my tax PDF", app: "com.apple.Safari") == "empty trash")
+    #expect(IrreversibleGuard.held([.click(.point(.zero), button: .left, count: 1), emptyTrash], labels: [:], goal: "tidy up",
+                                   app: "com.apple.Safari") == "empty trash")
 }
 
 @Test func returnInAComposeFieldPressesItsSendButton() {
@@ -150,6 +155,13 @@ private let finder = "com.apple.finder", mail = "com.apple.mail", slack = "com.t
         ([.click(.label(1), button: .left, count: 1), .typeText("hi")] + ret, [1: field(focused: false), 2: send], nil, "reply to Anna", "send"),
         ([.typeInto(.label(1), "hi")] + ret, [1: field(focused: false), 2: send], nil, "reply to Anna", "send"),
         ([.typeText("hi")] + ret, [1: field(focused: false), 2: send], nil, "reply to Anna", nil),
+        // a line break in typed text is a Return
+        ([.click(.label(1), button: .left, count: 1), .typeText("hi\n")], [1: field(focused: false), 2: send], nil, "reply to Anna", "send"),
+        ([.typeInto(.label(1), "hi\r")], [1: field(focused: false)], slack, "reply to Anna", "send"),
+        ([.typeText("hi\n")], [:], slack, "reply to Anna", "send"),                     // focus unknown in a chat app
+        // after a step brings another app forward, the old screen's focus no longer counts
+        ([.openApp("Slack"), .typeText("hi")] + ret, [1: field(focused: false)], "com.apple.Safari", "reply to Anna", "send"),
+        ([.openApp("Safari"), .typeText("x.com")] + ret, [1: field(), 2: send], slack, "reply to Anna", nil),
     ]
     for (actions, labels, app, goal, expected) in table {
         #expect(IrreversibleGuard.held(actions, labels: labels, goal: goal, app: app) == expected, "\(actions) / \(goal)")

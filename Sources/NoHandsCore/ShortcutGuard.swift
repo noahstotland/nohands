@@ -82,6 +82,18 @@ public enum ShortcutGuard {
         "org.whispersystems.signal-desktop",
     ]
 
+    /// The bundle ID of the app an `open_app` step brings forward, when it is one the chord table or the Return rule
+    /// names; nil for any other action or app (the app is then unknown, so every row applies).
+    static func bundleID(opening action: Action) -> String? {
+        guard case .openApp(let name) = action else { return nil }
+        let known: [String: String] = [
+            "finder": finder, "mail": mail, "messages": messages, "photos": "com.apple.Photos", "slack": "com.tinyspeck.slackmacgap",
+            "discord": "com.hnc.Discord", "microsoft teams": "com.microsoft.teams2", "teams": "com.microsoft.teams2",
+            "whatsapp": "net.whatsapp.WhatsApp", "telegram": "ru.keepcoder.Telegram", "signal": "org.whispersystems.signal-desktop",
+        ]
+        return known[name.trimmingCharacters(in: .whitespaces).lowercased()]
+    }
+
     /// The verb to ask about before `action` runs: it is a guarded chord, or the menu form of one, that applies in `app`
     /// and that none of its verbs in `goalWords` allow. Nil when nothing matches or every match is allowed.
     static func heldVerb(_ action: Action, goalWords: Set<String>, app: String?, packs: PackSet) -> String? {
