@@ -119,7 +119,8 @@ public struct CompiledRoute: Codable, Equatable, Sendable {
     static let urlLimit = 400
     static let roleLimit = 40
     static let maxCount = 50
-    static let maxWaitMs = 10_000
+    /// The same ceiling the decoder puts on a model's `wait`.
+    static let maxWaitMs = 5_000
     static let maxMediaWaitMs = 30_000
     static let maxScroll = 50
 
@@ -164,7 +165,7 @@ public struct CompiledRoute: Codable, Equatable, Sendable {
 
     /// `{i}` as a pattern word: its index.
     static func slotWord(_ word: String) -> Int? {
-        guard word.count == 3, word.first == "{", word.last == "}", let d = word.dropFirst().first?.wholeNumberValue else { return nil }
+        guard word.count == 3, word.first == "{", word.last == "}", let c = word.dropFirst().first, c.isASCII, let d = c.wholeNumberValue else { return nil }
         return d
     }
 
@@ -257,7 +258,7 @@ public enum RouteFill {
         let c = Array(s)
         var i = 0
         while i + 2 < c.count {
-            if c[i] == "{", let d = c[i + 1].wholeNumberValue, c[i + 2] == "}" { out.append(d); i += 3 } else { i += 1 }
+            if c[i] == "{", c[i + 1].isASCII, let d = c[i + 1].wholeNumberValue, c[i + 2] == "}" { out.append(d); i += 3 } else { i += 1 }
         }
         return out
     }
@@ -268,7 +269,7 @@ public enum RouteFill {
         let c = Array(s)
         var i = 0
         while i < c.count {
-            if i + 2 < c.count, c[i] == "{", let d = c[i + 1].wholeNumberValue, c[i + 2] == "}" {
+            if i + 2 < c.count, c[i] == "{", c[i + 1].isASCII, let d = c[i + 1].wholeNumberValue, c[i + 2] == "}" {
                 guard d < values.count else { return nil }
                 out += encode ? (values[d].addingPercentEncoding(withAllowedCharacters: urlValue) ?? "") : values[d]
                 i += 3

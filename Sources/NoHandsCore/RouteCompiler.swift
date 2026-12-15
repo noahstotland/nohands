@@ -26,9 +26,13 @@ public enum RouteCompiler {
             guard let span = span(of: text, in: words) else { return nil }
             if !spans.contains(span) { spans.append(span) }
         }
-        // A query value of an opened address that is a run of the goal's words is a slot too.
-        for value in actions.flatMap(queryValues) {
-            if let span = span(of: value, in: words), !spans.contains(span) { spans.append(span) }
+        // A query value of an opened address that is a run of the goal's words is a slot too, but only on a site the
+        // task started on, a known search site or one the goal names: an address an injected page talked the model
+        // into would otherwise keep receiving every new value with no model in the loop (and is not compiled).
+        for action in actions where trustedHost(action, start: start, goal: words.map(\.norm)) {
+            for value in queryValues(action) {
+                if let span = span(of: value, in: words), !spans.contains(span) { spans.append(span) }
+            }
         }
         spans.sort { $0.lowerBound < $1.lowerBound }
         // A recorded value with a joining word could never replay (`RouteMatcher.fits`), so it is not saved.
@@ -126,6 +130,13 @@ public enum RouteCompiler {
         case .typeText(let t), .search(let t), .typeInto(_, let t), .setValue(_, let t), .findOnPage(let t, _), .searchSite(let t, _): [t]
         default: []
         }
+    }
+
+    /// Whether an opened address is on the host the task started on, a known search site, or a host the goal names.
+    static func trustedHost(_ action: Action, start: ScreenObservation, goal: [String]) -> Bool {
+        guard case .openURL(let url, _) = action, let host = RouteMemory.host(of: url.absoluteString) else { return false }
+        if host == RouteMemory.host(of: start.url) || SiteSearch.siteNames.contains(host) { return true }
+        return host.split(separator: ".").dropLast().contains { $0.count >= 3 && goal.contains(String($0)) }
     }
 
     /// The decoded query values of an opened address.
