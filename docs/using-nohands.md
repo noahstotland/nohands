@@ -18,7 +18,7 @@ Build from an up-to-date `main` (`scripts/bundle.sh` warns when behind `origin/m
 
 1. **Microphone:** macOS asks at start; on Don't Allow the menu shows "Microphone denied" with an open-Settings item.
 2. **Accessibility:** enable NoHands under System Settings > Privacy & Security > Accessibility; a red "Grant Accessibility…" item shows until granted.
-3. **Screen Recording** (optional): with `visionFallback` on and Claude as backend, a red "Grant Screen Recording…" item opens System Settings > Privacy & Security > Screen & System Audio Recording; it often applies after a relaunch. Without it steps run without a picture (`screen recording not granted`).
+3. **Screen Recording** (optional): with Claude as backend and `taskScreenshots` (on by default) or `visionFallback`, a red "Grant Screen Recording…" item opens System Settings > Privacy & Security > Screen & System Audio Recording; it often applies after a relaunch. Without it steps run without a picture (`screen recording not granted`).
 4. **Automation** (optional): asked only the first time you say a dark-mode phrase (`dark mode`, `light mode` or `toggle dark mode`), for System Events. The row says to allow it and say the phrase again; if you decline, `open automation settings` opens the list.
 5. NoHands listens only once Microphone and Accessibility are granted, re-checking Accessibility every few seconds.
 

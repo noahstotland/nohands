@@ -34,7 +34,9 @@ Optional file `~/.config/nohands/config.json`; every key may be omitted. Changes
 | `echoCancellation` | `true` | |
 | `speakFeedback` | `off` | `off`, `outcomes`, `all` |
 | `attentionWord` | `""` | up to three words |
-| `visionFallback` | `false` | |
+| `visionFallback` | `false` | the classic loop's picture on a failed step; see [Tasks](tasks.md#multi-step-tasks) |
+| `taskLoop` | `auto` | `auto` and `conversation` run Claude tasks as one conversation with tools; `classic` keeps one request per step; the local model always uses `classic`; see [Tasks](tasks.md#multi-step-tasks) |
+| `taskScreenshots` | `true` | with Claude and the conversation loop, each step sends a picture of the focused window; `false` sends none and refuses point clicks (a close box clicked by point is otherwise stopped only by the prompt); see [Privacy](privacy.md) and [Tasks](tasks.md#multi-step-tasks) |
 | `followUpWindowMs` | `30000` | 0 to 120000; `0` turns follow-ups off |
 | `confirmDone` | `true` | `false` ends a task as soon as the model says `done` in the same step as actions, without the extra look at the screen; such a task saves no route; see [Tasks](tasks.md#multi-step-tasks) |
 | `routeMemory` | `true` | `false` stops saving and using routes for finished tasks (an existing `routes.json` is left as is); see [Tasks](tasks.md#multi-step-tasks) |

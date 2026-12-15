@@ -90,6 +90,9 @@ public enum ElementRules {
         }
         if e.enabled == false { s.append("disabled") }
         if e.focused == true { s.append("focused") }
+        // Not shown to the model (`ClaudeRequestBuilder.shownStates`); the conversation loop takes no picture while
+        // a password field has focus (NH-206), and the walk keeps only the role, not the secure subrole.
+        if e.isSecure { s.append("secure") }
         return s
     }
 
