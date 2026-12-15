@@ -108,7 +108,8 @@ public enum DesktopCommand: Equatable, Sendable {
     }
 
     /// Global flags first (`--headed` when asked or required, `--session` for everything but `version`), then the
-    /// subcommand and its own arguments.
+    /// subcommand and its own arguments. Text from the user or the model never reads as a flag: positional text
+    /// follows `--`, and a text-valued flag is one `--flag=text` token.
     public func argv(headed: Bool, session: String?) -> [String] {
         var out: [String] = []
         if headed || needsHeaded { out.append("--headed") }
@@ -125,7 +126,7 @@ public enum DesktopCommand: Equatable, Sendable {
         case .find(let app, let surface, let name, let exact):
             if let app { out += ["--app", app] }
             if let surface { out += ["--surface", surface.cliName] }
-            out += ["--name", name]
+            out.append("--name=" + name)
             if exact { out.append("--exact") }
             out.append("--first")
         case .listWindows(let app):
@@ -136,29 +137,29 @@ public enum DesktopCommand: Equatable, Sendable {
              .check(let ref, _), .expand(let ref, _):
             out.append(ref)
         case .type(let ref, let text), .setValue(let ref, let text):
-            out += [ref, text]
+            out += ["--", ref, text]
         case .select(let ref, let option):
-            out += [ref, option]
+            out += ["--", ref, option]
         case .scroll(let ref, let direction, let amount):
             out += [ref, "--direction", direction.rawValue, "--amount", String(amount)]
         case .drag(let fromRef, let fromXY, let toRef, let toXY):
             if let fromRef { out += ["--from", fromRef] } else if let fromXY { out.append("--from-xy=" + Self.xy(fromXY)) }
             if let toRef { out += ["--to", toRef] } else if let toXY { out.append("--to-xy=" + Self.xy(toXY)) }
         case .closeApp(let app):
-            out.append(app)
+            out += ["--", app]
         case .window(let op, let app, let title):
             if let app { out += ["--app", app] }
-            if let title, op == .focus { out += ["--title", title] }   // only focus-window takes --title
+            if let title, op == .focus { out.append("--title=" + title) }   // only focus-window takes --title
         case .clipboardSet(let text):
-            out.append(text)
+            out += ["--", text]
         case .get(let ref, let property):
             out += [ref, "--property", property]
         case .dismissAllNotifications(let app):
             if let app { out += ["--app", app] }
         case .wait(let kind, let value, let app, let ref, let timeoutMs):
             switch kind {
-            case .text: out += ["--text", value ?? ""]
-            case .window: out += ["--window", value ?? ""]
+            case .text: out.append("--text=" + (value ?? ""))
+            case .window: out.append("--window=" + (value ?? ""))
             case .event: out += ["--event", DesktopEvent(rawValue: value ?? "")?.cliName ?? value ?? ""]
             case .menu: out.append("--menu")
             case .menuClosed: out.append("--menu-closed")

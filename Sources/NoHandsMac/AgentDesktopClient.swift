@@ -39,6 +39,8 @@ public struct AgentDesktopClient: DesktopCommandRunning, Sendable {
     /// The child process and its outcome, guarded by a lock so the deadline timer, the cancellation handler and
     /// the launcher may all touch it.
     private final class Child: @unchecked Sendable {
+        /// How long a child asked to stop (SIGTERM) gets before it is killed (SIGKILL).
+        static let killGrace: DispatchTimeInterval = .milliseconds(500)
         private let lock = NSLock()
         private var process: Process?
         private var ended: String?   // "TIMEOUT" | "CANCELLED" once the child was killed on purpose
@@ -46,9 +48,19 @@ public struct AgentDesktopClient: DesktopCommandRunning, Sendable {
         func cancel() { kill(reason: "CANCELLED") }
 
         private func kill(reason: String) {
-            lock.withLock {
+            let running: Process? = lock.withLock {
                 if ended == nil { ended = reason }
-                process?.terminate()
+                return process
+            }
+            if let running { Self.stop(running) }
+        }
+
+        /// SIGTERM now, SIGKILL after `killGrace` if the child is still running (one that ignores SIGTERM must not
+        /// hold the command, and the caller, forever).
+        private static func stop(_ p: Process) {
+            p.terminate()
+            DispatchQueue.global().asyncAfter(deadline: .now() + killGrace) {
+                if p.isRunning { Darwin.kill(p.processIdentifier, SIGKILL) }
             }
         }
 
@@ -75,7 +87,7 @@ public struct AgentDesktopClient: DesktopCommandRunning, Sendable {
                 process = p
                 return ended != nil
             }
-            if cancelledDuringLaunch { p.terminate() }
+            if cancelledDuringLaunch { Self.stop(p) }
             let timer = DispatchWorkItem { [weak self] in self?.kill(reason: "TIMEOUT") }
             DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(Int(deadline / .milliseconds(1))), execute: timer)
             // Drain stdout on its own thread (a child that fills the pipe must not deadlock), but wait for the

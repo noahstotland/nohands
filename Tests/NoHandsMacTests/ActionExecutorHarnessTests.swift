@@ -78,7 +78,7 @@ private let labels: [Int: UIElementInfo] = [
         .setExpanded(.label(1), true), .setExpanded(.label(1), false), .focusElement(.label(1)), .scrollTo(.label(1)),
         .scrollIn(.label(1), .down, amount: 4)]
     #expect(await x.execute(actions, labels: labels) == nil)
-    #expect(h!.calls == ["act:set-value @s1:e2 dogs", "act:type @s1:e2 x", "act:clear @s1:e2", "act:select @s1:e2 Blue",
+    #expect(h!.calls == ["act:set-value -- @s1:e2 dogs", "act:type -- @s1:e2 x", "act:clear @s1:e2", "act:select -- @s1:e2 Blue",
                          "act:check @s1:e1", "act:uncheck @s1:e1", "act:toggle @s1:e1", "act:expand @s1:e1",
                          "act:collapse @s1:e1", "act:focus @s1:e1", "act:scroll-to @s1:e1",
                          "act:scroll @s1:e1 --direction down --amount 4"])
@@ -161,7 +161,7 @@ private let labels: [Int: UIElementInfo] = [
     let (x, _, _, _, h, _) = makeHarnessed()
     h!.actResults = [.delivered(verified: true)]
     #expect(await x.execute([.waitFor(.text("Done"), timeoutMs: 1000)]) == nil)
-    #expect(h!.calls == ["act:wait --text Done --app Notes --timeout 1000"])
+    #expect(h!.calls == ["act:wait --text=Done --app Notes --timeout 1000"])
     h!.actResults = [.failed("TIMEOUT happened")]
     #expect(await x.execute([.waitFor(.event(.windowOpened), timeoutMs: 1000)]) == "wait timed out")
     #expect(await x.execute([.waitFor(.element(.label(1), predicate: "actionable"), timeoutMs: 1000)], labels: labels) == "wait timed out")
@@ -177,8 +177,8 @@ private let labels: [Int: UIElementInfo] = [
     e.apps = ["Safari"]
     #expect(await x.execute([.closeApp("Safari"), .windowAction(.minimize, app: "Safari", title: nil), .windowAction(.focus, app: "Safari", title: "GitHub"),
                              .clipboardSet("x"), .dismissNotifications(app: "Mail")]) == nil)
-    #expect(h!.calls == ["act:close-app Safari", "act:minimize --app Safari", "act:focus-window --app Safari --title GitHub",
-                         "act:clipboard-set x", "act:--headed dismiss-all-notifications --app Mail"])
+    #expect(h!.calls == ["act:close-app -- Safari", "act:minimize --app Safari", "act:focus-window --app Safari --title=GitHub",
+                         "act:clipboard-set -- x", "act:--headed dismiss-all-notifications --app Mail"])
     #expect(i.calls.isEmpty)
     let (n, ni, ne, _, _, _) = makeHarnessed(harness: nil)
     ne.apps = ["Safari"]

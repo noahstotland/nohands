@@ -42,4 +42,4 @@ Back to the [README](../README.md).
 | `listen` | Microphone to recognition, printing transcripts |
 | `claude-check` | One-token request with your key; prints connected, key rejected, model not found, request rejected, rate limited, unavailable, timed out, no network, or no key. The key is never shown. Exit 0 only when connected |
 | `desktop-status` | Where agent-desktop was found, version, Accessibility, harness in use |
-| `snapshot [app]` | Waits 3 s unless you name the app, then prints the task-loop observation as agent-desktop sees it |
+| `snapshot [app] [--native] [--time]` | Waits 3 s unless you name the app, then prints the task-loop observation: through agent-desktop when it is in use, else (or with `--native`) the native read of the frontmost app, with states, values, how many elements were left out and whether the read finished. `--time` adds each phase's milliseconds and the node, Accessibility call and element counts |

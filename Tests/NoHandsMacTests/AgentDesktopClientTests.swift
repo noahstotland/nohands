@@ -65,6 +65,13 @@ private func script(_ body: String) -> URL {
     #expect(action.error?.code == "TIMEOUT" && action.error?.notDelivered == false)
 }
 
+@Test func aChildThatIgnoresTerminateIsKilledAfterTheGrace() async {
+    let c = AgentDesktopClient(binary: script("trap '' TERM; exec sleep 20"), defaultDeadline: .milliseconds(200))
+    let t = ContinuousClock.now
+    let e = await c.run(["snapshot"], isObservation: true)
+    #expect(e.error?.code == "TIMEOUT" && t.duration(to: .now) < .seconds(3))
+}
+
 @Test func runReportsProcessFailureAndMalformedOutput() async {
     let bad = AgentDesktopClient(binary: script("echo nope; exit 1"), defaultDeadline: .seconds(10))
     #expect(await bad.run(["status"], isObservation: true).error?.code == "PROCESS_FAILED")

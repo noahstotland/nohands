@@ -4,21 +4,23 @@ import NoHandsCore
 @testable import NoHandsMac
 
 @Suite struct ScreenObserverTests {
-    @Test func observesTitledElementsWithRolesWindowAndURL() {
+    @Test func observesKeptElementsWithRolesWindowAndURLFilteringBeforeTheCap() {
         let f = FakeElements()
         f.front = "Google Chrome"; f.windowTitle = "Videos"; f.url = "https://example.com/v"
         func r(_ i: Int) -> CGRect { CGRect(x: i * 100, y: 0, width: 50, height: 50) }
         f.elements = [
             UIElementInfo(id: 0, frame: r(0), title: "Save", role: "AXButton"),
-            UIElementInfo(id: 1, frame: r(1), title: "  ", role: "AXButton"),
-            UIElementInfo(id: 2, frame: r(2), title: "Video A", role: "AXLink"),
-            UIElementInfo(id: 3, frame: r(3), title: "Video B", role: "AXLink"),
+            UIElementInfo(id: 1, frame: r(1), title: "  ", role: "AXCell"),                 // untitled cell: dropped first
+            UIElementInfo(id: 2, frame: r(2), title: "", role: "AXCheckBox", states: ["checked"]),   // untitled control: kept
+            UIElementInfo(id: 3, frame: r(3), title: "Video A", role: "AXLink"),
+            UIElementInfo(id: 4, frame: r(4), title: "Video B", role: "AXLink"),
         ]
         let (obs, labels) = ScreenObserver(ax: f, maxElements: 2).observe(mode: .command, overlay: .none)
         #expect(obs.app == "Google Chrome" && obs.windowTitle == "Videos" && obs.url == "https://example.com/v")
         #expect(obs.overlay == "none")
-        #expect(obs.elements.map(\.title) == ["Save", "Video A"])
-        #expect(obs.elements.map(\.role) == ["button", "link"])
+        #expect(obs.elements.map(\.title) == ["Save", ""] && obs.elements[1].states == ["checked"])
+        #expect(obs.elements.map(\.role) == ["button", "checkbox"])
+        #expect(obs.leftOut == 2 && obs.complete)
         #expect(Set(labels.keys) == Set(obs.elements.map(\.number)))
     }
 
@@ -32,9 +34,9 @@ import NoHandsCore
         ]
         let (obs, labels) = ScreenObserver(ax: f, maxElements: 10).observe(mode: .command, overlay: .labels(badges))
         #expect(obs.overlay == "labels")
-        #expect(obs.elements.map(\.number) == [4, 11])
-        #expect(obs.elements.map(\.title) == ["Save", "Home"])
-        #expect(labels == [4: badges[4]!, 11: badges[11]!])
+        #expect(obs.elements.map(\.number) == [4, 11, 12])
+        #expect(obs.elements.map(\.title) == ["Save", "Home", ""])
+        #expect(labels == badges)
         #expect(f.walks == 0)                                   // no fresh walk with different numbering
     }
 
@@ -128,4 +130,25 @@ import NoHandsCore
     audio.playing = true
     #expect(await media(["Reload"]) == .playing)
     #expect(ScreenObserver(ax: f, maxElements: 1, audio: audio).observe(mode: .command, overlay: .none).observation.media == nil)
+}
+
+/// A walk that ran out of budget.
+private final class CutWalk: ElementProviding, WalkReporting {
+    let elements = [UIElementInfo(id: 0, frame: CGRect(x: 0, y: 0, width: 10, height: 10), title: "Save", role: "AXButton")]
+    func actionableElements() -> [UIElementInfo] { elements }
+    func walk(screens: [CGRect]) -> (elements: [UIElementInfo], report: WalkReport) { (elements, WalkReport(complete: false)) }
+    func screenRectsCG() -> [CGRect] { [] }
+    func activate(appNamed: String) -> Bool { false }
+    func frontmostAppName() -> String? { "App" }
+}
+
+@Test func aWalkThatRanOutOfBudgetMarksTheObservationIncomplete() async {
+    let o = ScreenObserver(ax: CutWalk(), maxElements: 10)
+    let task = await o.observe(mode: .command, overlay: .none, harnessKind: .native).observation
+    #expect(!task.complete && task.elements.map(\.title) == ["Save"])
+    #expect(!o.observe(mode: .command, overlay: .none).observation.complete)
+    let snap = DesktopSnapshot(app: "A", snapshotID: "s", windowID: nil, windowTitle: nil, complete: false, elements: (1...3).map {
+        UIElementInfo(id: $0, frame: .zero, title: "B\($0)", role: "button", ref: "@s:e\($0)") })
+    let listed = ScreenObserver.list(snap, app: "A", windowTitle: "", url: nil, mode: .command, overlay: .none, limit: 2).observation
+    #expect(listed.leftOut == 1 && !listed.complete)
 }
