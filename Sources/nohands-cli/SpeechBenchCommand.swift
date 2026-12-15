@@ -33,7 +33,9 @@ func speechBench(_ args: [String]) async -> Int32 {
     }
     config.attentionWord = ""   // the corpus does not start with the attention word
     let grammar = CommandGrammar(config: config.grammarConfig)
-    for warning in phraseMismatches(entries.map(\.phrase), grammar: grammar, macros: config.macros) { print("invalid: \(warning)") }
+    for warning in phraseMismatches(entries.map(\.phrase), grammar: grammar, macros: config.macros) {
+        print("invalid: \(sanitized(warning))")
+    }
 
     let asr: ParakeetTranscriber
     let t0 = ContinuousClock.now
@@ -58,12 +60,14 @@ func speechBench(_ args: [String]) async -> Int32 {
         var replayFailed = false
         var report: EndpointReplay.Report?
         do {
+            // A manifest names files inside its own folder only: no paths, no hidden or parent entries.
+            guard !entry.file.contains("/"), !entry.file.hasPrefix(".") else { throw NotInFolder() }
             let samples = try loadSamples16k(path: path)
             report = try await EndpointReplay.run(samples: samples, config: config, transcriber: asr, mode: mode,
                                                   realTime: realTime, trueEnd: entry.speechEnd)
             heard = report?.emitted ?? []
         } catch {
-            print("\(entry.file): can't replay (\(error.localizedDescription)); not scored")
+            print("\(sanitized(entry.file)): can't replay (\(error.localizedDescription)); not scored")
             replayFailed = true
         }
         let got = outcomes(heard)
@@ -85,7 +89,7 @@ func speechBench(_ args: [String]) async -> Int32 {
             asrTotalMs: report?.asrTotalMs ?? 0, audioSeconds: report?.audioSeconds ?? 0)
         results.append(result)
         if verbose || verdict != .correct {
-            print("\(verdict.rawValue.uppercased()) \(entry.file) said \"\(entry.text)\" heard \"\(sanitized(heardText))\""
+            print("\(verdict.rawValue.uppercased()) \(sanitized(entry.file)) said \"\(sanitized(entry.text))\" heard \"\(sanitized(heardText))\""
                   + " -> \(result.outcome.isEmpty ? "nothing" : result.outcome)")
         }
         if (n + 1) % 50 == 0 { print("... \(n + 1)/\(entries.count)") }
@@ -117,6 +121,10 @@ func speechBench(_ args: [String]) async -> Int32 {
         fail("speech-bench: can't write \(jsonPath): \(error.localizedDescription)")
     }
     return 0
+}
+
+private struct NotInFolder: LocalizedError {
+    var errorDescription: String? { "the manifest's file name is not a plain name in the corpus folder" }
 }
 
 private func printTable(_ title: String, rows: [(key: String, tally: SpeechTally)]) {

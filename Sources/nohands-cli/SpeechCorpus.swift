@@ -77,7 +77,7 @@ func makeSpeechCorpus(_ args: [String]) async -> Int32 {
         rest.removeFirst(2)
     }
     let phrases = loadPhrases(phraseFile)
-    for warning in phraseMismatches(phrases, grammar: CommandGrammar()) { print("warning: \(warning)") }
+    for warning in phraseMismatches(phrases, grammar: CommandGrammar()) { print("warning: \(sanitized(warning))") }
 
     let installed: Set<String>
     do { installed = try await installedVoices() } catch { fail("make-speech-corpus: can't run say: \(error.localizedDescription)") }
@@ -182,7 +182,7 @@ private func render(_ r: SpeechCorpusPlan.Rendering, scratch: URL, dir: String) 
     var number = entries.count
     for (i, phrase) in pending.enumerated() {
         let hint = phrase.mode.map { $0 == .command ? "" : " (in \($0.rawValue) mode)" } ?? ""
-        print("\n[\(i + 1)/\(pending.count)] say: \(phrase.text)\(hint)")
+        print("\n[\(i + 1)/\(pending.count)] say: \(sanitized(phrase.text))\(hint)")
         print("Enter to record, s to skip, q to quit: ", terminator: "")
         let answer = readLine()?.trimmingCharacters(in: .whitespaces).lowercased()
         if answer == nil || answer == "q" { break }
