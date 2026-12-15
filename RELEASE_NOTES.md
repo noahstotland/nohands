@@ -1,5 +1,11 @@
 # Release notes
 
+## 2026-12-15 read the screen completely: batched reads, Electron apps, states, untitled controls (NH-193) (#196)
+
+Merged 2026-12-15 02:38 UTC.
+
+NoHands now sees more of the screen. Electron apps such as Slack, VS Code and Notion get numbers and clicks like a browser page. Untitled buttons are listed, and tasks see which boxes are checked, which controls are disabled and what each text field holds (never a password). A task is told when the screen list was cut.
+
 ## 2026-12-15 run the tests without Xcode; move the last XCTest files to Swift Testing (NH-189) (#190)
 
 Merged 2026-12-15 01:56 UTC.
