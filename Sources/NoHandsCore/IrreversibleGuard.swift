@@ -197,8 +197,10 @@ public enum IrreversibleGuard {
         var pointer: CGPoint?
         /// The front app's bundle ID, nil when unknown.
         var app: String?
-        /// An earlier action in the step may have brought another app forward, so the labels' focus no longer counts.
+        /// An earlier action in the step may have brought another app forward: the chord rows then apply everywhere.
         var switched = false
+        /// An earlier action did bring an app forward: the labels' focus no longer counts for a Return.
+        var returnSwitched = false
         var focusedByStep = false
         var focus: UIElementInfo?
 
@@ -209,14 +211,21 @@ public enum IrreversibleGuard {
         var returnAppUnknown = false
 
         /// `forward`: the action is one that does bring an app forward (`bringsAppForward`), not just one that might.
+        /// A switch that only might change apps (a menu item, a click on nothing listed) keeps the focus for the Return
+        /// rule, since the cursor usually stays where it was.
         mutating func switchApp(to bundleID: String?, forward: Bool) {
             app = bundleID
             switched = true
-            focusedByStep = clickedField != nil
-            focus = clickedField
             if forward {
                 returnApp = bundleID
                 returnAppUnknown = bundleID == nil
+                returnSwitched = true
+                focusedByStep = false
+                focus = nil
+            }
+            if let clickedField {
+                focusedByStep = true
+                focus = clickedField
             }
         }
 
@@ -251,8 +260,8 @@ public enum IrreversibleGuard {
         /// A click on a background window's field brings that window forward with the cursor in the field: the chord
         /// rows then apply everywhere, but a Return is still judged against the field (kept through `switchApp`).
         mutating func clicked(_ e: UIElementInfo?) {
-            guard !switched, let e else { clickHitLabel = false; return }
-            clickHitLabel = e.surface != .otherWindow
+            clickHitLabel = !switched && e.map { $0.surface != .otherWindow } == true
+            guard !returnSwitched, let e else { return }
             focusIfField(e)
             if !clickHitLabel, Walk.isField(e) { clickedField = e }
         }
@@ -270,14 +279,14 @@ public enum IrreversibleGuard {
                 return Walk.isField(focus) ? composeTarget(focus) ?? focus.title : focus.title
             }
             let listed = labels.keys.sorted().compactMap { labels[$0] }.filter { $0.states.contains("focused") }
-            // A focused button is checked even after a switch (asking too often is the safe side); a field is not, as
-            // the app in front may have changed.
+            // A focused button is checked even after a switch (asking too often is the safe side); a field is not once
+            // another app came forward.
             // In an app whose field sends on Return, the snapshot's focus may be stale, so Send is asked about too.
             if let button = listed.first(where: { $0.role.lowercased().contains("button") }) {
                 return sendsOnReturn ? button.title + " / send" : button.title
             }
-            if !switched, let field = listed.first(where: Walk.isField) { return composeTarget(field) }
-            return (switched || listed.isEmpty) && sendsOnReturn ? "send" : nil
+            if !returnSwitched, let field = listed.first(where: Walk.isField) { return composeTarget(field) }
+            return (returnSwitched || listed.isEmpty) && sendsOnReturn ? "send" : nil
         }
 
         /// Actions that act inside the app in front and cannot bring another one forward. Anything else may: opening an

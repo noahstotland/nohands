@@ -191,6 +191,10 @@ private let finder = "com.apple.finder", mail = "com.apple.mail", slack = "com.t
          slack, "check Slack", "send"),
         ([.menuItem("View > Threads"), .click(.label(1), button: .left, count: 1), .typeText("hi")] + ret, [1: field(focused: false)],
          slack, "check Slack", "send"),
+        // a click on nothing listed (a title bar) leaves the cursor in the field
+        ([.click(.label(1), button: .left, count: 1), .click(.point(CGPoint(x: 900, y: 900)), button: .left, count: 1), .typeText("hi")] + ret,
+         [1: field(focused: false), 2: send], "com.google.Chrome", "reply to Anna", "send"),
+        ([.click(.point(CGPoint(x: 900, y: 900)), button: .left, count: 1)] + ret, [1: field(), 2: send], "com.google.Chrome", "reply to Anna", "send"),
         // in a chat app a focused button in the snapshot does not hide Send
         (ret, [1: field(focused: false), 3: UIElementInfo(id: 3, frame: .zero, title: "Options", role: "AXButton", states: ["focused"])],
          slack, "reply to Anna", "send"),
