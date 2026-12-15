@@ -967,3 +967,21 @@ private final class HeldEmbedder: SpeakerEmbedding, @unchecked Sendable {
         #expect(r.runner?.hasPreparedStart == false && r.resolver?.calls == 0, "\(final)")
     }
 }
+
+@MainActor @Test func aTaskIsToldWhatRanBeforeItButNeverDictatedWords() async {
+    let r = rig()
+    r.ax.front = "Notes"
+    for said in ["scroll down", "start dictating", "my secret words", "stop dictating", "book a table for two"] {
+        await r.pipeline.handle(transcript: said, trace: trace())
+    }
+    await r.pipeline.waitForTask()
+    await r.pipeline.handle(transcript: "now do that again", trace: trace())
+    await r.pipeline.waitForTask()
+    let requests = r.resolver?.requests ?? []
+    #expect(requests.first?.recent.map(\.phrase) == ["scroll down", "start dictating", "stop dictating"])
+    #expect(requests.first?.recent.first == RecentCommand(phrase: "scroll down", did: "[scroll down 5]", result: "ok", app: "Notes"))
+    #expect(requests.last?.recent.last?.phrase == "book a table for two" && requests.last?.recent.last?.did.hasPrefix("task, ") == true)
+    // A pause forgets it all.
+    r.pipeline.stop()
+    #expect(r.pipeline.recentCommands.isEmpty)
+}

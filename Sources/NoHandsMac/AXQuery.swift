@@ -22,9 +22,13 @@ public final class AXQuery: WalkReporting, @unchecked Sendable {
     private var webContentBundles: [String: Bool] = [:]
     /// Set when a pid is first exposed; cleared by `didJustExpose()`.
     private var justExposed = false
-    /// Browser windows and tabs handed to the task loop as opaque ids, matched by `CFEqual` so one element keeps one
-    /// id for the whole task. Cleared by `resetBrowserTokens()`; guarded by `lock`.
+    /// Browser windows and tabs handed out as opaque ids, matched by `CFEqual` so one element keeps one id, from one
+    /// command and task to the next (NH-235: the tab that opened last is told by its id). The most recently used are
+    /// last; `resetBrowserTokens()` drops the oldest past `browserTokenLimit`. An id is never given to another
+    /// element. Guarded by `lock`.
     private var browserTokens: [(token: String, element: AXUIElement)] = []
+    private var browserTokenCount = 0
+    static let browserTokenLimit = 512
     /// The element the last `findOnPage` matched, under the id it handed out; `scrollIntoView` acts on it. Guarded by `lock`.
     private var foundElement: (id: Int, element: AXUIElement)?
     private var nextFoundID = 1_000_000
@@ -394,8 +398,13 @@ public final class AXQuery: WalkReporting, @unchecked Sendable {
     /// The id for a browser window or tab element (`prefix` "w" or "t"): the same element always gets the same id.
     func browserToken(for el: AXUIElement, prefix: String) -> String {
         lock.withLock {
-            if let known = browserTokens.first(where: { CFEqual($0.element, el) }) { return known.token }
-            let token = "\(prefix)\(browserTokens.count + 1)"
+            if let i = browserTokens.firstIndex(where: { CFEqual($0.element, el) }) {
+                let known = browserTokens.remove(at: i)
+                browserTokens.append(known)
+                return known.token
+            }
+            browserTokenCount += 1
+            let token = "\(prefix)\(browserTokenCount)"
             browserTokens.append((token, el))
             return token
         }
@@ -405,7 +414,10 @@ public final class AXQuery: WalkReporting, @unchecked Sendable {
         lock.withLock { browserTokens.first { $0.token == token }?.element }
     }
 
-    public func resetBrowserTokens() { lock.withLock { browserTokens = [] } }
+    /// Called at the start and end of every task: forgets the ids that were used longest ago, past the limit.
+    public func resetBrowserTokens() {
+        lock.withLock { browserTokens.removeFirst(max(0, browserTokens.count - Self.browserTokenLimit)) }
+    }
 
     /// The first `AXWebArea` under `el` (depth-first), within the node limit and deadline; one call per node visited.
     static func firstWebArea(_ el: AXUIElement, depth: Int, visited: inout Int, limit: Int,

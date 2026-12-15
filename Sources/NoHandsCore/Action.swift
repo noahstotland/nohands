@@ -34,9 +34,11 @@ public enum WaitCondition: Equatable, Codable, Sendable {
     case mediaPlaying
 }
 
-/// Which tab "tab 3", "last tab" and "switch to the YouTube tab" mean: a position in the strip, the last tab, or words
-/// of its title. Grammar only; positions here are the speaker's, not the model's `Tabs:` listing numbers.
-public enum TabTarget: Equatable, Codable, Sendable { case number(Int), last, named(String) }
+/// Which tab "tab 3", "last tab", "switch to the YouTube tab" and "open that tab" mean: a position in the strip, the
+/// last tab, words of its title, or the tab that opened last (NH-235; `orElse` is the key "open the new tab" pressed
+/// before, pressed when no tab has just opened or no browser is in front). Grammar only; positions here are the
+/// speaker's, not the model's `Tabs:` listing numbers.
+public enum TabTarget: Equatable, Codable, Sendable { case number(Int), last, named(String), newest(orElse: KeyChord?) }
 
 /// A media command by voice ("pause", "next track", "skip ahead 30 seconds"). Grammar only; the model has no kind for it.
 public enum MediaCommand: Equatable, Codable, Sendable {

@@ -230,7 +230,7 @@ let g = CommandGrammar()
         ("close this tab", [.pressKey(KeyChord(.w, [.command]))]),
         ("next tab", [.pressKey(KeyChord(.tab, [.control]))]), ("previous tab", [.pressKey(KeyChord(.tab, [.control, .shift]))]),
         ("go to youtube", [.openURL(URL(string: "https://www.youtube.com")!, app: nil)]), ("open safari", [.openApp("safari")]),
-        ("open the new tab", [.pressKey(KeyChord(.t, [.command]))]), ("go to the next tab", [.pressKey(KeyChord(.l, [.command])), .typeText("the next tab"), .pressKey(KeyChord(.return))]),
+        ("open the new tab", [.goToTab(.newest(orElse: KeyChord(.t, [.command])))]), ("go to the next tab", [.pressKey(KeyChord(.l, [.command])), .typeText("the next tab"), .pressKey(KeyChord(.return))]),
         ("tab 0", nil), ("tab 100", nil), ("youtube tab", nil), ("tab number", nil),
         ("open chrome and go to the youtube tab", nil), ("open the other tab", [.openApp("the other tab")]),
     ]

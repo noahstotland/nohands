@@ -29,7 +29,8 @@ private let packed = CommandGrammar(packs: [chrome])
 
 @Test func leadWordsReachTheSameEntry() {
     // "open"/"go to"/an article are dropped before the pack lookup.
-    for phrase in ["new tab", "open a new tab", "go to the new tab", "open new tab"] {
+    // ("go to the new tab" is the tab that just opened since NH-235, with the pack's key as its fallback.)
+    for phrase in ["new tab", "open a new tab", "go to a new tab", "open new tab"] {
         #expect(packed.parse(phrase, frontmost: "com.google.Chrome") == cmdShiftT, Comment(rawValue: phrase))
     }
     #expect(packed.parse("open the downloads", frontmost: "com.google.Chrome") == [.menuItem("Downloads")])
@@ -37,7 +38,8 @@ private let packed = CommandGrammar(packs: [chrome])
     #expect(g.parse("open a new tab") == cmdT)
     #expect(g.parse("open notes") == [.openApp("notes")])
     #expect(g.parse("open home") == [.openApp("home")])
-    #expect(g.parse("go to the new tab") == [.pressKey(KeyChord(.l, [.command])), .typeText("the new tab"), .pressKey(KeyChord(.return))])
+    #expect(g.parse("go to a new tab") == [.pressKey(KeyChord(.l, [.command])), .typeText("a new tab"), .pressKey(KeyChord(.return))])
+    #expect(packed.parse("go to the new tab", frontmost: "com.google.Chrome") == [.goToTab(.newest(orElse: KeyChord(.t, [.command, .shift])))])
     #expect(g.parse("go to youtube") == [.openURL(URL(string: "https://www.youtube.com")!, app: nil)])
 }
 

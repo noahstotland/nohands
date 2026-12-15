@@ -110,6 +110,9 @@ public struct AppConfig: Codable, Equatable, Sendable {
     /// Remember the steps of tasks that ended `done` and hint them to the model when a similar goal comes in (NH-46).
     /// Off, nothing is matched or saved and an existing routes file is left as it is.
     public var routeMemory: Bool = true
+    /// Remember the last few commands and the tabs they opened, in memory only (NH-235): model requests are told what
+    /// was just done, and "that tab" and "the new tab" find the tab that opened last. Off, nothing is kept or sent.
+    public var recentMemory: Bool = true
     /// Replay a saved route that matches the goal without asking the model, checking each step (NH-213). Off, routes are
     /// still saved and hinted. Needs `routeMemory`.
     public var routeReplay: Bool = true
@@ -157,7 +160,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         case maxTaskSteps, maxMediaTaskSteps, llmDeadlineMs, settleMs, settleQuietMs, maxObservedElements
         case localLlmDeadlineMs, localMaxObservedElements
         case desktopHarness, agentDesktopPath, agentDesktopTimeoutMs, agentDesktopSnapshotMs, agentDesktopHeadedFallback, agentDesktopTrace
-        case echoCancellation, speakFeedback, attentionWord, visionFallback, vocabulary, macros, followUpWindowMs, routeMemory, routeReplay, commandLog
+        case echoCancellation, speakFeedback, attentionWord, visionFallback, vocabulary, macros, followUpWindowMs, routeMemory, routeReplay, commandLog, recentMemory
         case confirmDone, taskLoop, taskScreenshots
         case packRegistryURL, packRegistryKey
         case partialTranscripts, shortPauseMs, endOfTurnModel
@@ -215,6 +218,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         // Lenient: a value that is not a bool keeps the default.
         d.routeMemory = (try? c.decodeIfPresent(Bool.self, forKey: .routeMemory)) ?? d.routeMemory
         d.routeReplay = (try? c.decodeIfPresent(Bool.self, forKey: .routeReplay)) ?? d.routeReplay
+        d.recentMemory = (try? c.decodeIfPresent(Bool.self, forKey: .recentMemory)) ?? d.recentMemory
         d.commandLog = (try? c.decodeIfPresent(Bool.self, forKey: .commandLog)) ?? d.commandLog
         d.confirmDone = (try? c.decodeIfPresent(Bool.self, forKey: .confirmDone)) ?? d.confirmDone
         d.partialTranscripts = (try? c.decodeIfPresent(Bool.self, forKey: .partialTranscripts)) ?? d.partialTranscripts

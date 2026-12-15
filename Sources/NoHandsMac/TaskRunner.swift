@@ -123,6 +123,8 @@ public enum TaskOutcome: Equatable, Sendable {
     /// `failed`. Its goal chains the earlier goal with the follow-up's words, so a second follow-up still sees the first.
     public private(set) var lastTask: EarlierTask?
     var runGoal = ""
+    /// The commands that ran before the current run (NH-235), as its requests carry them.
+    var runRecent: [RecentCommand] = []
     /// The route this task was hinted with, and the one it saved (NH-46); both nil at the start of every task. "Forget
     /// that route" drops both.
     public internal(set) var lastMatched: Route?
@@ -308,9 +310,11 @@ public enum TaskOutcome: Equatable, Sendable {
     var isCancelled: Bool { cancelled || Task.isCancelled }
 
     /// `earlier` is the task this one follows up on (see `FollowUp.memory`); it goes on every request, and a follow-up
-    /// is never planned (the plan prompt cannot see the earlier task).
-    public func run(goal: String, mode: Mode, earlier: EarlierTask? = nil) async -> TaskOutcome {
+    /// is never planned (the plan prompt cannot see the earlier task). `recent` is what ran before this request
+    /// (NH-235), sent with every step's request.
+    public func run(goal: String, mode: Mode, earlier: EarlierTask? = nil, recent: [RecentCommand] = []) async -> TaskOutcome {
         cancelled = false
+        runRecent = recent
         steered = []
         pauseRequested = false
         interrupting = false
@@ -459,7 +463,7 @@ public enum TaskOutcome: Equatable, Sendable {
             }
             lastSeen = observation
             var request = StepRequest(goal: goal, step: min(n, maxSteps), maxSteps: maxSteps, history: history,
-                                      observation: observation, earlier: earlier, pastRoute: lastMatched)
+                                      observation: observation, earlier: earlier, pastRoute: lastMatched, recent: runRecent)
             var step: IntentStep
             if let planned {
                 step = planned
@@ -898,6 +902,7 @@ public enum TaskOutcome: Equatable, Sendable {
             }
         }
         ledger.baseline(app: app, windows: windows, alsoSeen: seenFirst)
+        executor.sawTabs(windows)   // a tab the task opens is "the new tab" for the next command (NH-235)
         if markTaskTab { ledger.markTaskTab(app: app, windows: windows); markTaskTab = false }
         observation.tabs = ledger.listing(app: app, windows: windows)
     }
