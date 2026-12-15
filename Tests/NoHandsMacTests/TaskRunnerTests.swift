@@ -312,6 +312,34 @@ private func step(_ intent: String, _ status: StepStatus, _ actions: [Action] = 
     #expect(await counter.count == 4)   // 4 × 250 ms = settleMs
 }
 
+@MainActor @Test func settleReadsOnceTheAppsNoticesGoQuiet() async {
+    let click = [Action.click(.label(1), button: .left, count: 1)]
+    // (case, the app has notified before, notice times, step, read the screen first, walks by the settle, ms slept)
+    let table: [(String, Bool, [Int], [Action], Bool, Int, Int)] = [
+        ("no notice: one read after the grace", true, [], click, false, 1, 300),
+        ("no notice: the kept walk", true, [], click, true, 0, 300),
+        ("no notice after a scroll: a fresh walk", true, [], [.scroll(.down, amount: 3)], true, 1, 300),
+        ("a notice: read 150 ms after it", true, [10_200], click, true, 1, 350),
+        ("an app never heard from: polls as before", false, [], click, false, 3, 500),
+    ]
+    for (name, notifies, notices, actions, primed, walks, slept) in table {
+        let ax = FakeElements()
+        ax.elements = [el(1, "Page")]
+        let w = FakeWatcher(notifies: notifies, notices: notices)
+        let overlay = FakeOverlay()
+        let executor = ActionExecutor(input: FakeInput(), ax: ax, overlay: overlay, config: AppConfig())
+        let runner = TaskRunner(config: AppConfig(), resolver: FakeResolver([step("", .done)]), executor: executor,
+                                observer: ScreenObserver(ax: ax, maxElements: 120, audio: FakeAudio(), watcher: w),
+                                overlay: overlay, sleep: { w.advance(Int($0 / .milliseconds(1))) })
+        if primed { _ = await runner.settle(mode: .command, after: [.look]) }
+        let before = ax.walks
+        let (obs, _) = await runner.settle(mode: .command, after: actions)
+        #expect(obs.elements.map(\.title) == ["Page"], "\(name)")
+        #expect(ax.walks - before == walks, "\(name)")
+        #expect(w.nowMs() - 10_000 == slept, "\(name)")
+    }
+}
+
 private actor SleepCounter {
     var count = 0
     func tick(_ body: @Sendable (Int) -> Void) { count += 1; body(count) }
