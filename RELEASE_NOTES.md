@@ -1,5 +1,11 @@
 # Release notes
 
+## 2026-12-15 use the audio to choose between commands and on-screen names (NH-219) (#226)
+
+Merged 2026-12-15 08:37 UTC.
+
+New setting `acousticScoring` (off by default). When on, NoHands re-checks a short command it didn't catch exactly against the audio. That can recover a misheard command, such as "Last channel." heard for "last tab", or an on-screen name after "click". It downloads a 99 MB model once, and everything stays on your Mac.
+
 ## 2026-12-15 Start tasks early, steer and pause them by voice, wire near-miss stops (NH-227) (#229)
 
 Merged 2026-12-15 07:44 UTC.
