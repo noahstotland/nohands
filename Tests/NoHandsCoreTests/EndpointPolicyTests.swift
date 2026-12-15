@@ -149,6 +149,10 @@ import Testing
         ("close tab", .command, "", false),                    // destructive
         ("empty trash", .command, "", false),                  // asks first
         ("press command delete", .command, "", false),
+        ("click send", .command, "", false), ("click place order", .command, "", false),   // names a guarded verb
+        ("send bob a message saying i am running late", .command, "", false),             // a request that sends
+        ("close all my finder windows", .command, "", false), ("quit slack", .command, "", false),
+        ("press enter", .command, "", false),                  // may send, the front app unknown
         ("hide grit", .command, "", false),                    // a near miss
         ("open the", .command, "", false),                     // ends on a function word
         ("spell kilo", .command, "", false),

@@ -17,6 +17,30 @@ private actor FakeDetector: EndOfTurnDetecting {
     func reset() async { heard = 0; resets += 1 }
 }
 
+/// Ends at once, except a feed of 7 samples, which takes 400 ms.
+private actor SlowDetector: EndOfTurnDetecting {
+    func feed(_ samples: [Float]) async -> Bool {
+        if samples.count == 7 { try? await Task.sleep(for: .milliseconds(400)) }
+        return true
+    }
+    func reset() async {}
+}
+
+@Test func aSlowModelCallNeverHoldsUpTheAudioLoop() async throws {
+    let bounded = BoundedDetector(SlowDetector(), limitMs: 50)
+    let piece = [Float](repeating: 0, count: 3)
+    #expect(await bounded.feed(piece))                        // in time: its answer
+    let t0 = ContinuousClock.now
+    #expect(await bounded.feed([Float](repeating: 0, count: 7)) == false)   // late: "not ended", at the limit
+    #expect(t0.duration(to: .now) < .milliseconds(300))
+    await bounded.reset()                                     // the late call is still running: this utterance too
+    #expect(await bounded.feed(piece) == false)
+    try await Task.sleep(for: .milliseconds(500))
+    #expect(await bounded.feed(piece) == false)               // the utterance missed audio: sits it out
+    await bounded.reset()
+    #expect(await bounded.feed(piece))                        // the next utterance has the model again
+}
+
 private func job(_ kind: VoicePipeline.ASRJob.Kind, _ id: Int, _ samples: Int, voicedEnd: Int? = nil) -> VoicePipeline.ASRJob {
     VoicePipeline.ASRJob(kind: kind, segment: UtteranceSegment(id: id, samples: [Float](repeating: 0.1, count: samples),
                                                                voicedEnd: voicedEnd ?? samples), at: .now)

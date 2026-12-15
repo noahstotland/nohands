@@ -163,14 +163,22 @@ public struct EndpointPolicy: Sendable {
 
     /// True when the end-of-utterance model may close `transcript` at the short pause or the early close although the
     /// wait is longer (NH-228): command mode only; never a stop (already short), stray speech with the attention word
-    /// on, a phrase ending on a function word or starting with "spell", a near miss, or a destructive or asking-first
-    /// command. Every other grammar command, a macro name, and a phrase the grammar does not parse (a task request)
-    /// may close.
+    /// on, a phrase ending on a function word or starting with "spell", a near miss, a destructive or asking-first
+    /// command, anything the speaker check guards (a Return, a send chord, emptying the Trash), or words that name a
+    /// guarded verb or a hard word, parsed or not ("click send", "send bob a message …", "quit slack"), also in a
+    /// macro's steps: what they lead to cannot be taken back. Every other grammar command, a macro name, and a phrase
+    /// the grammar does not parse (a task request) may close.
     public func closesOnEndOfTurn(_ transcript: String, mode: Mode, frontmost: String? = nil,
                                   textFocused: () -> Bool = { false }) -> Bool {
         guard mode == .command, !attention.isStop(transcript), let phrase = addressed(transcript) else { return false }
         let words = CommandGrammar.normalize(phrase)
         guard let last = words.last, words.first != "spell", !UtteranceMerger.functionWords.contains(last) else { return false }
+        func guarded(_ phrase: String) -> Bool {
+            let words = CommandGrammar.normalize(phrase)
+            return !CommandGrammar.hardWords.isDisjoint(with: words) || IrreversibleGuard.namesVerb(words)
+                || SpeakerRule.commandClass(phrase, mode: .command, grammar: grammar, macros: macros, frontmost: frontmost) == .guarded
+        }
+        if guarded(phrase) || macros.match(phrase).map({ $0.steps.contains(where: guarded) }) == true { return false }
         guard let hit = match(phrase, frontmost: frontmost, textFocused: textFocused) else { return true }
         return hit.confirm == nil && !Self.isNear(hit)
             && !hit.actions.contains { isDestructive($0, frontmost: frontmost) }

@@ -2,6 +2,7 @@ import AVFoundation
 import FluidAudio
 import Foundation
 import NoHandsCore
+import os
 
 /// Hears whether the speaker has finished an utterance, from the audio itself (NH-228).
 public protocol EndOfTurnDetecting: Sendable {
@@ -159,5 +160,82 @@ struct EndOfTurnFeed {
         guard let detector, heard + samples.count <= Self.maxSamples else { return false }
         heard += samples.count
         return await detector.feed(samples)
+    }
+}
+
+/// Bounds how long the audio loop waits for the end-of-utterance detector, so a slow or stuck model call never stands
+/// between the microphone and the stop check (NH-228). Calls run in order on one worker. A feed that has not answered
+/// within `limitMs` answers "not ended", and the detector sits out the rest of that utterance (it missed audio): until
+/// the late call has finished and the next utterance starts. Nothing more is queued behind a late call.
+final class BoundedDetector: EndOfTurnDetecting {
+    private enum Op: Sendable { case feed([Float]), reset }
+    private struct State: Sendable {
+        var waiter: CheckedContinuation<Bool, Never>?
+        var timer: Task<Void, Never>?
+        var busy = false      // a feed is with the worker
+        var sittingOut = false
+    }
+    private let state = OSAllocatedUnfairLock(initialState: State())
+    private let ops: AsyncStream<Op>.Continuation
+    private let limitMs: Int
+
+    init(_ inner: any EndOfTurnDetecting, limitMs: Int = 300) {
+        self.limitMs = limitMs
+        let (stream, ops) = AsyncStream<Op>.makeStream()
+        self.ops = ops
+        let state = self.state
+        Task.detached {
+            for await op in stream {
+                switch op {
+                case .reset: await inner.reset()
+                case .feed(let samples):
+                    let ended = await inner.feed(samples)
+                    Self.answer(ended, state: state)
+                    state.withLock { $0.busy = false }
+                }
+            }
+        }
+    }
+
+    deinit { ops.finish() }
+
+    func feed(_ samples: [Float]) async -> Bool {
+        guard state.withLock({ s -> Bool in
+            guard !s.busy, !s.sittingOut else { s.sittingOut = true; return false }
+            s.busy = true
+            return true
+        }) else { return false }
+        let limit = limitMs
+        return await withCheckedContinuation { waiter in
+            let state = self.state
+            state.withLock { s in
+                s.waiter = waiter
+                s.timer = Task.detached {
+                    do { try await Task.sleep(for: .milliseconds(limit)) } catch { return }
+                    if Self.answer(false, state: state) {
+                        state.withLock { $0.sittingOut = true }
+                        PipelineLog.warning("[eou] end-of-utterance model took over \(limit) ms; this utterance waits by silence")
+                    }
+                }
+            }
+            ops.yield(.feed(samples))
+        }
+    }
+
+    func reset() async {
+        state.withLock { s in if !s.busy { s.sittingOut = false } }
+        ops.yield(.reset)
+    }
+
+    /// Resumes the waiting feed with `ended`, once; false when it had already been answered.
+    @discardableResult
+    private static func answer(_ ended: Bool, state: OSAllocatedUnfairLock<State>) -> Bool {
+        let (waiter, timer) = state.withLock { s in
+            defer { s.waiter = nil; s.timer = nil }
+            return (s.waiter, s.timer)
+        }
+        timer?.cancel()
+        waiter?.resume(returning: ended)
+        return waiter != nil
     }
 }

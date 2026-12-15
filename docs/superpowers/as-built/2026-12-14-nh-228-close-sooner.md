@@ -29,7 +29,7 @@
   after that), each utterance starts from a reset, a pipeline stop that cancels a feed does not turn the model off,
   and a piece that only asks for a partial queues it before the model hears the piece, so the model's time never
   delays a partial. Its time on the audio loop, from the bench (`model time on the audio loop`): p50 7 ms, p95 9 ms,
-  max 15 ms per 64 ms piece; p50 28 ms, max 126 ms for an utterance's first call (its audio so far).
+  max 15 ms per 64 ms piece; p50 28 ms, max 124 ms for an utterance's first call (its audio so far).
 - **Voice heard again keeps an optional continuation waiting** (code review pass 3). The spec relied on the VAD's
   speech start, which an open segment never reports again, and the first version on a partial's words, which come a
   VAD chunk, a partial interval and a decode after the voice. `SpeechFrontEnd` (`PartialTranscripts.swift`, NH-227's
@@ -37,6 +37,16 @@
   and quiet (code review passes 3 and 4): voice after a command is held, or voice already on when its early pass is
   accepted, keeps it waiting for the words, and a partial still does the same. With `partialTranscripts` off nothing hears voice resume, so
   `EndpointPolicy.optionalContinuations` is off there and those commands wait the full silence, as before.
+- **The end-of-utterance rule also refuses words the guards hold** (security review pass 1). The spec excluded
+  destructive and asking-first commands; as first built, `click send` (a named-element click) and requests such as
+  "send bob a message …" or "quit slack" (the guards allow a verb the goal names) could close on the model. Now
+  `closesOnEndOfTurn` refuses any phrase that names a hard word or a guarded verb, parsed or not, anything the speaker
+  check guards (a Return, a send chord, emptying the Trash), and a macro with such a step. On the bench "delete the
+  old files" and "send a message to the team saying I'm running late" went back to the full wait (one more slow
+  command, 46 → 47).
+- **The audio loop waits at most 300 ms for the model** (`BoundedDetector`, security review pass 1): a later answer
+  counts as "not ended" and that utterance waits by silence, so a stuck or slow model call never holds up partials or
+  the stop check.
 - **The added pass needs a pause or early pass from the utterance's last ending,** and only in command mode. A
   partial that hears new voice after a pause pass clears it (code review pass 2: "make it … bigger" could otherwise
   add a pass before the final short pause), and outside command mode the merge buffer would reject the pass anyway,
@@ -72,27 +82,27 @@ known.
 | branch, model off | 474 | 83.3% | 7/68 | 55/251 | 0 | 1104 | 1251 | 1886 |
 | branch, model on (default) | 474 | 83.5% | 6/68 | 44/251 | 0 | 552 | 1028 | 1885 |
 | the same after merging NH-227 (68d4566) | 474 | 83.5% | 6/68 | 44/251 | 0 | 552 | 1025 | 1887 |
-| after code review (model on) | 474 | 83.5% | 6/68 | 46/251 | 0 | 552 | 1021 | 1886 |
+| after code and security review (model on) | 474 | 83.5% | 6/68 | 47/251 | 0 | 552 | 1026 | 1885 |
 
 Commands and task requests, ms from the end of speech to action:
 
-| Set | main p50 / p95 | model off p50 / p95 | model on p50 / p95 | after code review p50 / p95 |
+| Set | main p50 / p95 | model off p50 / p95 | model on p50 / p95 | after reviews p50 / p95 |
 |---|---|---|---|---|
-| commands (318 files) | 1140 / 1964 | 586 / 1875 | 594 / 1872 | 582 / 1874 |
-| task requests (40 files) | 1765 / 1907 | 1773 / 1904 | 1568 / 1892 | 1658 / 1886 |
+| commands (318 files) | 1140 / 1964 | 586 / 1875 | 594 / 1872 | 581 / 1870 |
+| task requests (40 files) | 1765 / 1907 | 1773 / 1904 | 1568 / 1892 | 1665 / 1889 |
 
 By family (correct commands waiting ≥ 1000 ms / correct; to-action p50):
 
-| Family | main | model off | after code review (model on) |
+| Family | main | model off | after reviews (model on) |
 |---|---|---|---|
-| per app | 25/25, 1758 | 4/25, 507 | 3/25, 501 |
-| volume | 6/9, 1261 | 0/9, 1100 | 0/9, 1018 |
-| site and search | 8/8, 1247 | 7/8, 1168 | 5/8, 1159 |
+| per app | 25/25, 1758 | 4/25, 507 | 3/25, 502 |
+| volume | 6/9, 1261 | 0/9, 1100 | 0/9, 1019 |
+| site and search | 8/8, 1247 | 7/8, 1168 | 5/8, 1158 |
 | click and numbers | 10/20, 601 | 6/21, 973 | 5/21, 967 |
 | overlay | 3/11, 536 | 0/11, 538 | 0/11, 526 |
-| media | 4/16, 528 | 2/16, 525 | 2/16, 489 |
-| rewrite | 3/3, 1699 | 3/3, 1694 | 2/3, 1694 |
-| text edit | 6/19, 459 | 6/19, 454 | 5/19, 454 |
+| media | 4/16, 528 | 2/16, 525 | 2/16, 490 |
+| rewrite | 3/3, 1699 | 3/3, 1694 | 2/3, 1693 |
+| text edit | 6/19, 459 | 6/19, 454 | 6/19, 453 |
 
 - **Pack phrases:** 21 of the 25 now close at the early close (about 1270 ms sooner each: no full silence, no merge
   hold); the four left are early passes that heard something else.
