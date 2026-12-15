@@ -59,6 +59,7 @@ private func read(_ path: String) -> Data {
 private func today() -> String {
     let f = ISO8601DateFormatter()
     f.formatOptions = [.withFullDate]
+    f.timeZone = .current
     return f.string(from: Date())
 }
 
