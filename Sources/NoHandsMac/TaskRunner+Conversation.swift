@@ -59,6 +59,8 @@ import NoHandsCore
         held = []
         terminal = nil
         stopped = failure != nil || ended != nil
+        // Only the new model's calls make the reply usable; acts that already ran keep it a step.
+        if !acted { valid = 0 }
     }
 
     func answer(_ id: String, _ text: String, error: Bool = false) {
@@ -183,6 +185,8 @@ extension TaskRunner {
             let names = routes == nil ? [:] : labels.mapValues(\.title)
             // A reply with no usable call is a bad reply (NH-194): nothing ran; two in a row end the task.
             if turn.valid == 0 {
+                // Asked again on the same terms: a claimed `done` still waits for its confirmation.
+                claimed = confirming
                 badReplies += 1
                 if badReplies >= Self.maxBadReplies { return .ended(await finish(.failed(PipelineText.didntCatch))) }
                 if n >= maxSteps { return .ended(await finish(.stuck(Self.stepLimit))) }

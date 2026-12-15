@@ -131,14 +131,18 @@ private let done = (name: "done", input: #"{"summary":"Typed both"}"#)
 @MainActor @Test func aConfirmTurnThatDoesNotConfirmRunsItsActionsAndPastTheCapRunsNothing() async {
     let typeC = (name: "act", input: #"{"kind":"type_text","text":"gamma"}"#)
     let ask = (name: "ask_user", input: #"{"question":"Which one?"}"#)
-    // (step cap, the reply to the claim, what was typed, outcome)
-    let table: [(Int, [(name: String, input: String)], [String], TaskOutcome)] = [
-        (5, [typeC, done], ["type:alpha", "type:gamma"], .done("Typed both")),   // a different action: it runs
-        (1, [typeC, done], ["type:alpha"], .stuck(TaskRunner.stepLimit)),        // past the cap nothing new runs
-        (1, [ask], ["type:alpha"], .stuck(TaskRunner.stepLimit)),                // ...and nothing is asked
+    let textOnly = ScriptedClaude.Reply.raw([#"data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":"Hmm."}}"#,
+                                             #"data: {"type":"content_block_stop","index":0}"#,
+                                             #"data: {"type":"message_delta","delta":{"stop_reason":"end_turn"}}"#, #"data: {"type":"message_stop"}"#])
+    // (step cap, the replies after the claim, what was typed, outcome)
+    let table: [(Int, [ScriptedClaude.Reply], [String], TaskOutcome)] = [
+        (5, [.calls([typeC, done]), .calls([done])], ["type:alpha", "type:gamma"], .done("Typed both")),   // a different action runs
+        (1, [.calls([typeC, done])], ["type:alpha"], .stuck(TaskRunner.stepLimit)),        // past the cap nothing new runs
+        (1, [.calls([ask])], ["type:alpha"], .stuck(TaskRunner.stepLimit)),                // ...and nothing is asked
+        (5, [textOnly, .calls([typeA, done])], ["type:alpha"], .done("Typed both")),       // a bad reply keeps the claim
     ]
-    for (cap, second, typed, outcome) in table {
-        let claude = ScriptedClaude([.calls([typeA, done]), .calls(second), .calls([done])])
+    for (cap, after, typed, outcome) in table {
+        let claude = ScriptedClaude([.calls([typeA, done])] + after)
         let input = FakeInput()
         #expect(await runner(claude, input: input, confirmDone: true, maxSteps: cap).run(goal: "type alpha", mode: .command) == outcome)
         #expect(input.calls.filter { $0.hasPrefix("type:") } == typed, "cap \(cap)")
