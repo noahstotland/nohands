@@ -82,7 +82,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
     /// a task request at the short pause or the early close when it hears the speaker finish (NH-228). Never a
     /// destructive command, never in dictation. Ignored when `partialTranscripts` is false; if the model can't load,
     /// the waits are as without it.
-    public var endOfTurnModel: Bool = false
+    public var endOfTurnModel: Bool = true
     /// Speaker verification (NH-220), used only once a voice is enrolled: the score against the voice print (cosine,
     /// 0 to 1) an utterance needs to act. `speakerShortThreshold` is the lower bar for under a second of speech, where
     /// scores are lower; `speakerConfidentThreshold` the bar for commands that close, delete, send, lock or ask first.

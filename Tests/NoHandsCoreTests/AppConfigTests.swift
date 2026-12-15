@@ -169,8 +169,8 @@ import Foundation
     }
 }
 
-@Test func endOfTurnModelIsOffUnlessSetToTrue() throws {
-    for (json, on) in [(nil, false), (#"{"endOfTurnModel":true}"#, true), (#"{"endOfTurnModel":"yes"}"#, false)] {
+@Test func endOfTurnModelIsOnUnlessSetToFalse() throws {
+    for (json, on) in [(nil, true), (#"{"endOfTurnModel":false}"#, false), (#"{"endOfTurnModel":"no"}"#, true)] {
         #expect(try AppConfig.load(from: json.map { Data($0.utf8) }, environment: [:]).endOfTurnModel == on, "\(json ?? "nil")")
     }
 }
