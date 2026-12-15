@@ -224,7 +224,10 @@ public struct CommandGrammar: Sendable {
             hit.kind = .canonical
             return hit
         }
-        return stop ? nil : approximate(folded, frontmost: bundleID, textFocused: textFocused)
+        // Words after a verbatim lead ("select …", "spell …") are the user's own: never guessed at.
+        let leadLength = CommandCanonical.verbatimLeadLength(Self.normalize(folded))
+        guard !stop, leadLength == 0 || Self.normalize(folded).count == leadLength else { return nil }
+        return approximate(folded, frontmost: bundleID, textFocused: textFocused)
     }
 
     func matchRules(_ transcript: String, frontmost bundleID: String?, textFocused: Bool, stop: Bool) -> GrammarMatch? {

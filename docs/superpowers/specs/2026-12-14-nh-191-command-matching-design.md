@@ -26,8 +26,8 @@ This change fixes that at the text level, in pure Core code with table tests:
   - hesitations anywhere: `uh`, `um`, `umm`, `uhm`, `er`, `erm`, `ah`, `hmm`, `mm`;
   - a leading run of `okay`, `ok`, `please`, `so`, `now`, `just`, `alright`;
   - a trailing `please`, `thanks`, `thank you`.
-  After a lead that takes the user's own words (`type`, `spell`, `select`, `delete`, `replace`, `go before`, `go after`, `find`, `search`, `menu`, `translate`, `rewrite`, `say`) only the leading run is dropped: typed words are the user's, `spell` must fail whole on a bad token, and `go after thanks` looks for "thanks". If tidying would leave nothing, the transcript is kept.
-- `fold(_ transcript: String) -> String`: the matching form of a tidy transcript: lowercased; diacritics folded (`é` to `e`); ASR punctuation (`.,!?;"`) dropped; a hyphen, en or em dash, or colon between two word characters becomes a space (`Right-click`, `page-down`, `Command-S`, `wi-fi`); then the compound table rewrites whole-word runs to the grammar's spelling: `fullscreen` to `full screen`, `screen shot` to `screenshot`, `back space` to `backspace`, `pageup`/`pagedown` to `page up`/`page down`, `doubleclick`/`rightclick` to `double click`/`right click`, `left click` to `click`, `un mute`/`un do`/`re do` to `unmute`/`undo`/`redo`, `spot light` to `spotlight`, `lockscreen` to `lock screen`, `nevermind` to `never mind`.
+  After `click` or `scroll` only a closing `please` is dropped (`click no thanks`). After a lead that takes the user's own words (`type`, `spell`, `select`, `delete`, `replace`, `go before`, `go after`, `find`, `search`, `menu`, `translate`, `rewrite`, `say`) only the leading run is dropped, and the approximate pass never runs: typed words are the user's, `spell` must fail whole on a bad token, and `go after thanks` looks for "thanks". If tidying would leave nothing, the transcript is kept.
+- `fold(_ transcript: String) -> String`: the matching form of a tidy transcript (after a lead that takes the user's words, `type`, `spell`, `go to`, `search` and the like, only the lead is folded, so `Type: café` types `café` and `spell kilo é` still fails): lowercased; diacritics folded (`é` to `e`); ASR punctuation (`.,!?;"`) dropped; a hyphen, en or em dash, or colon between two word characters becomes a space (`Right-click`, `page-down`, `Command-S`, `wi-fi`); then the compound table rewrites whole-word runs to the grammar's spelling: `fullscreen` to `full screen`, `screen shot` to `screenshot`, `back space` to `backspace`, `pageup`/`pagedown` to `page up`/`page down`, `doubleclick`/`rightclick` to `double click`/`right click`, `left click` to `click`, `un mute`/`un do`/`re do` to `unmute`/`undo`/`redo`, `spot light` to `spotlight`, `lockscreen` to `lock screen`, `nevermind` to `never mind`.
 
 ### 2. The grammar uses it (`CommandGrammar.swift`)
 
@@ -65,7 +65,7 @@ Never approximated:
 
 - a stop phrase (`StopWords.isStop`), and a transcript that ends on a function word (`the`, `to`, `and`, … from `UtteranceMerger.functionWords`);
 - a whole-phrase match when the words hold a number (digits or a number word, not a homophone such as `to`): `volume up 11` is out of range, not `volume up`, and stays the model's;
-- a candidate that is destructive or hard to undo: any action `ShortcutGuard.blocked(_, goal: "")` refuses (command-W, command-Q, `close_app`, close or quit menu items); a phrase whose words name an irreversible verb (`IrreversibleGuard.namesVerb`: send, delete, remove, pay, …); a phrase with `close`, `quit`, `delete`, `remove`, `trash`, `clear`, `erase`, `empty`, `lock`, `kill`, `interrupt`, `archive`, `junk` or `mark`; any `Asks first` phrase (global or pack); actions that delete text or press Delete or Forward Delete, cut, lock the screen, empty the trash, close other tabs, change the mode, or hold the mouse button.
+- a candidate that is destructive or hard to undo: one that presses Return or Space (they press the focused button, and Return is what Slack's asks-first `send` does), one whose actions equal an `Asks first` phrase's actions in the front app or globally, any action `ShortcutGuard.blocked(_, goal: "")` refuses (command-W, command-Q, `close_app`, close or quit menu items); a phrase whose words name an irreversible verb (`IrreversibleGuard.namesVerb`: send, delete, remove, pay, …); a phrase with `close`, `quit`, `delete`, `remove`, `trash`, `clear`, `erase`, `empty`, `lock`, `kill`, `interrupt`, `archive`, `junk` or `mark`; any `Asks first` phrase (global or pack); actions that delete text or press Delete or Forward Delete, cut, lock the screen, empty the trash, close other tabs, change the mode, or hold the mouse button.
 
 Dictation never reaches it: `ModeMachine` only calls `match` in command mode, and dictation keeps its own exact checks.
 
@@ -87,9 +87,9 @@ If the name ends in a role word (`button`, `link`, `field`, `checkbox`, `icon`) 
 
 On top of today's phrases and the stop-words-plus-fillers rule:
 
-- `stop` or `stopped` followed by up to three more words, after optional leading fillers (`um`, `uh`, `oh`, `no`, `wait`, `please`, `ok`, `okay`, `just`, `hey`, `so`): `stop doing that`, `stop right now`, `stop everything`, `just stop`, `hey stop`, `stopped`.
+- `stop` or `stopped`, after optional leading `um`, `uh`, `oh`, `no`, `wait`, `please`, `ok`, `okay`, `just`, `hey`, `so`, followed by up to three words from a short list: `doing`, `that`, `this`, `it`, `everything`, `all`, `right`, `now`, `there`, `please`, `the`, `task`, `stop`, `already`, `immediately`, `talking`, `moving` (`stop doing that`, `stop right now`, `stop everything`, `just stop`, `hey stop`, `stopped`).
 - `no no no` (three or more `no` and nothing else).
-- Not a stop, so they keep their own meanings: `stop` followed (after an optional `the`, `my` or `this`) by `dictating`, `dictation`, `listening`, `music`, `video`, `song`, `playing`, `playback`, `recording`, `sharing`, `screen`, `spoken` or `feedback`. Four or more words after `stop` is not a stop either (`stop it now and click save`).
+- Any other word after `stop` gives it its own object, so `stop dictating`, `stop listening`, `stop the music`, `stop the timer` keep their meanings, and so does conversation (`it stopped working`, `stop by later`). Four or more words after `stop` is not a stop either (`stop it now and click save`).
 
 The pipeline already releases a stop alone and never merges it; nothing there changes.
 
@@ -118,8 +118,7 @@ The pipeline already releases a stop alone and never merges it; nothing there ch
 - **An ambiguous near name fails in `TargetResolver` with a hint** instead of guessing, but `find(named:)` still lets prefix and contains try, so names that matched before keep matching.
 - **Destructive phrases are rivals, not just left out.** Leaving them out would pass a near miss of `close tab` or `send message` on to the next closest phrase; keeping them in and refusing when one is closest is safer and is what the destructive walk checks.
 - **A number blocks the whole-phrase near match.** Out-of-range counts (`volume up 11`, `skip ahead 601 seconds`) are pinned to go to the model; dropping the number to reach `volume up` would be wrong.
-- **`stop` + three words, not `cancel` + three words.** "cancel the subscription" during a task is more likely a new request than a stop.
-- **New stop exceptions** (`spoken`, `feedback`, `screen`, `recording`, `sharing`, …) beyond the ticket's three: phrases with an object that is not the task keep going to the grammar or the model.
+- **`stop` + three words from a list, not any three words, and not `cancel` + three words.** Any word after `stop` (`stop the timer`, `stop youtube`) would turn requests the model handled into stops that, with no task running, do nothing; it would also make installed pack phrases such as `stop timer` reserved and drop their whole pack on load. "cancel the subscription" during a task is more likely a new request than a stop.
 
 ## Testing
 

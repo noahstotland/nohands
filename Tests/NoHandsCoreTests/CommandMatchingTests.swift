@@ -21,12 +21,15 @@ private func click(_ t: ClickTarget, _ b: MouseButton = .left, _ n: Int = 1) -> 
         ("Okay, go back please.", chord(.leftBracket, [.command]), .exact), ("so next tab thank you", chord(.tab, [.control]), .exact),
         // Kept: a typed payload keeps its hyphen, accent and fillers; a phrase edit keeps a trailing "thanks".
         ("type well-known café um", [.typeText("Well-known café um")], .exact),
+        ("Type: café well-known", [.typeText("Café well-known")], .canonical),
+        ("click no thanks", click(.element(named: "no thanks")), .exact),
     ]
     for (said, actions, kind) in table {
         let m = grammar.match(said)
         #expect(m?.actions == actions, "\(said)")
         #expect(m?.kind == kind, "\(said)")
     }
+    #expect(grammar.match("spell kilo é") == nil)   // a bad letter still fails the whole phrase
 }
 
 @Test func clickPhrasingReachesTheSameTarget() {
@@ -84,6 +87,10 @@ private func click(_ t: ClickTarget, _ b: MouseButton = .left, _ n: Int = 1) -> 
     }
     // Closest to an asks-first phrase ("send message"): refused, not passed on to the next closest ("sent messages").
     #expect(grammar.match("sent message", frontmost: "com.apple.mail") == nil)
+    // Return sends in Slack (its asks-first "send"): a near miss of "enter" never presses it.
+    for said in ["under", "center", "inter", "returns"] {
+        #expect(grammar.match(said, frontmost: "com.tinyspeck.slackmacgap")?.kind.isApproximate != true, "\(said)")
+    }
 }
 
 /// Every one-letter neighbour (drop, swap, change, insert) of every destructive phrase: no near miss reaches a
@@ -104,7 +111,8 @@ private func click(_ t: ClickTarget, _ b: MouseButton = .left, _ n: Int = 1) -> 
     func destructive(_ actions: [Action]) -> Bool {
         ShortcutGuard.blocked(actions, goal: "") != nil || actions.contains { action in
             switch action {
-            case .pressKey(let c): return [.delete, .forwardDelete].contains(c.key) || (c.key == .x && c.modifiers.contains(.command))
+            case .pressKey(let c):
+                return [.delete, .forwardDelete, .return, .space].contains(c.key) || (c.key == .x && c.modifiers.contains(.command))
             case .system(.lockScreen), .system(.emptyTrash), .setMode, .pressMouse, .editText, .closeOtherTabs: return true
             default: return false
             }

@@ -7,24 +7,25 @@ public enum StopWords {
         "never mind", "nevermind", "abort", "halt", "stop the task",
     ]
     /// Words that make a phrase a stop on their own.
-    private static let stopTokens: Set<String> = ["stop", "stopped", "cancel", "nevermind", "abort", "halt"]
+    private static let stopTokens: Set<String> = ["stop", "cancel", "nevermind", "abort", "halt"]
     /// Words that may surround stop words without changing the meaning ("um stop", "no stop", "stop stop it").
     private static let fillerTokens: Set<String> = [
-        "um", "uh", "er", "oh", "no", "wait", "please", "ok", "okay", "now", "it", "that", "the", "task", "just", "hey", "so",
+        "um", "uh", "er", "oh", "no", "wait", "please", "ok", "okay", "now", "it", "that", "the", "task",
     ]
-    /// Words after "stop" (past an optional "the", "my" or "this") that give it an object other than the task:
-    /// "stop dictating", "stop listening", "stop the music" keep their own meanings.
-    private static let ownMeanings: Set<String> = [
-        "dictating", "dictation", "listening", "music", "video", "song", "playing", "playback", "recording", "sharing",
-        "screen", "spoken", "feedback",
+    /// Words that may come before "stop" or "stopped" ("just stop", "hey stop").
+    private static let leadTokens: Set<String> = ["um", "uh", "er", "oh", "no", "wait", "please", "ok", "okay", "just", "hey", "so"]
+    /// Words that may follow "stop" or "stopped" in a stop ("stop doing that", "stop everything", "stop right now").
+    /// Any other word gives "stop" its own object ("stop dictating", "stop the music", "stop the timer").
+    private static let afterStopTokens: Set<String> = [
+        "doing", "that", "this", "it", "everything", "all", "right", "now", "there", "please", "the", "task", "stop",
+        "already", "immediately", "talking", "moving",
     ]
-    /// How many words may follow "stop" in a stop ("stop doing that right" is three).
     private static let maxWordsAfterStop = 3
 
     /// An exact stop phrase; a phrase made only of stop words and fillers with at least one stop word ("Stop, stop!",
-    /// "no stop", "um stop"); "no no no"; or, after optional fillers, "stop" or "stopped" and at most three more words
-    /// ("stop doing that", "just stop", "stop everything") unless they give it another object ("stop dictating", "stop
-    /// the music", "stop listening").
+    /// "no stop", "um stop"); "no no no"; or, after "just", "hey" and the like, "stop" or "stopped" and at most three of
+    /// `afterStopTokens` ("stop doing that", "stop everything", "stopped"). "stop dictating", "stop the music" and
+    /// "it stopped working" are not stops.
     public static func isStop(_ transcript: String) -> Bool {
         let phrase = CommandGrammar.normalize(transcript).joined(separator: " ")
         if phrases.contains(phrase) { return true }
@@ -33,12 +34,10 @@ public enum StopWords {
             return true
         }
         if tokens.count >= 3, tokens.allSatisfy({ $0 == "no" }) { return true }
-        let rest = tokens.drop(while: fillerTokens.contains)
+        let rest = tokens.drop(while: leadTokens.contains)
         guard let first = rest.first, first == "stop" || first == "stopped" else { return false }
         let after = rest.dropFirst()
-        guard after.count <= maxWordsAfterStop else { return false }
-        let object = after.drop(while: { ["the", "my", "this"].contains($0) }).first
-        return object.map { !ownMeanings.contains($0) } ?? true
+        return after.count <= maxWordsAfterStop && after.allSatisfy(afterStopTokens.contains)
     }
 }
 

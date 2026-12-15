@@ -21,7 +21,8 @@ extension CommandGrammar {
     ]
 
     /// Whether a near miss may reach this phrase: not one that asks first, names a hard word or an irreversible verb,
-    /// or does something the shortcut guard refuses, deletes, locks, or changes a held state (mode, mouse button).
+    /// or does something the shortcut guard refuses, presses Return or Space, deletes, locks, or changes a held state
+    /// (mode, mouse button).
     static func allowsNear(_ phrase: String, _ actions: [Action], asksFirst: Bool) -> Bool {
         let words = phrase.split(separator: " ").map(String.init)
         guard !asksFirst, !actions.isEmpty, hardWords.isDisjoint(with: words), !IrreversibleGuard.namesVerb(words),
@@ -29,7 +30,8 @@ extension CommandGrammar {
         return actions.allSatisfy { action in
             switch action {
             case .pressKey(let chord):
-                return chord.key != .delete && chord.key != .forwardDelete && !(chord.key == .x && chord.modifiers.contains(.command))
+                // Return and Space press the focused button or send ("under" must not send a Slack message).
+                return ![.delete, .forwardDelete, .return, .space].contains(chord.key) && !(chord.key == .x && chord.modifiers.contains(.command))
             case .system(let command):
                 switch command {
                 case .lockScreen, .emptyTrash: return false
@@ -69,6 +71,13 @@ extension CommandGrammar {
         return (packs.phrases(for: bundleID) ?? [:]).map { NearMatch.Candidate(phrase: $0.key, payload: $0.value) }
     }
 
+    /// What the phrases that ask first do, globally and in the front app's pack.
+    private func askFirstActions(_ bundleID: String?) -> [[Action]] {
+        let global = Self.confirmed.compactMap { Self.exact[$0] }
+        guard let bundleID, let pack = packs.phrases(for: bundleID) else { return global }
+        return global + packs.confirms(for: bundleID).compactMap { pack[$0] }
+    }
+
     static let numberHeadCandidates = numberHeads.map { NearMatch.Candidate(phrase: $0, payload: $0) }
 
     func approximate(_ folded: String, frontmost bundleID: String?, textFocused: Bool) -> GrammarMatch? {
@@ -77,10 +86,11 @@ extension CommandGrammar {
         let heard = tokens.joined(separator: " ")
         // A number is never part of a near miss of a whole phrase: "volume up 11" is out of range, not "volume up".
         let hasNumber = tokens.contains { NumberWords.isNumeral($0) }
-        /// The phrase's own match, when a near miss may reach it.
+        /// The phrase's own match, when a near miss may reach it: never the actions of a phrase that asks first.
         func resolve(_ phrase: String, as nearPhrase: String) -> GrammarMatch? {
             guard var hit = matchRules(phrase, frontmost: bundleID, textFocused: textFocused, stop: false),
-                  Self.allowsNear(nearPhrase, hit.actions, asksFirst: hit.confirm != nil) else { return nil }
+                  Self.allowsNear(nearPhrase, hit.actions, asksFirst: hit.confirm != nil),
+                  !askFirstActions(bundleID).contains(hit.actions) else { return nil }
             hit.kind = .approximate(phrase: phrase)
             return hit
         }
