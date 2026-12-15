@@ -61,10 +61,13 @@ public struct AttentionGate: Sendable, Equatable {
         }
     }
 
-    /// A stop phrase, bare or addressed ("stop", "computer, stop"). Never depends on the gate being on.
-    public func isStop(_ transcript: String) -> Bool {
-        if StopWords.isStop(transcript) { return true }
-        if case .addressed(let rest) = check(transcript) { return StopWords.isStop(rest) }
+    /// A stop phrase, bare or addressed ("stop", "computer, stop"). Never depends on the gate being on. `busy`: a task
+    /// runs or NoHands is speaking, so a near miss of a stop phrase counts too (`StopWords.isStop`).
+    public func isStop(_ transcript: String) -> Bool { isStop(transcript, busy: false) }
+
+    public func isStop(_ transcript: String, busy: Bool) -> Bool {
+        if StopWords.isStop(transcript, busy: busy) { return true }
+        if case .addressed(let rest) = check(transcript) { return StopWords.isStop(rest, busy: busy) }
         return false
     }
 }

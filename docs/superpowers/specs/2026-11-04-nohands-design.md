@@ -30,7 +30,7 @@ The menu bar shows `CMD` / `DICT` / `ZZZ`. The menu has Start at Login, Status B
 
 ## 5. Command grammar and dictation
 
-Input is tidied first (hesitations, a leading "okay"/"so"/"please" and a closing "please"/"thanks" dropped), then lowercased and stripped of `.,!?`; if that fails, a folded form (hyphens, accents, compound spellings) is tried, then in command mode a near miss of one phrase (NH-191, `docs/voice-commands.md`). In a number slot "won" means 1, "to"/"too"/"tu" mean 2, "for"/"fore" mean 4 and "ate" means 8.
+Input is tidied first (hesitations, a leading "okay"/"so"/"please" and a closing "please"/"thanks" dropped), then lowercased and stripped of `.,!?`; a lone hesitation or backchannel sound (`hmm`, `uh huh`) matches nothing; if the tidy words fail, a folded form (hyphens, accents, compounds joined or split to the phrase table's spelling) is tried, then a first verb written with `-ed` or `-s` in its base form as a guess, then in command mode a near miss of one phrase (NH-191, NH-214, `docs/voice-commands.md`). In a number slot "won" means 1, "to"/"too"/"tu" mean 2, "for"/"fore" mean 4 and "ate" means 8.
 
 | Phrase | Action |
 |---|---|
