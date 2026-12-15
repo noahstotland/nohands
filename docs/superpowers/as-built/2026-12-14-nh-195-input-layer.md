@@ -6,5 +6,12 @@
 
 ## Differs from the spec
 
-- The spec says a scroll moves the pointer into the focused window when it is outside it. As built, the pointer is not moved while NoHands holds a mouse button (`hold click`, a drag), because that move would drag; the scroll then goes where the pointer is, as before. `InputSynthesizing` gained `isHoldingButton()` for this.
-- The spec's `UserTakeover.detect(_:own:start:)` takes a `TakeoverStart` (the watch's start time and pointer), not two separate values.
+- **Scroll aim.** The spec moves the pointer into the focused window before every scroll. As built, only a task's model step does (the executor's `pressGuard` is set), and never while NoHands holds a mouse button (the move would drag). A spoken `scroll down` scrolls where the pointer is, as before. `InputSynthesizing` gained `isHoldingButton()`.
+- **Which walker rechecks a click.** The spec rechecks through `ax`, then `mediaAX`. As built, a click is rechecked only through the walker that issued the element: a step's label through the new `labelWalker` init parameter (the task loop's `taskAX`, passed by `AppDelegate`; nil, as in the CLI, leaves label clicks unchecked), an overlay number or a named element through `ax`.
+- **Following a moved element.** The spec accepts a handle whose frame or title still matches. As built, a changed frame is accepted only when no other element the step chose among has the same role and title (`ClickCheck.mayFollowMove`); otherwise the frame must be unchanged, so one of several "Reply" buttons is never taken for another.
+- **The aim after a key press.** The spec clears the aim after a command or control shortcut. As built, every `pressKey` clears it (Return in a launcher, an option-space hotkey can bring another app forward too).
+- **Return and Tab inside typed text.** A piece containing a Return or Tab may move the focus on purpose, so the focused element is read anew after it (the app check stays).
+- **Own-input log.** `OwnInput.record(_:now:)` with `OwnPost` records posts. A mouse-button up is not recorded (the clock read is time since the last down), so a drag or held click is never taken for the user's. agent-desktop actions (`ActionExecutor.act(_:_:)` around every `harness.act`) record an open span while they run and its end with the pointer's new place, so input agent-desktop posts from its own process is NoHands's.
+- **Takeover stop.** Before stopping the task, a takeover lets go of a mouse button a step left held, as a spoken stop does.
+- **Cancel during a glide** ends the step `cancelled` instead of "couldn't post input event".
+- `UserTakeover.detect(_:own:start:)` takes a `TakeoverStart` (the watch's start time and pointer).
