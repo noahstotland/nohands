@@ -88,8 +88,10 @@ One entry per phrase, about 175 phrases:
 ### 4. `EndpointReplay` (small additive change in `Sources/NoHandsMac/EndpointReplay.swift`)
 
 - New parameters with defaults that keep today's behaviour: `mode` (the merge buffer's mode), `realTime` (when
-  false, no pacing, an unbounded job queue, and after the last chunk it waits up to the unfinished merge window for
-  a held transcript to be released), `trueEnd` (overrides the RMS estimate).
+  false, no pacing and an unbounded job queue), `trueEnd` (overrides the RMS estimate).
+- After the last chunk, in both modes, it waits (up to the unfinished merge window) for a transcript still held in
+  the merge window to be released, instead of dropping it. `bench` and `endpoint-test` then see that release too;
+  their text is unchanged.
 - New report fields: `holdMs`, `asrTotalMs`, `audioSeconds`.
 
 ### 5. Recording a real voice: `nohands-cli record-corpus <dir> [--phrases <file>] [--only <expect>]`
@@ -125,6 +127,9 @@ points to the speech corpus. `.gitignore` ignores `speech-corpus/` folders.
   drift while another ticket changes the grammar, and the brief says the bench must measure whatever is on `main`.
   The phrase list keeps an explicit `expect` kind, and an entry whose text no longer matches it is reported as
   `invalid`, not scored.
+- **A distractor is always scored.** One whose own words run a command (a bare "right" said in passing, "click
+  clack goes the train") is a false trigger whatever the recognizer hears, so it counts as a false accept rather
+  than `invalid`. Such phrases are kept in their own family (`command word`) so the table shows them apart.
 - **A distractor sent to the model is not a false accept.** With the attention word off every utterance the
   grammar leaves goes to the model, by design. The bench counts a false accept only when a distractor runs a
   grammar command or a stop, and reports the share of distractors sent to the model as its own number.

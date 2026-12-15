@@ -1,0 +1,132 @@
+import Foundation
+import NoHandsCore
+import NoHandsMac
+
+// `speech-bench <dir> [--real-time] [--json <file>] [--user-config] [--verbose]`: replays every file of a corpus
+// folder through the app's speech path (VAD, early close, recognizer, vocabulary, merge window, stop check, mode
+// machine, grammar), scores it against the manifest and prints the tables. Executes nothing and calls no model.
+
+func speechBench(_ args: [String]) async -> Int32 {
+    guard let dir = args.first else { usage() }
+    var realTime = false, userConfig = false, verbose = false
+    var jsonPath = (dir as NSString).appendingPathComponent("speech-bench.json")
+    var rest = Array(args.dropFirst())
+    while let flag = rest.first {
+        rest.removeFirst()
+        switch flag {
+        case "--real-time": realTime = true
+        case "--user-config": userConfig = true
+        case "--verbose": verbose = true
+        case "--json": guard !rest.isEmpty else { usage() }; jsonPath = rest.removeFirst()
+        default: usage()
+        }
+    }
+    let entries: [SpeechCorpusEntry]
+    do { entries = try loadManifest(dir) } catch {
+        fail("speech-bench: no readable manifest.json in \(dir) (\(error.localizedDescription)); run scripts/make-speech-corpus.sh \(dir)")
+    }
+    guard !entries.isEmpty else { fail("speech-bench: \(dir)/manifest.json lists no files") }
+
+    var config: AppConfig
+    do { config = userConfig ? try loadConfig() : try AppConfig.load(from: nil, environment: [:]) } catch {
+        fail("speech-bench: can't read the config: \(error)")
+    }
+    config.attentionWord = ""   // the corpus does not start with the attention word
+    let grammar = CommandGrammar(config: config.grammarConfig)
+    for warning in phraseMismatches(entries.map(\.phrase), grammar: grammar) { print("invalid: \(warning)") }
+
+    let asr: ParakeetTranscriber
+    let t0 = ContinuousClock.now
+    do {
+        asr = try await ParakeetTranscriber(version: config.asrModelVersion)
+        for _ in 0..<2 { _ = try await asr.transcribe([Float](repeating: 0, count: 16_000)) }   // the first two runs are cold
+    } catch { fail("speech-bench: can't load the speech model: \(error)") }
+    print("files=\(entries.count) asr=\(config.asrModelVersion) silenceMs=\(config.silenceMs) earlySilenceMs=\(config.earlySilenceMs) "
+          + "mergeWindowMs=\(config.mergeWindowMs) mode=\(realTime ? "real-time" : "fast") config=\(userConfig ? "user" : "defaults") "
+          + "load=\(ms(t0.duration(to: .now)))ms")
+
+    let started = ContinuousClock.now
+    var results: [SpeechResult] = []
+    for (n, entry) in entries.enumerated() {
+        let path = (dir as NSString).appendingPathComponent(entry.file)
+        let mode = entry.mode ?? .command
+        func outcomes(_ texts: [String]) -> [SpeechOutcome] {
+            SpeechBench.outcomes(texts, mode: mode, after: entry.after ?? [], frontmost: entry.app,
+                                 focused: entry.focused ?? false, grammar: grammar)
+        }
+        var heard: [String] = []
+        var report: EndpointReplay.Report?
+        do {
+            let samples = try loadSamples16k(path: path)
+            report = try await EndpointReplay.run(samples: samples, config: config, transcriber: asr, mode: mode,
+                                                  realTime: realTime, trueEnd: entry.speechEnd)
+            heard = report?.emitted ?? []
+        } catch {
+            print("\(entry.file): can't replay (\(error.localizedDescription)); scored as nothing heard")
+        }
+        let got = outcomes(heard)
+        let verdict = SpeechBench.verdict(expect: entry.expect, reference: outcomes([entry.text]), heard: got)
+        let heardText = heard.joined(separator: " ")
+        let wer = SpeechScore.wordErrors(reference: entry.text, hypothesis: heardText)
+        var total: Double?
+        if !heard.isEmpty, let lag = report?.speechEndLagMs, let asrMs = report?.asrMs {
+            total = lag + asrMs + (report?.holdMs ?? 0)
+        }
+        let result = SpeechResult(
+            file: entry.file, text: entry.text, expect: entry.expect, family: entry.family, voice: entry.voice,
+            rate: entry.rate, snr: entry.snr, heard: heardText,
+            outcome: got.filter { $0 != .nothing }.map(\.description).joined(separator: ", "),
+            verdict: verdict, toModel: got.contains(.model), wordErrors: wer.errors, words: wer.words,
+            endpointMs: report?.speechEndLagMs, asrMs: report?.asrMs, holdMs: report?.holdMs, totalMs: total,
+            asrTotalMs: report?.asrTotalMs ?? 0, audioSeconds: report?.audioSeconds ?? 0)
+        results.append(result)
+        if verbose || verdict != .correct {
+            print("\(verdict.rawValue.uppercased()) \(entry.file) said \"\(entry.text)\" heard \"\(sanitized(heardText))\""
+                  + " -> \(result.outcome.isEmpty ? "nothing" : result.outcome)")
+        }
+        if (n + 1) % 50 == 0 { print("... \(n + 1)/\(entries.count)") }
+    }
+
+    let report = SpeechBenchReport(
+        settings: .init(asrModel: config.asrModelVersion, silenceMs: config.silenceMs, earlySilenceMs: config.earlySilenceMs,
+                        mergeWindowMs: config.mergeWindowMs, mergeWindowUnfinishedMs: config.mergeWindowUnfinishedMs,
+                        realTime: realTime, userConfig: userConfig),
+        results: results)
+    print("")
+    for grouping in SpeechBenchReport.groupings {
+        printTable(grouping.name, rows: SpeechTally.grouped(results, by: grouping.key))
+    }
+    printTable("overall", rows: [("all", report.overall)])
+    func p(_ v: Double?) -> String { LatencyStats.format(v) }
+    print("end of speech to action = endpoint (audio time) + recognizer (compute) + merge hold")
+    print("endpoint   p50=\(p(report.endpointP50Ms)) p95=\(p(report.endpointP95Ms))")
+    print("recognizer p50=\(p(report.asrP50Ms)) p95=\(p(report.asrP95Ms))  real-time factor \(report.realTimeFactor.map { String(format: "%.3f", $0) } ?? "n/a")")
+    print("merge hold p50=\(p(report.holdP50Ms)) p95=\(p(report.holdP95Ms))")
+    print("ran \(results.count) files in \(ms(started.duration(to: .now)) / 1000)s")
+
+    do {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try encoder.encode(report).write(to: URL(fileURLWithPath: jsonPath), options: .atomic)
+        print("wrote \(jsonPath)")
+    } catch {
+        fail("speech-bench: can't write \(jsonPath): \(error.localizedDescription)")
+    }
+    return 0
+}
+
+private func printTable(_ title: String, rows: [(key: String, tally: SpeechTally)]) {
+    func pct(_ v: Double?) -> String { v.map { String(format: "%.1f%%", $0 * 100) } ?? "-" }
+    func cell(_ s: String, _ width: Int) -> String { s.count >= width ? s + " " : s.padding(toLength: width, withPad: " ", startingAt: 0) }
+    let width = max(title.count, rows.map(\.key.count).max() ?? 0) + 2
+    print(cell("by \(title)", width + 3) + cell("files", 7) + cell("accuracy", 10) + cell("false acc", 11)
+          + cell("to model", 10) + cell("WER", 8) + cell("p50", 8) + "p95")
+    for (key, t) in rows {
+        let falseAccepts = t.distractors == 0 ? "-" : "\(t.falseAccepts)/\(t.distractors)"
+        let toModel = t.commands == 0 ? "-" : pct(t.modelShare)
+        print("   " + cell(key, width) + cell("\(t.files)", 7) + cell(pct(t.accuracy), 10) + cell(falseAccepts, 11)
+              + cell(toModel, 10) + cell(pct(t.wordErrorRate), 8) + cell(LatencyStats.format(t.totalP50Ms), 8)
+              + LatencyStats.format(t.totalP95Ms))
+    }
+    print("")
+}

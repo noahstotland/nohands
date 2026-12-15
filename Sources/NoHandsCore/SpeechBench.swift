@@ -127,6 +127,7 @@ public enum SpeechVerdict: String, Codable, Sendable, CaseIterable {
     /// A distractor ran a grammar command or a stop.
     case falseAccept = "false accept"
     /// The entry's own text does not do what `expect` says (the grammar changed, or the entry is wrong). Not scored.
+    /// Never given to a distractor.
     case invalid
 }
 
@@ -156,10 +157,8 @@ public enum SpeechBench {
     public static func verdict(expect: SpeechExpect, reference: [SpeechOutcome], heard: [SpeechOutcome]) -> SpeechVerdict {
         let ref = reference.filter { $0 != .nothing }
         let acted = heard.filter { $0 != .nothing }
-        if expect == .nothing {
-            guard !ref.contains(where: { $0.acts || $0 == .stop }) else { return .invalid }
-            return heard.contains { $0.acts || $0 == .stop } ? .falseAccept : .correct
-        }
+        // A distractor is never invalid: one whose own words run a command (a bare "right") is a false trigger too.
+        if expect == .nothing { return heard.contains { $0.acts || $0 == .stop } ? .falseAccept : .correct }
         let valid: Bool
         switch expect {
         case .command: valid = ref.count == 1 && ref[0].acts

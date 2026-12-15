@@ -75,7 +75,8 @@ import Testing
         (.nothing, [.model], [tab], .falseAccept),
         (.nothing, [.model], [.stop], .falseAccept),
         (.nothing, [.model], [.asksFirst([.pressKey(KeyChord(.return))])], .falseAccept),
-        (.nothing, [tab], [tab], .invalid),
+        (.nothing, [tab], [tab], .falseAccept),               // its own words are a command
+        (.nothing, [tab], [.model], .correct),
     ]
     for (expect, reference, heard, want) in table {
         #expect(SpeechBench.verdict(expect: expect, reference: reference, heard: heard) == want, "\(expect) \(heard)")
