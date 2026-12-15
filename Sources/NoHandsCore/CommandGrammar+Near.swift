@@ -17,7 +17,7 @@ extension CommandGrammar {
     /// Words that keep a phrase out of the approximate pass whatever it does.
     static let hardWords: Set<String> = [
         "close", "quit", "delete", "remove", "trash", "clear", "erase", "empty", "lock", "kill", "interrupt",
-        "archive", "junk", "mark", "send",
+        "archive", "junk", "mark", "send", "cancel", "huddle", "debugging",
     ]
 
     /// Whether a near miss may reach this phrase: not one that asks first, names a hard word or an irreversible verb,
@@ -30,9 +30,11 @@ extension CommandGrammar {
         return actions.allSatisfy { action in
             switch action {
             case .pressKey(let chord):
-                // Return (with any modifier) sends, and a bare Space presses the focused button: "under" must not
-                // send a Slack message. Command-Space ("spotlite") is fine.
-                return ![.delete, .forwardDelete, .return].contains(chord.key) && !(chord.key == .space && chord.modifiers.isEmpty)
+                // Return (with any modifier, or as Control-M or Control-J) sends, and Space presses the focused
+                // button: "under" must not send a Slack message. Command-Space ("spotlite") is fine.
+                let returnLike = chord.key == .return || ([.m, .j].contains(chord.key) && chord.modifiers.contains(.control))
+                    || (chord.key == .space && !chord.modifiers.contains(.command))
+                return ![.delete, .forwardDelete].contains(chord.key) && !returnLike
                     && !(chord.key == .x && chord.modifiers.contains(.command))
             case .system(let command):
                 switch command {
@@ -73,11 +75,19 @@ extension CommandGrammar {
         return (packs.phrases(for: bundleID) ?? [:]).map { NearMatch.Candidate(phrase: $0.key, payload: $0.value) }
     }
 
-    /// What the phrases that ask first do, globally and in the front app's pack.
-    private func askFirstActions(_ bundleID: String?) -> [[Action]] {
-        let global = Self.confirmed.compactMap { Self.exact[$0] }
-        guard let bundleID, let pack = packs.phrases(for: bundleID) else { return global }
-        return global + packs.confirms(for: bundleID).compactMap { pack[$0] }
+    /// What the global phrases a near miss may not reach do (they ask first, name a hard word, …).
+    static let globalRefusedActions: [[Action]] = exact.compactMap { phrase, actions in
+        allowsNear(phrase, actions, asksFirst: confirmed.contains(phrase)) ? nil : actions
+    }
+
+    /// What the phrases a near miss may not reach do, globally and in the front app's pack: a near miss never does
+    /// the same thing by another name ("cancel command" is Terminal's refused "interrupt").
+    private func refusedActions(_ bundleID: String?) -> [[Action]] {
+        guard let bundleID, let pack = packs.phrases(for: bundleID) else { return Self.globalRefusedActions }
+        let asks = packs.confirms(for: bundleID)
+        return Self.globalRefusedActions + pack.compactMap { phrase, actions in
+            Self.allowsNear(phrase, actions, asksFirst: asks.contains(phrase)) ? nil : actions
+        }
     }
 
     static let numberHeadCandidates = numberHeads.map { NearMatch.Candidate(phrase: $0, payload: $0) }
@@ -88,11 +98,11 @@ extension CommandGrammar {
         let heard = tokens.joined(separator: " ")
         // A number is never part of a near miss of a whole phrase: "volume up 11" is out of range, not "volume up".
         let hasNumber = tokens.contains { NumberWords.isNumeral($0) }
-        /// The phrase's own match, when a near miss may reach it: never the actions of a phrase that asks first.
+        /// The phrase's own match, when a near miss may reach it: never the actions of a phrase it may not reach.
         func resolve(_ phrase: String, as nearPhrase: String) -> GrammarMatch? {
             guard var hit = matchRules(phrase, frontmost: bundleID, textFocused: textFocused, stop: false),
                   Self.allowsNear(nearPhrase, hit.actions, asksFirst: hit.confirm != nil),
-                  !askFirstActions(bundleID).contains(hit.actions) else { return nil }
+                  !refusedActions(bundleID).contains(hit.actions) else { return nil }
             hit.kind = .approximate(phrase: phrase)
             return hit
         }

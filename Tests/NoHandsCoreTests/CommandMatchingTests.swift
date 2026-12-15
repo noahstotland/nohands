@@ -95,6 +95,11 @@ private func click(_ t: ClickTarget, _ b: MouseButton = .left, _ n: Int = 1) -> 
     for said in ["under", "center", "inter", "returns"] {
         #expect(grammar.match(said, frontmost: "com.tinyspeck.slackmacgap")?.kind.isApproximate != true, "\(said)")
     }
+    // Hard to undo by another name: a huddle, Terminal's Control-C (its "interrupt"), running the program.
+    for (said, app) in [("puddle", "com.tinyspeck.slackmacgap"), ("start hurdle", "com.tinyspeck.slackmacgap"),
+                        ("council command", "com.apple.Terminal"), ("star debugging", "com.microsoft.VSCode")] {
+        #expect(grammar.match(said, frontmost: app)?.kind.isApproximate != true, "\(said)")
+    }
 }
 
 /// Every one-letter neighbour (drop, swap, change, insert) of every destructive phrase: no near miss reaches a

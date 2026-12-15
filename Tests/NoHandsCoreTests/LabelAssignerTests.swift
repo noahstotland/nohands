@@ -25,7 +25,7 @@ import CoreGraphics
 }
 
 @Test func spokenNamesRankExactThenNearThenPrefix() {
-    let titles = ["Save", "Save As…", "Don't Save", "Downloads", "Send", "Settings", "Café Menu", "Cart", "Card"]
+    let titles = ["Save", "Save As…", "Don't Save", "Downloads", "Send", "Settings", "Café Menu", "Cart", "Card", "Sign Out", "Allow"]
     let els = titles.enumerated().map { UIElementInfo(id: $0.offset + 1, frame: .zero, title: $0.element, role: "AXButton") }
     let table: [(String, String?, NameMatch.Tier?, Bool)] = [
         ("save", "Save", .exact, true), ("save as", "Save As…", .exact, true), ("cafe menu", "Café Menu", .exact, true),
@@ -34,6 +34,7 @@ import CoreGraphics
         ("don't", "Don't Save", .prefix, true),
         ("carp", nil, .near, false),                    // Cart and Card both: no pick
         ("sand", nil, nil, false),                      // "Send" is never a near miss
+        ("alow", nil, nil, false),                      // nor "Allow" (grants a permission)
         ("a", nil, nil, false),                         // too short for prefix or contains
     ]
     for (name, title, tier, unique) in table {

@@ -162,9 +162,15 @@ public enum LabelAssigner {
     }
 
     /// Titles a near miss never reaches: they send, delete, pay, close or quit, so they need the exact name.
+    /// Buttons whose press is hard to take back but that the guards don't list: never reached by a near miss.
+    private static let nearRefusedWords: Set<String> = ["replace", "overwrite", "reset", "leave", "block", "allow", "discard", "revert"]
+    private static let nearRefusedPhrases: [[String]] = [["sign", "out"], ["log", "out"], ["don", "t", "save"], ["dont", "save"]]
+
     private static func nearRefused(_ title: String) -> Bool {
         let words = title.split(separator: " ").map(String.init)
         return IrreversibleGuard.namesVerb(words) || !CommandGrammar.hardWords.isDisjoint(with: words)
+            || !nearRefusedWords.isDisjoint(with: words)
+            || nearRefusedPhrases.contains { p in words.indices.contains { words[$0...].starts(with: p) } }
     }
 
     /// Lowercased, diacritics folded, every run of non-letters-or-digits a word break ("Save As…" is "save as").
