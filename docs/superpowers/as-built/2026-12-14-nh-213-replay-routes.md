@@ -19,7 +19,7 @@
     - a query value that is not a slot shares a word of 3 or more letters with the goal;
     - the path holds a slot's word in some other spelling (`/wiki/Red_Pandas`).
   - On load, slot markers are allowed only after the `?`, never in the host or path.
-  - A query value becomes a slot only on the site the task started on, a known search site (`SiteSearch.siteNames`), or a host the goal names. On any other host the route is not compiled, so an address that an injected page talked the model into cannot keep receiving new values.
+  - A query value becomes a slot only on the site the task started on, a known search site (`SiteSearch.siteNames`), or a host the goal names. On any other host, a query value that holds goal words, even a slot's typed value, means no compiled route. A host is named by its site label only: for `youtube.attacker.com` that is `attacker`. So an address that an injected page talked the model into cannot keep receiving new values.
 - **Waits and markers.** A replayed `wait` is capped at 5 s, the decoder's limit (the spec said 10 s). Slot markers use ASCII digits only.
 - **Page checks.** A page check is skipped when it already held before the step (only an id in the path changed). The next check that applies is used instead.
 - **Slot words in other spellings.** A check whose text still holds a slot's word in another spelling is skipped. A target title like that means no compiled route.

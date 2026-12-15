@@ -56,7 +56,8 @@ public enum RouteCompiler {
             guard let shown = screens[i] else { return nil }
             var compiled: [RouteAction] = []
             for (position, action) in history[i].actions.enumerated() where action != .look {
-                guard let a = routeAction(action, on: shown.before, slots: slots, first: position == 0, goal: words.map(\.norm))
+                guard let a = routeAction(action, on: shown.before, slots: slots, first: position == 0, goal: words.map(\.norm),
+                                          start: start)
                 else { return nil }
                 compiled.append(a)
             }
@@ -136,7 +137,9 @@ public enum RouteCompiler {
     static func trustedHost(_ action: Action, start: ScreenObservation, goal: [String]) -> Bool {
         guard case .openURL(let url, _) = action, let host = RouteMemory.host(of: url.absoluteString) else { return false }
         if host == RouteMemory.host(of: start.url) || SiteSearch.siteNames.contains(host) { return true }
-        return host.split(separator: ".").dropLast().contains { $0.count >= 3 && goal.contains(String($0)) }
+        // The site's own name, the label before the top-level one: `youtube.attacker.com` is attacker's, not youtube's.
+        guard let site = host.split(separator: ".").dropLast().last, site.count >= 3 else { return false }
+        return goal.contains(String(site))
     }
 
     /// The decoded query values of an opened address.
@@ -148,7 +151,8 @@ public enum RouteCompiler {
     /// One action in the closed set, its targets by meaning on `o`; nil for anything else.
     /// `first`: the step's first action, the only click by name that is bound to the screen before the step (later
     /// ones, and every other name, are looked up live when they run, so they cannot be compiled).
-    static func routeAction(_ action: Action, on o: ScreenObservation, slots: Slots, first: Bool, goal: [String]) -> RouteAction? {
+    static func routeAction(_ action: Action, on o: ScreenObservation, slots: Slots, first: Bool, goal: [String],
+                            start: ScreenObservation) -> RouteAction? {
         func element(_ t: ElementTarget) -> RouteTarget? {
             guard case .label(let n) = t else { return nil }
             return Self.target(number: n, on: o, slots: slots)
@@ -185,7 +189,9 @@ public enum RouteCompiler {
         case .findOnPage(let t, _): return slotted(.findOnPage, t)
         case .searchSite(let t, let site): return slotted(.searchSite, t).map { var a = $0; a.site = site; return a }
         case .pressKey(let chord): return RouteAction(.pressKey, key: chord)
-        case .openURL(let url, let app): return urlTemplate(url, slots: slots, goal: goal).map { RouteAction(.openURL, text: $0, app: app) }
+        case .openURL(let url, let app):
+            return urlTemplate(url, slots: slots, goal: goal, trusted: trustedHost(action, start: start, goal: goal))
+                .map { RouteAction(.openURL, text: $0, app: app) }
         case .openApp(let name): return fixed(name).map { RouteAction(.openApp, text: $0) }
         case .menuItem(let name, let exact): return fixed(name).map { RouteAction(.menuItem, text: $0, exact: exact) }
         case .clickIn(let surface, let name): return fixed(name).map { RouteAction(.clickIn, text: $0, surface: surface) }
@@ -228,7 +234,8 @@ public enum RouteCompiler {
     /// The address with each query value that is a slot replaced by its marker, and no fragment. Nil (not compiled)
     /// when another query value shares a word with the goal (text the model wrote from what you said, which would be
     /// stored and replayed word for word), or the path holds a slot's value in some spelling (`/wiki/Red_Pandas`).
-    static func urlTemplate(_ url: URL, slots: Slots, goal: [String]) -> String? {
+    /// `trusted` (`trustedHost`): only then may a query value be a slot; elsewhere a slot's value refuses the compile.
+    static func urlTemplate(_ url: URL, slots: Slots, goal: [String], trusted: Bool) -> String? {
         guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
         parts.fragment = nil
         guard !slots.leaks(parts.path) else { return nil }
@@ -238,7 +245,7 @@ public enum RouteCompiler {
         var fromGoal = false
         parts.queryItems = parts.queryItems?.map { item in
             guard let v = item.value?.replacingOccurrences(of: "+", with: " ") else { return item }
-            guard let i = slots.index(of: v) else {
+            guard trusted, let i = slots.index(of: v) else {
                 if !goalWords.isDisjoint(with: words(v)) { fromGoal = true }
                 return item
             }
