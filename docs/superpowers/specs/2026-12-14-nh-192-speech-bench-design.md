@@ -75,7 +75,7 @@ One entry per phrase, about 175 phrases:
   `~/.config/nohands/config.json` instead. The attention word is always off, as in `bench`.
 - Per file: a verdict (`correct`, `wrong`, `model` for a command that fell through to the model, `missed` for a
   command that produced nothing, `false accept` for a distractor that ran a command or a stop, `invalid` for an
-  entry whose own text does not do what `expect` says), the heard text, and timings.
+  entry whose own text does not do what `expect` says, or whose file cannot be replayed), the heard text, and timings.
 - Prints one table per breakdown (by expectation, family, voice, rate, noise) with: files, accuracy, false accepts
   (distractors), share of `command` utterances routed to the model, word error rate, and end of speech to action
   p50 and p95. Then the overall line, recognizer compute p50 and p95, the real-time factor, and the endpoint delay

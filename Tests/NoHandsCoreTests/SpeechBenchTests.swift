@@ -14,6 +14,7 @@ import Testing
         ("close tab", "", 2, 2),                    // nothing heard
         ("", "hello", 1, 0),
         ("x-ray", "x ray", 0, 2),
+        ("minus ten", "-10", 0, 2),
     ]
     for row in table {
         let got = SpeechScore.wordErrors(reference: row.ref, hypothesis: row.hyp)
@@ -27,7 +28,7 @@ import Testing
     let table: [(heard: [String], mode: Mode, after: [String], app: String?, focused: Bool, want: [SpeechOutcome])] = [
         (["Scroll down 10."], .command, [], nil, false, [.actions([.scroll(.down, amount: 10)])]),
         (["Stop."], .command, [], nil, false, [.stop]),
-        (["never mind"], .dictation, [], nil, false, [.stop]),     // a stop is checked before the mode
+        (["never mind"], .dictation, [], nil, false, [.stop]),     // a stop is checked first, as while a task runs
         (["book me a flight to boston"], .command, [], nil, false, [.model]),
         (["hello there"], .dictation, [], nil, false, [.actions([.typeText("Hello there")])]),
         (["empty the trash"], .command, [], nil, false, [.asksFirst(g.parse("empty the trash") ?? [])]),
@@ -59,6 +60,7 @@ import Testing
         (.command, [back], [tab], .wrong),
         (.command, [back], [back, tab], .wrong),             // split into two commands
         (.command, [back], [.model], .model),
+        (.command, [.actions([.volume(.by(10))])], [.actions([.volume(.by(-10))])], .wrong),   // the sign counts
         (.command, [back], [], .missed),
         (.command, [back], [.nothing], .missed),
         (.command, [.model], [.model], .invalid),            // the entry's own text is not a command

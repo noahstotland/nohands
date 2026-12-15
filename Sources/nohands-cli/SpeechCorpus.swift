@@ -33,10 +33,10 @@ private func writeManifest(_ entries: [SpeechCorpusEntry], to dir: String) throw
 }
 
 /// Each phrase whose own text does not do what its `expect` says, with what it does instead.
-func phraseMismatches(_ phrases: [SpeechPhrase], grammar: CommandGrammar) -> [String] {
+func phraseMismatches(_ phrases: [SpeechPhrase], grammar: CommandGrammar, macros: Macros = Macros()) -> [String] {
     phrases.compactMap { p in
         let own = SpeechBench.outcomes([p.text], mode: p.mode ?? .command, after: p.after ?? [], frontmost: p.app,
-                                       focused: p.focused ?? false, grammar: grammar)
+                                       focused: p.focused ?? false, grammar: grammar, macros: macros)
         guard SpeechBench.verdict(expect: p.expect, reference: own, heard: own) == .invalid else { return nil }
         return "\"\(p.text)\" is listed as \(p.expect.rawValue) but does \(own.map(\.description).joined(separator: ", "))"
     }

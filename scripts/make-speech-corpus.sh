@@ -7,8 +7,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-out="${1:-.build/speech-corpus}"
-shift || true
+out=".build/speech-corpus"
+if [ $# -gt 0 ] && [ "${1#--}" = "$1" ]; then
+    out="$1"
+    shift
+fi
 
 if [ ! -x /usr/bin/say ]; then
     echo "make-speech-corpus: needs the macOS say command" >&2

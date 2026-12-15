@@ -126,14 +126,15 @@ public enum SpeechVerdict: String, Codable, Sendable, CaseIterable {
     case missed
     /// A distractor ran a grammar command or a stop.
     case falseAccept = "false accept"
-    /// The entry's own text does not do what `expect` says (the grammar changed, or the entry is wrong). Not scored.
-    /// Never given to a distractor.
+    /// The entry's own text does not do what `expect` says (the grammar changed, or the entry is wrong), or its file
+    /// could not be replayed. Not scored. A distractor gets it only for a file that could not be replayed.
     case invalid
 }
 
 public enum SpeechBench {
-    /// Routes each released transcript in order through one mode machine, as `VoicePipeline` does with no task running:
-    /// a stop phrase first, then the grammar. `after` is routed first and not reported.
+    /// Routes each released transcript in order through one mode machine, as `VoicePipeline` does: a stop phrase first,
+    /// as it is heard while a task runs (with no task, the app routes "cancel" and dictation's "never mind" as words),
+    /// then the grammar. `after` is routed first and not reported.
     public static func outcomes(_ transcripts: [String], mode: Mode = .command, after: [String] = [],
                                 frontmost: String? = nil, focused: Bool = false, grammar: CommandGrammar,
                                 attention: AttentionGate = .off, macros: Macros = Macros()) -> [SpeechOutcome] {
@@ -202,11 +203,14 @@ public enum SpeechScore {
         return (row[hyp.count], ref.count)
     }
 
-    /// Lowercase words without punctuation; hyphens split words, "%" reads "percent", and a whole number under ten
-    /// thousand reads as words ("42" is "forty two"), so the recognizer's digits match the spoken text.
+    /// Lowercase words without punctuation; hyphens split words, but a minus sign before a digit reads "minus" (so a
+    /// step of -10 never matches +10); "%" reads "percent", and a whole number under ten thousand reads as words ("42"
+    /// is "forty two"), so the recognizer's digits match the spoken text.
     public static func words(_ text: String) -> [String] {
         var cleaned = ""
-        for ch in text.lowercased().replacingOccurrences(of: "’", with: "'").replacingOccurrences(of: "%", with: " percent ") {
+        let chars = Array(text.lowercased().replacingOccurrences(of: "’", with: "'").replacingOccurrences(of: "%", with: " percent "))
+        for (i, ch) in chars.enumerated() {
+            if ch == "-", i + 1 < chars.count, chars[i + 1].isNumber { cleaned += " minus "; continue }
             cleaned.append(ch.isLetter || ch.isNumber || ch == "'" ? ch : " ")
         }
         return cleaned.split(separator: " ").flatMap { token -> [String] in

@@ -134,8 +134,10 @@ public enum EndpointReplay {
         // released when its window runs out: wait for that, up to the longest window.
         let deadline = ContinuousClock.now + .milliseconds(config.mergeWindowUnfinishedMs + 250)
         while ContinuousClock.now < deadline, log.withLock({ events -> Bool in
-            if case .call(_, let text, _, _) = events.last { return !text.isEmpty }
-            return false
+            // The last pass that heard words, with no release after it.
+            guard let i = events.lastIndex(where: { if case .call(_, let text, _, _) = $0 { return !text.isEmpty }; return false })
+            else { return false }
+            return !events[(i + 1)...].contains { if case .emit = $0 { return true }; return false }
         }) { try await Task.sleep(for: .milliseconds(10)) }
         await merge.reset()
         let events = log.withLock { $0 }

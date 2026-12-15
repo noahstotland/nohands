@@ -33,7 +33,7 @@ func speechBench(_ args: [String]) async -> Int32 {
     }
     config.attentionWord = ""   // the corpus does not start with the attention word
     let grammar = CommandGrammar(config: config.grammarConfig)
-    for warning in phraseMismatches(entries.map(\.phrase), grammar: grammar) { print("invalid: \(warning)") }
+    for warning in phraseMismatches(entries.map(\.phrase), grammar: grammar, macros: config.macros) { print("invalid: \(warning)") }
 
     let asr: ParakeetTranscriber
     let t0 = ContinuousClock.now
@@ -52,9 +52,10 @@ func speechBench(_ args: [String]) async -> Int32 {
         let mode = entry.mode ?? .command
         func outcomes(_ texts: [String]) -> [SpeechOutcome] {
             SpeechBench.outcomes(texts, mode: mode, after: entry.after ?? [], frontmost: entry.app,
-                                 focused: entry.focused ?? false, grammar: grammar)
+                                 focused: entry.focused ?? false, grammar: grammar, macros: config.macros)
         }
         var heard: [String] = []
+        var replayFailed = false
         var report: EndpointReplay.Report?
         do {
             let samples = try loadSamples16k(path: path)
@@ -62,10 +63,12 @@ func speechBench(_ args: [String]) async -> Int32 {
                                                   realTime: realTime, trueEnd: entry.speechEnd)
             heard = report?.emitted ?? []
         } catch {
-            print("\(entry.file): can't replay (\(error.localizedDescription)); scored as nothing heard")
+            print("\(entry.file): can't replay (\(error.localizedDescription)); not scored")
+            replayFailed = true
         }
         let got = outcomes(heard)
-        let verdict = SpeechBench.verdict(expect: entry.expect, reference: outcomes([entry.text]), heard: got)
+        let verdict = replayFailed
+            ? .invalid : SpeechBench.verdict(expect: entry.expect, reference: outcomes([entry.text]), heard: got)
         let heardText = heard.joined(separator: " ")
         let wer = SpeechScore.wordErrors(reference: entry.text, hypothesis: heardText)
         var total: Double?
