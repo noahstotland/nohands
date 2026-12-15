@@ -30,6 +30,8 @@ model" is the share of `command` utterances whose words went to the model instea
 reference words. p50 and p95 are end of speech to action: endpoint delay (audio time) + recognizer compute + merge
 hold, over files where something was released.
 
+A rerun at `99e240b`, after the review fixes, gave the same verdict for every file (timings within a few ms).
+
 Overall: 470 files, 379 correct (80.6%), 66 sent to the model instead of acting (61 commands, 5 stops), 17 wrong,
 2 missed, 6 false accepts out of 68 distractors, no invalid entries. Endpoint delay p50 1156 ms, p95 1356 ms.
 Recognizer p50 32 ms, p95 46 ms, real-time factor 0.015. Merge hold p50 501 ms, p95 511 ms.
