@@ -17,7 +17,7 @@ extension CommandGrammar {
     /// Words that keep a phrase out of the approximate pass whatever it does.
     static let hardWords: Set<String> = [
         "close", "quit", "delete", "remove", "trash", "clear", "erase", "empty", "lock", "kill", "interrupt",
-        "archive", "junk", "mark", "send", "huddle", "debugging",
+        "archive", "junk", "mark", "send", "cancel", "huddle", "debugging",
     ]
 
     /// Whether a near miss may reach this phrase: not one that asks first, names a hard word or an irreversible verb,
@@ -76,9 +76,10 @@ extension CommandGrammar {
         return (packs.phrases(for: bundleID) ?? [:]).map { NearMatch.Candidate(phrase: $0.key, payload: $0.value) }
     }
 
-    /// What the global phrases a near miss may not reach do (they ask first, name a hard word, …).
+    /// What the global phrases a near miss may not reach do (they ask first, name a hard word, …). Hiding the overlay
+    /// is never hard to undo: "cancel" is refused for its word, but "hide grit" still hides.
     static let globalRefusedActions: [[Action]] = exact.compactMap { phrase, actions in
-        allowsNear(phrase, actions, asksFirst: confirmed.contains(phrase)) ? nil : actions
+        allowsNear(phrase, actions, asksFirst: confirmed.contains(phrase)) || actions == [.hideOverlay] ? nil : actions
     }
 
     /// What the phrases a near miss may not reach do, globally and in the front app's pack: a near miss never does

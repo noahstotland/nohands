@@ -86,7 +86,7 @@ private func click(_ t: ClickTarget, _ b: MouseButton = .left, _ n: Int = 1) -> 
         "volume up 11", "skip ad",                          // a number is never dropped; a real phrase stays the model's
         "start dictation", "go to sleeve", "hold clique",   // a mode or a held button
         "quick app", "close tap", "lock screem", "empty trast", "delete ward", "forward delet",   // destructive
-        "stop doing that",                                  // a stop
+        "stop doing that", "cansel",                        // a stop, or one sound off one
     ] {
         #expect(grammar.match(said)?.kind.isApproximate != true, "\(said)")
     }

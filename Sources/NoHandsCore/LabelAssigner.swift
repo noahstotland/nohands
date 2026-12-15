@@ -164,10 +164,10 @@ public enum LabelAssigner {
 
     /// Buttons whose press is hard to take back but that the guards don't list: never reached by a near miss.
     private static let nearRefusedWords: Set<String> = [
-        "cancel", "replace", "overwrite", "reset", "leave", "block", "allow", "discard", "revert", "restart", "uninstall", "logout", "merge",
+        "cancel", "replace", "overwrite", "reset", "leave", "block", "allow", "discard", "revert", "restart", "shutdown", "uninstall", "logout", "merge",
     ]
     private static let nearRefusedPhrases: [[String]] = [
-        ["sign", "out"], ["log", "out"], ["shut", "down"], ["don't", "save"], ["don", "t", "save"], ["dont", "save"],
+        ["sign", "out"], ["sign", "off"], ["log", "out"], ["log", "off"], ["shut", "down"], ["don't", "save"], ["don", "t", "save"], ["dont", "save"],
     ]
 
     /// Titles a near miss never reaches: they send, delete, pay, close, quit or can't be taken back, so they need the
