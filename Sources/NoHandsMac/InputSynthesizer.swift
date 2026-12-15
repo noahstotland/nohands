@@ -39,11 +39,14 @@ public protocol InputSynthesizing: Sendable {
     /// A click the user can follow: the pointer glides to `point`, then each press holds `holdMs` between down and up
     /// so apps register it. The default is a plain `click`.
     func visibleClick(at point: CGPoint, button: MouseButton, count: Int, glideMs: Int, holdMs: Int) async throws
+    /// Whether this synthesizer holds a mouse button down (`hold click`, a drag).
+    func isHoldingButton() -> Bool
 }
 
 extension InputSynthesizing {
     public func pressHardwareArrow(_ chord: KeyChord) throws { try press(chord) }
     public func ownInput() -> OwnInput { OwnInput() }
+    public func isHoldingButton() -> Bool { false }
     public func glide(to point: CGPoint, durationMs: Int) async throws { try moveMouse(to: point) }
     public func visibleClick(at point: CGPoint, button: MouseButton, count: Int, glideMs: Int, holdMs: Int) async throws {
         try click(at: point, button: button, count: count)
@@ -62,6 +65,7 @@ public struct CGEventInputSynthesizer: InputSynthesizing {
     private func posted(_ kind: InputKind) { own.withLock { $0.lastPost[kind] = Self.now } }
     private func pointerSet(_ point: CGPoint) { own.withLock { $0.pointer = point; $0.pointerAt = Self.now } }
     public func ownInput() -> OwnInput { own.withLock { $0 } }
+    public func isHoldingButton() -> Bool { buttons.withLock { $0.heldButton != nil } }
 
     /// The key code that types `key`'s character on the active layout, with any modifier the layout adds.
     private func stroke(_ key: Key, _ modifiers: Set<Modifier> = []) -> (code: CGKeyCode, flags: CGEventFlags) {
