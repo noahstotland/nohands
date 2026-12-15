@@ -28,6 +28,8 @@ actor MergeBuffer {
     private let onHold: @Sendable (String) -> Void
     private var pending: Pending?
     private var speechActive = false
+    /// The audio stage hears voice in the open VAD segment now (its pause tracker; false when that is not usable).
+    private var voiceOn = false
     private var mode: Mode = .command
     /// A task runs or NoHands speaks: a near miss of a stop phrase counts as a stop (NH-214, NH-227).
     private var busy = false
@@ -97,16 +99,24 @@ actor MergeBuffer {
             heldOpen = wait == .long && isComplete(text, mode)
         }
         transcript(text, trace: trace, early: true, heldOpen: heldOpen)
+        // The speaker already went on while this pass was decoded: anything it left pending waits for the words.
+        if voiceOn { speakerWentOn() }
         return true
     }
 
     /// True when the early pass's `text` waits only for safety (see `EndpointPolicy.isHeldForSafety`).
     func isHeldForSafety(_ text: String) -> Bool { heldForSafety(text, mode) }
 
-    /// Voice again after a quiet run inside the open VAD segment, which reports no new start (the audio stage's pause
-    /// tracker, or a partial's words): anything pending waits for the words, as after `speechStarted` (NH-228:
-    /// "volume up … five" runs once). The full pass, or speech that comes to nothing, settles the wait.
-    func voiceResumed() {
+    /// The audio stage's pause tracker hears voice (true) or quiet (false) in the open VAD segment.
+    func voiceHeard(_ on: Bool) {
+        voiceOn = on
+        if on { speakerWentOn() }
+    }
+
+    /// Voice again inside the open VAD segment, which reports no new start (the pause tracker, or a partial's words):
+    /// anything pending waits for the words, as after `speechStarted` (NH-228: "volume up … five" runs once). The full
+    /// pass, or speech that comes to nothing, settles the wait.
+    private func speakerWentOn() {
         guard mode != .sleep, pending != nil, !speechActive else { return }
         speechActive = true
         schedule(after: Self.safetyTimeout)
@@ -116,7 +126,7 @@ actor MergeBuffer {
     /// with the attention word on is shown nowhere, as in `transcript`.
     func partial(_ text: String) {
         guard mode != .sleep, !text.isEmpty else { return }
-        voiceResumed()
+        speakerWentOn()
         let display = pending.map { UtteranceMerger.merge($0.transcript, text) } ?? text
         if gated && gate.check(display) == .notAddressed { return }
         partialShown = true
@@ -182,6 +192,7 @@ actor MergeBuffer {
     }
 
     func reset() {
+        voiceOn = false
         discardPending()
         partialShown = false
     }
