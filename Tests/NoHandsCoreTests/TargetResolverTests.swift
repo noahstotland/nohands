@@ -23,6 +23,15 @@ private let save = UIElementInfo(id: 1, frame: CGRect(x: 100, y: 100, width: 80,
     #expect(TargetResolver.resolveMove(.relative(dx: -10, dy: 20), overlay: .none, cursor: CGPoint(x: 100, y: 100), elements: []) == .point(CGPoint(x: 90, y: 120)))
 }
 
+@Test func aNearMissOfTwoNamesClicksNeither() {
+    let cart = UIElementInfo(id: 2, frame: CGRect(x: 0, y: 0, width: 10, height: 10), title: "Cart", role: "AXButton")
+    let card = UIElementInfo(id: 3, frame: CGRect(x: 20, y: 0, width: 10, height: 10), title: "Card", role: "AXButton")
+    #expect(TargetResolver.resolveClick(.element(named: "carp"), overlay: .none, cursor: .zero, elements: [cart, card])
+        == .failure("more than one element sounds like 'carp': say its label number"))
+    #expect(TargetResolver.resolveClick(.element(named: "sav"), overlay: .none, cursor: .zero, elements: [save, cart])
+        == .point(CGPoint(x: 140, y: 115)))
+}
+
 @Test func pointAndMoveTargets() {
     let p = CGPoint(x: 7, y: 8)
     #expect(TargetResolver.resolveClick(.point(p), overlay: .none, cursor: .zero, elements: []) == .point(p))

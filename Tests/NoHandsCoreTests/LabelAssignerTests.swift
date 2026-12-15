@@ -24,6 +24,26 @@ import CoreGraphics
     #expect(LabelAssigner.find(named: "  ", in: els) == nil)
 }
 
+@Test func spokenNamesRankExactThenNearThenPrefix() {
+    let titles = ["Save", "Save As…", "Don't Save", "Downloads", "Send", "Settings", "Café Menu", "Cart", "Card"]
+    let els = titles.enumerated().map { UIElementInfo(id: $0.offset + 1, frame: .zero, title: $0.element, role: "AXButton") }
+    let table: [(String, String?, NameMatch.Tier?, Bool)] = [
+        ("save", "Save", .exact, true), ("save as", "Save As…", .exact, true), ("cafe menu", "Café Menu", .exact, true),
+        ("downlods", "Downloads", .near, true), ("setings", "Settings", .near, true),
+        ("save button", "Save", .exact, true),          // a trailing role word
+        ("don't", "Don't Save", .prefix, true),
+        ("carp", nil, .near, false),                    // Cart and Card both: no pick
+        ("sand", nil, nil, false),                      // "Send" is never a near miss
+        ("a", nil, nil, false),                         // too short for prefix or contains
+    ]
+    for (name, title, tier, unique) in table {
+        let m = LabelAssigner.match(named: name, in: els)
+        #expect(LabelAssigner.find(named: name, in: els)?.title == title, "\(name)")
+        #expect(m?.tier == tier, "\(name)")
+        #expect((m?.unique ?? false) == unique, "\(name)")
+    }
+}
+
 @Test func menuBarItemsNumberAfterThePageKeepingEachGroupsOrder() {
     func el(_ title: String, _ role: String) -> UIElementInfo { UIElementInfo(id: 0, frame: .zero, title: title, role: role) }
     let labels = [1: el("Apple", "AXMenuBarItem"), 2: el("Edit", "AXMenuBarItem"), 3: el("Back", "AXButton"),
