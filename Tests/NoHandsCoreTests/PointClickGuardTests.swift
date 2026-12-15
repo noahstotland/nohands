@@ -114,7 +114,8 @@ import CoreGraphics
             #expect(verdict(allowing) == .run, "\(route) / \(subrole) / tab \(inTab) / \(allowing)")
         }
     }
-    let unknown = UIElementInfo(id: 1, frame: .zero, title: "", role: "button", ref: "@s:e1")
+    let unknown = UIElementInfo(id: 1, frame: frame, title: "", role: "button", ref: "@s:e1")
+    let offscreen = UIElementInfo(id: 1, frame: frame, title: "Load more", role: "button", ref: "@s:e1", states: ["offscreen"])
     let box = UIElementInfo(id: 1, frame: .zero, title: "Remember me", role: "checkbox", ref: "@s:e1")
     let composer = UIElementInfo(id: 1, frame: frame, title: "Send a message", role: "AXTextField", subrole: "")
     let send = UIElementInfo(id: 1, frame: frame, title: "Send", role: "AXButton", subrole: "")
@@ -123,11 +124,39 @@ import CoreGraphics
         // a button whose subrole nobody could read, with nothing readable where it is: the unreadable-point rule
         (label, unknown, [.unreadable], "reply to Anna", .refuse(PointClickGuard.unreadableReason)),
         (label, unknown, [.unreadable], "close the popup", .ask(PointClickGuard.unknownClick)),
-        (label, UIElementInfo(id: 1, frame: frame, title: "", role: "button", ref: "@s:e1"), [.element(HitElement(role: "AXButton"))],
-         "reply to Anna", .run),
+        (label, unknown, [.element(HitElement(role: "AXButton"))], "reply to Anna", .run),
+        // no live hit test can read it (off screen, or no frame): judged by its name, as AX names a window's buttons
+        (label, offscreen, [.unreadable], "reply to Anna", .run),
+        (label, UIElementInfo(id: 1, frame: .zero, title: "Load more", role: "button", ref: "@s:e1"), [.unreadable], "reply to Anna", .run),
+        (label, UIElementInfo(id: 1, frame: .zero, title: "close button", role: "button", ref: "@s:e1"), [.unreadable], "reply to Anna",
+         .refuse(PointClickGuard.Kind.windowClose.reason)),
         (fallback, box, [.unreadable], "reply to Anna", .run),   // only a button can be a window's button
         ([.typeInto(.label(1), "hi")], composer, [.unreadable], "reply to Anna", .run),   // a field's title presses nothing
         (label, send, [.unreadable], "reply to Anna", .ask("send")),
     ]
     for (actions, e, live, goal, expected) in rest { #expect(judge(actions, e, live: live, goal: goal) == expected, "\(e.title) / \(goal)") }
+    // a click fallback into a field lands on the text inside it, named like the field: it presses nothing
+    let draft = PointClickGuard.element(from: [HitNode(role: "AXStaticText", value: "Send a message"), HitNode(role: "AXTextArea")])
+    #expect(PointClickGuard.verdict([PointClickGuard.hits(known: composer, at: .zero) { _ in [.element(draft)] }],
+                                    goal: "reply to Anna", pointLike: false) == .run)
+}
+
+@Test func pressTargetsFindEveryPress() {
+    func e(_ n: Int, _ title: String, x: CGFloat) -> UIElementInfo {
+        UIElementInfo(id: n, frame: CGRect(x: x, y: 0, width: 10, height: 10), title: title, role: "AXButton", subrole: "")
+    }
+    let labels = [1: e(1, "Save", x: 0), 2: e(2, "Save draft", x: 20)]
+    let held: [Action] = [.pressMouse(.left), .moveCursor(.label(2))]
+    // (actions, overlay, what each press lands on: a point "x,y" or an element's title)
+    let table: [([Action], OverlayState, [String])] = [
+        ([.drag(from: .point(.zero), to: .label(2))], .none, ["Save draft"]),
+        ([.drag(from: .point(.zero), to: .element(named: "Save draft"))], .none, ["Save draft"]),
+        ([.click(.numbered(7), button: .left, count: 1)], .labels([7: labels[2]!]), ["Save draft"]),   // a badge number
+        ([.focusElement(.named("Save"))], .none, ["Save", "Save", "Save draft"]),   // and what agent-desktop's contains may pick
+        (held, .none, ["5,5", "Save draft"]), ([.moveCursor(.label(2))], .none, []),
+    ]
+    for (actions, overlay, expected) in table {
+        let found = IrreversibleGuard.pressTargets(actions, labels: labels, overlay: overlay, cursor: CGPoint(x: 5, y: 5))
+        #expect(found.map { $0.element?.title ?? $0.point.map { "\(Int($0.x)),\(Int($0.y))" } ?? "" } == expected, "\(actions)")
+    }
 }

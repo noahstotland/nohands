@@ -3,7 +3,7 @@
 **Date:** 2026-12-14
 **Status:** Shipped
 **Ticket:** [NH-222](https://github.com/noahstotland/nohands/issues/222)
-**Shipped:** in PR #225, as specified
+**Shipped:** in PR #225, with differences: [as-built](../as-built/2026-12-14-nh-222-press-check-everywhere.md)
 
 ## Goal
 

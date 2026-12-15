@@ -266,6 +266,15 @@ private let labels: [Int: UIElementInfo] = [
             #expect(!i.calls.contains { $0.hasPrefix("click") }, "\(action) / harness \(harness != nil)")
         }
     }
+    // by name through agent-desktop, the listed element with the found ref is what the check reads: a plain button runs
+    let accordion = UIElementInfo(id: 1, frame: plain.frame, title: "Shipping details", role: "button", ref: "@s1:e1")
+    let h = FakeHarness()
+    h.findResult = DesktopFindMatch(ref: "@s1:e1", role: "button", name: "Shipping details", path: [], disabled: false)
+    let (x, _, e, _, _, _) = makeHarnessed(harness: h)
+    e.hits = [.element(HitElement(role: "AXButton"))]
+    x.pressGuard = PressGuard(goal: "show the shipping details")
+    #expect(await x.execute([.setExpanded(.named("Shipping details"), true)], labels: [1: accordion]) == nil)
+    #expect(h.calls.last == "act:expand @s1:e1")
 }
 
 @MainActor @Test func aLabelledWindowButtonIsNotPressedByRefAXPressOrADragWithTheButtonHeld() async {

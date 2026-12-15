@@ -9,9 +9,13 @@ public struct HitNode: Equatable, Sendable {
     public var description: String?
     /// Read for static text only (its text is its value).
     public var value: String?
+    /// False when the subrole read failed (timed out), as opposed to the element having none.
+    public var subroleKnown: Bool
 
-    public init(role: String, subrole: String? = nil, title: String? = nil, description: String? = nil, value: String? = nil) {
+    public init(role: String, subrole: String? = nil, title: String? = nil, description: String? = nil, value: String? = nil,
+                subroleKnown: Bool = true) {
         self.role = role; self.subrole = subrole; self.title = title; self.description = description; self.value = value
+        self.subroleKnown = subroleKnown
     }
 }
 
@@ -25,18 +29,29 @@ public struct HitElement: Equatable, Sendable {
     /// False when the subrole could not be read (a listed element whose read failed, or agent-desktop, which does not
     /// report one): such a button may be a window's button.
     public var subroleKnown: Bool
+    /// Inside a text field (a field, or text or a group in one, with no button between): a click there focuses the
+    /// field, so its name presses nothing.
+    public var inField: Bool
+    /// False for a known element no live hit test can read: it has no frame, or agent-desktop marks it `offscreen`.
+    public var canHitTest: Bool
 
-    public init(role: String, subrole: String? = nil, title: String? = nil, inTab: Bool = false, subroleKnown: Bool = true) {
+    public init(role: String, subrole: String? = nil, title: String? = nil, inTab: Bool = false, subroleKnown: Bool = true,
+                inField: Bool = false, canHitTest: Bool = true) {
         self.role = role; self.subrole = subrole; self.title = title; self.inTab = inTab; self.subroleKnown = subroleKnown
+        self.inField = inField; self.canHitTest = canHitTest
     }
 
     /// What the walk knows about a listed element.
     public init(_ e: UIElementInfo) {
-        self.init(role: e.role, subrole: e.subrole, title: e.title, inTab: e.inTab, subroleKnown: e.subrole != nil)
+        self.init(role: e.role, subrole: e.subrole, title: e.title, inTab: e.inTab, subroleKnown: e.subrole != nil,
+                  inField: PointClickGuard.textEntryRoles.contains(PointClickGuard.plain(e.role)),
+                  canHitTest: e.frame != .zero && !e.states.contains("offscreen"))
     }
 
-    /// A button (any naming) whose subrole is unknown: it may be a window's button, so it cannot settle a press alone.
-    var mayBeWindowButton: Bool { !subroleKnown && PointClickGuard.plain(role) == "button" }
+    /// A button (any naming) whose subrole is unknown and that a live hit test could read: it may be a window's button,
+    /// so it cannot settle a press alone. One no hit test can read (no frame, off screen) is judged by its name only: a
+    /// window's buttons are on screen with their window, and AX's names for them are checked (`kind`).
+    var mayBeWindowButton: Bool { !subroleKnown && canHitTest && PointClickGuard.plain(role) == "button" }
 }
 
 /// What the hit test found in one app at a point: an element, or nothing it could read (it failed or timed out).
@@ -71,10 +86,13 @@ public enum PointClickGuard {
         let inTab = above.contains(where: isTab)
         guard let index else {
             guard let first = chain.first else { return HitElement(role: "") }
-            return HitElement(role: first.role, subrole: first.subrole, title: nodes.lazy.compactMap(name).first, inTab: inTab)
+            // Text or a group inside a field (a contenteditable's draft or label): the click focuses the field.
+            let inField = nodes.contains { textEntryRoles.contains(plain($0.role)) }
+            return HitElement(role: first.role, subrole: first.subrole, title: nodes.lazy.compactMap(name).first, inTab: inTab,
+                              subroleKnown: first.subroleKnown, inField: inField)
         }
         let press = nodes[index]
-        return HitElement(role: press.role, subrole: press.subrole, title: name(press), inTab: inTab)
+        return HitElement(role: press.role, subrole: press.subrole, title: name(press), inTab: inTab, subroleKnown: press.subroleKnown)
     }
 
     /// A browser tab: role `AXTab`, or a radio button with the tab subrole.
@@ -127,7 +145,7 @@ public enum PointClickGuard {
     }
 
     /// Roles a click only focuses: their title names no press (a composer titled "Send a message" is not Send).
-    static let textEntryRoles: Set<String> = ["textfield", "textarea", "searchfield", "combobox"]
+    static let textEntryRoles: Set<String> = ["textfield", "textarea", "searchfield", "combobox", "securetextfield"]
 
     static let minimizeWords: Set<String> = ["minimize", "minimizes", "minimizing", "minimized", "minimise", "minimises",
                                              "minimising", "minimised", "hide", "hides", "hiding"]
@@ -178,7 +196,7 @@ public enum PointClickGuard {
             }
             for e in read {
                 if let kind = kind(e), !allows(kind, goal: goal) { return .refuse(kind.reason) }
-                if textEntryRoles.contains(plain(e.role)) { continue }
+                if e.inField || textEntryRoles.contains(plain(e.role)) { continue }
                 if let verb = IrreversibleGuard.unconfirmed(title: e.title, guard: press) { ask(verb) }
             }
         }
@@ -186,9 +204,9 @@ public enum PointClickGuard {
     }
 
     /// Where a live hit test can settle a known element: its centre, when it is a button whose subrole is unknown and it
-    /// has a frame (NH-222); nil otherwise.
+    /// is on screen with a frame (NH-222); nil otherwise.
     public static func probe(for e: UIElementInfo) -> CGPoint? {
-        guard HitElement(e).mayBeWindowButton, e.frame != .zero else { return nil }
+        guard HitElement(e).mayBeWindowButton else { return nil }
         return CGPoint(x: e.frame.midX, y: e.frame.midY)
     }
 

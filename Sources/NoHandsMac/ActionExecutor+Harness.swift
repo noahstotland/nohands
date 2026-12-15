@@ -42,8 +42,10 @@ extension ActionExecutor {
             return .success(Resolved(title: e.title, ref: e.ref, frame: e.frame, value: e.value, info: e))
         case .named(let name):
             if let harness, let m = await harness.find(app: ax.frontmostAppName(), surface: surface, name: name) {
+                // The listed element with the same ref knows its frame, subrole and tab for the press check (NH-222).
+                let listed = labelSnapshot?.values.first { $0.ref == m.ref }
                 return .success(Resolved(title: m.name, ref: m.ref, frame: .zero, value: nil,
-                                         info: UIElementInfo(id: 0, frame: .zero, title: m.name, role: m.role, ref: m.ref)))
+                                         info: listed ?? UIElementInfo(id: 0, frame: .zero, title: m.name, role: m.role, ref: m.ref)))
             }
             keptRead = nil   // this walk replaces `ax`'s ids: the kept read must not outlive it (NH-204)
             guard let e = LabelAssigner.find(named: name, in: ax.actionableElements()) else {
