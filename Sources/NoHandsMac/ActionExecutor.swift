@@ -235,7 +235,8 @@ extension OverlayController: OverlayPresenting {
     /// The app (and element) keyboard actions are aimed at: read when `execute` starts and by the first keyboard action
     /// after one that may bring another app forward on purpose (which clears it). See `focusFailure()`.
     private var aim: FocusSnapshot?
-    /// Reads the user's own input clocks while a task runs; nil (tests, the CLI) never watches. See `watchingForTakeover`.
+    /// Reads the user's own input clocks: while a task runs (`watchingForTakeover`), and before a spoken lookup serves the
+    /// kept read (NH-204). Nil (tests, the CLI) never watches.
     let hardware: (any HardwareInputReading)?
     /// The walker the task loop observes with: the step's labels carry its ids, so a label click is rechecked through
     /// it. Nil: label clicks are not rechecked.

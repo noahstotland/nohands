@@ -48,19 +48,19 @@ public final class ScreenWatcher: ScreenWatching {
     /// Command mode (NH-204): points the subscription at the frontmost app as `followFrontmost()` does (the app that
     /// lost focus is unsubscribed first; NoHands itself is never subscribed). The next `followFrontmost()` reports a
     /// subscription started here.
+    /// Does nothing while a task runs (`isHeld`).
     @MainActor public func followInBackground() {
-        guard subscription.holds == 0 else { subscription.skippedWhileHeld = true; return }
+        guard !isHeld else { return }
         if follow() { subscription.startedUnseen = true }
     }
 
     /// While a task runs only the task loop moves the subscription, so a step's settle is judged on the app it acted in
-    /// (NH-200). A follow skipped meanwhile runs when the last hold ends.
+    /// (NH-200). `FrontmostFollower` waits for the hold to end.
     @MainActor public func holdFollowing(_ held: Bool) {
         subscription.holds = max(0, subscription.holds + (held ? 1 : -1))
-        guard subscription.holds == 0, subscription.skippedWhileHeld else { return }
-        subscription.skippedWhileHeld = false
-        followInBackground()
     }
+
+    @MainActor public var isHeld: Bool { subscription.holds > 0 }
 
     /// True when the subscription was started just now (another app, or a retry).
     @MainActor private func follow() -> Bool {
@@ -111,9 +111,8 @@ private func screenNoticeCallback(_ observer: AXObserver, _ element: AXUIElement
     private var sourceAdded = false
     /// Set when `followInBackground()` started a subscription the task loop has not been told about yet.
     var startedUnseen = false
-    /// Running tasks (`holdFollowing`), and whether a background follow was skipped while one ran.
+    /// Running tasks (`holdFollowing`).
     var holds = 0
-    var skippedWhileHeld = false
 
     nonisolated init() {}
 
@@ -161,9 +160,11 @@ private func screenNoticeCallback(_ observer: AXObserver, _ element: AXUIElement
 /// Keeps the screen watcher on the frontmost app in command mode (NH-204), so `show numbers` and `click <name>` can
 /// tell an unchanged screen. On each app activation it moves the subscription 100 ms later on the main actor, replacing
 /// a follow still pending, so a burst of activations costs one subscription and none runs inside the activation
-/// callback. Observes `NSWorkspace` activations only: no event tap, no input.
+/// callback. While a task runs it waits for the task to end (the task loop moves the subscription then). Observes
+/// `NSWorkspace` activations only: no event tap, no input.
 @MainActor public final class FrontmostFollower {
     static let delay: Duration = .milliseconds(100)
+    static let heldRecheck: Duration = .milliseconds(250)
     private let watcher: ScreenWatcher
     private var activations: (any NSObjectProtocol)?
     private var pending: Task<Void, Never>?
@@ -198,6 +199,7 @@ private func screenNoticeCallback(_ observer: AXObserver, _ element: AXUIElement
         pending?.cancel()
         pending = Task { [weak self, watcher] in
             try? await Task.sleep(for: Self.delay)
+            while !Task.isCancelled, watcher.isHeld { try? await Task.sleep(for: Self.heldRecheck) }
             guard !Task.isCancelled, self?.isEnabled == true else { return }
             watcher.followInBackground()
         }

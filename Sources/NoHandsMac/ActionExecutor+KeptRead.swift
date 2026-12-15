@@ -25,7 +25,8 @@ extension ActionExecutor {
     /// walk (which is kept in turn). `kept` says which one it was.
     func lookupElements() async -> (elements: [UIElementInfo], kept: Bool) {
         // The user's own last key press, click or scroll (nil without a reader: the CLI, tests).
-        let inputAgoMs = hardware.flatMap { h in InputKind.allCases.map { h.secondsSince($0) }.min() }.map { Int($0 * 1000) }
+        let inputAgoMs = hardware.flatMap { h in InputKind.allCases.map { h.secondsSince($0) }.min() }
+            .map { $0.isFinite ? Int(min(max($0, 0), 1e6) * 1000) : Int.max }
         if let watcher, let k = keptRead,
            KeptRead.mayServe(k.stamp, log: watcher.log(), frontmost: watcher.frontmostPID(), nowMs: watcher.nowMs(),
                              sameScreens: k.screens == ax.screenRectsCG(), inputAgoMs: inputAgoMs) {
