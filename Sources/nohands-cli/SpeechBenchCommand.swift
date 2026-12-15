@@ -77,7 +77,9 @@ func speechBench(_ args: [String]) async -> Int32 {
             fail("speech-bench: can't load the end-of-utterance model: \(error.localizedDescription)")
         }
     }
-    let timed = endOfTurn.map(TimedDetector.init)
+    // One bounded detector for the run, as the app has one per model: every call goes through it.
+    let bounded = endOfTurn.map { BoundedDetector($0) }
+    let timed = bounded.map(TimedDetector.init)
     print("files=\(entries.count) asr=\(config.asrModelVersion) silenceMs=\(config.silenceMs) earlySilenceMs=\(config.earlySilenceMs) "
           + "mergeWindowMs=\(config.mergeWindowMs) partials=\(config.partialTranscripts ? "on" : "off") shortPauseMs=\(config.shortPauseMs) "
           + "endOfTurn=\(endOfTurn == nil ? "off" : measureOnly ? "measure" : "on") mode=\(realTime ? "real-time" : "fast") config=\(userConfig ? "user" : "defaults") "
@@ -142,8 +144,8 @@ func speechBench(_ args: [String]) async -> Int32 {
             endpointMs: report?.speechEndLagMs, asrMs: report?.asrMs, holdMs: report?.holdMs, totalMs: total,
             asrTotalMs: report?.asrTotalMs ?? 0, audioSeconds: report?.audioSeconds ?? 0)
         result.cutOff = report?.cutOff ?? false
-        if let endOfTurn, let trueEnd = report?.trueEnd {
-            result.endOfTurnMs = await endOfTurnMark(clip, model: endOfTurn, trueEnd: trueEnd, silenceMs: config.silenceMs)
+        if let bounded, let trueEnd = report?.trueEnd {
+            result.endOfTurnMs = await endOfTurnMark(clip, model: bounded, trueEnd: trueEnd, silenceMs: config.silenceMs)
         }
         results.append(result)
         if verbose || verdict != .correct {
@@ -215,7 +217,7 @@ func speechBench(_ args: [String]) async -> Int32 {
 
 /// Feeds `clip` alone to a fresh end-of-utterance model in the microphone's 1024-sample pieces, with the replay's
 /// trailing silence, and returns when it first marks the end, in ms from `trueEnd` (seconds); nil if it never does.
-private func endOfTurnMark(_ clip: [Float], model: EndOfTurnModel, trueEnd: Double, silenceMs: Int) async -> Double? {
+private func endOfTurnMark(_ clip: [Float], model: any EndOfTurnDetecting, trueEnd: Double, silenceMs: Int) async -> Double? {
     await model.reset()
     let samples = clip + [Float](repeating: 0, count: 24_000 + silenceMs * 16)
     var i = 0
@@ -226,13 +228,13 @@ private func endOfTurnMark(_ clip: [Float], model: EndOfTurnModel, trueEnd: Doub
     return nil
 }
 
-/// Times each call into the end-of-utterance model: the audio loop waits for it. A call with more than one piece is
-/// the first of an utterance (its audio so far).
+/// Times each call into the end-of-utterance model, as the audio loop waits for it (through its `BoundedDetector`). A
+/// call with more than one piece is the first of an utterance (its audio so far).
 private actor TimedDetector: EndOfTurnDetecting {
-    let model: EndOfTurnModel
+    let model: any EndOfTurnDetecting
     var pieceMs: [Double] = []
     var startMs: [Double] = []
-    init(_ model: EndOfTurnModel) { self.model = model }
+    init(_ model: any EndOfTurnDetecting) { self.model = model }
     func feed(_ samples: [Float]) async -> Bool {
         let t0 = ContinuousClock.now
         let ended = await model.feed(samples)

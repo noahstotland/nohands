@@ -17,28 +17,34 @@ private actor FakeDetector: EndOfTurnDetecting {
     func reset() async { heard = 0; resets += 1 }
 }
 
-/// Ends at once, except a feed of 7 samples, which takes 400 ms.
+/// Ends at once, except a feed of 7 samples, which takes a second, and one of 16 samples (1 ms of audio), 40 ms.
 private actor SlowDetector: EndOfTurnDetecting {
     func feed(_ samples: [Float]) async -> Bool {
-        if samples.count == 7 { try? await Task.sleep(for: .milliseconds(400)) }
+        if samples.count == 7 { try? await Task.sleep(for: .seconds(1)) }
+        if samples.count == 16 { try? await Task.sleep(for: .milliseconds(40)) }
         return true
     }
     func reset() async {}
 }
 
 @Test func aSlowModelCallNeverHoldsUpTheAudioLoop() async throws {
-    let bounded = BoundedDetector(SlowDetector(), limitMs: 50)
-    let piece = [Float](repeating: 0, count: 3)
+    let bounded = BoundedDetector(SlowDetector(), limitMs: 200)
+    let piece = [Float](repeating: 0, count: 3200)
     #expect(await bounded.feed(piece))                        // in time: its answer
     let t0 = ContinuousClock.now
     #expect(await bounded.feed([Float](repeating: 0, count: 7)) == false)   // late: "not ended", at the limit
-    #expect(t0.duration(to: .now) < .milliseconds(300))
+    #expect(t0.duration(to: .now) < .milliseconds(700))
     await bounded.reset()                                     // the late call is still running: this utterance too
     #expect(await bounded.feed(piece) == false)
-    try await Task.sleep(for: .milliseconds(500))
+    try await Task.sleep(for: .milliseconds(1100))
     #expect(await bounded.feed(piece) == false)               // the utterance missed audio: sits it out
     await bounded.reset()
     #expect(await bounded.feed(piece))                        // the next utterance has the model again
+    // Each call in time but slower than the audio it hears: sits out once the waits pass the audio plus the limit.
+    await bounded.reset()
+    var answers: [Bool] = []
+    for _ in 0..<12 { answers.append(await bounded.feed([Float](repeating: 0, count: 16))) }
+    #expect(answers.first == true && answers.last == false, "\(answers)")
 }
 
 private func job(_ kind: VoicePipeline.ASRJob.Kind, _ id: Int, _ samples: Int, voicedEnd: Int? = nil) -> VoicePipeline.ASRJob {

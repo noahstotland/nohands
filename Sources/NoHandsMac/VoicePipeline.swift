@@ -103,7 +103,7 @@ import NoHandsCore
     private var warmedUp = false
     /// The end-of-utterance model (NH-228): loaded once, in the background, the first time `start` wants it; nil inside
     /// until loaded, and for good if it can't load.
-    private var endOfTurnSlot: OSAllocatedUnfairLock<EndOfTurnModel?>?
+    private var endOfTurnSlot: OSAllocatedUnfairLock<BoundedDetector?>?
     private var llmOffShown = false
     private var lastTranscript = ""
     private var merge: MergeBuffer?
@@ -711,7 +711,7 @@ import NoHandsCore
                 // The end-of-utterance model is used once it has loaded (NH-228); until then, or if it can't load, the
                 // waits are by silence only.
                 if turns.detector == nil, let model = endOfTurn?.withLock({ $0 }) {
-                    turns = EndOfTurnFeed(detector: BoundedDetector(model), silenceMs: silenceMs, wantsPass: { await merge.wantsPausePass })
+                    turns = EndOfTurnFeed(detector: model, silenceMs: silenceMs, wantsPass: { await merge.wantsPausePass })
                 }
                 let jobs = await front.feed(piece).jobs
                 // A piece that only asks for a partial needs no tag: queued before the model hears the piece, so its
@@ -782,16 +782,19 @@ import NoHandsCore
 
     // MARK: - private
 
-    /// The slot the end-of-utterance model is loaded into; starts the load (first use downloads the model) once.
-    private func endOfTurnModel() -> OSAllocatedUnfairLock<EndOfTurnModel?> {
+    /// The slot the end-of-utterance model is loaded into, behind its one `BoundedDetector` (every session's calls go
+    /// through it, so a late call from a stopped session never interleaves with the next); starts the load (first use
+    /// downloads the model) once.
+    private func endOfTurnModel() -> OSAllocatedUnfairLock<BoundedDetector?> {
         if let slot = endOfTurnSlot { return slot }
-        let slot = OSAllocatedUnfairLock<EndOfTurnModel?>(initialState: nil)
+        let slot = OSAllocatedUnfairLock<BoundedDetector?>(initialState: nil)
         endOfTurnSlot = slot
         Task.detached {
             let t0 = ContinuousClock.now
             do {
                 let model = try await EndOfTurnModel.load()
-                slot.withLock { $0 = model }
+                let bounded = BoundedDetector(model)
+                slot.withLock { $0 = bounded }
                 PipelineLog.info("[eou] end-of-utterance model loaded in \(Int(t0.duration(to: .now) / .milliseconds(1))) ms")
             } catch {
                 PipelineLog.error("[eou] can't load the end-of-utterance model; waits by silence only", detail: "\(error)")

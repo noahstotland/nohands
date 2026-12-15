@@ -152,6 +152,8 @@ import Testing
         ("click send", .command, "", false), ("click place order", .command, "", false),   // names a guarded verb
         ("send bob a message saying i am running late", .command, "", false),             // a request that sends
         ("close all my finder windows", .command, "", false), ("quit slack", .command, "", false),
+        ("order more paper towels on amazon", .command, "", false), ("exit slack", .command, "", false),
+        ("get the old drafts deleted", .command, "", false),   // forms the task guards accept
         ("press enter", .command, "", false),                  // may send, the front app unknown
         ("hide grit", .command, "", false),                    // a near miss
         ("open the", .command, "", false),                     // ends on a function word

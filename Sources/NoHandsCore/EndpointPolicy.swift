@@ -161,6 +161,10 @@ public struct EndpointPolicy: Sendable {
         }
     }
 
+    /// Every word that lets a task step past a guard: a guarded verb's forms ("sent", "order", "deleted") and the close
+    /// and quit words ("exit", "shut").
+    private static let allowingWords = IrreversibleGuard.goalForms.union(ShortcutGuard.allowWords.values.flatMap { $0 })
+
     /// True when the end-of-utterance model may close `transcript` at the short pause or the early close although the
     /// wait is longer (NH-228): command mode only; never a stop (already short), stray speech with the attention word
     /// on, a phrase ending on a function word or starting with "spell", a near miss, a destructive or asking-first
@@ -175,7 +179,11 @@ public struct EndpointPolicy: Sendable {
         guard let last = words.last, words.first != "spell", !UtteranceMerger.functionWords.contains(last) else { return false }
         func guarded(_ phrase: String) -> Bool {
             let words = CommandGrammar.normalize(phrase)
+            // Split as the guards split a goal ("Send…", "check out"), every form, negated or not: stricter than they are.
+            let tokens = CommandGrammar.normalize(String(phrase.map { $0.isLetter || $0.isNumber ? $0 : " " }))
+            let joined = zip(tokens, tokens.dropFirst()).map { $0 + $1 }
             return !CommandGrammar.hardWords.isDisjoint(with: words) || IrreversibleGuard.namesVerb(words)
+                || !Self.allowingWords.isDisjoint(with: tokens + joined)
                 || SpeakerRule.commandClass(phrase, mode: .command, grammar: grammar, macros: macros, frontmost: frontmost) == .guarded
         }
         if guarded(phrase) || macros.match(phrase).map({ $0.steps.contains(where: guarded) }) == true { return false }

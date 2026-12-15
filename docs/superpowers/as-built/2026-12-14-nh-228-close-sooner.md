@@ -40,13 +40,16 @@
 - **The end-of-utterance rule also refuses words the guards hold** (security review pass 1). The spec excluded
   destructive and asking-first commands; as first built, `click send` (a named-element click) and requests such as
   "send bob a message …" or "quit slack" (the guards allow a verb the goal names) could close on the model. Now
-  `closesOnEndOfTurn` refuses any phrase that names a hard word or a guarded verb, parsed or not, anything the speaker
-  check guards (a Return, a send chord, emptying the Trash), and a macro with such a step. On the bench "delete the
+  `closesOnEndOfTurn` refuses any phrase that names a hard word, a guarded verb or any word form that lets a task step
+  past a guard ("order", "deleted", "exit", "shut"; security review pass 2), parsed or not, anything the speaker check
+  guards (a Return, a send chord, emptying the Trash), and a macro with such a step. On the bench "delete the
   old files" and "send a message to the team saying I'm running late" went back to the full wait (one more slow
   command, 46 → 47).
-- **The audio loop waits at most 300 ms for the model** (`BoundedDetector`, security review pass 1): a later answer
-  counts as "not ended" and that utterance waits by silence, so a stuck or slow model call never holds up partials or
-  the stop check.
+- **The audio loop waits at most 300 ms for the model** (`BoundedDetector`, security review passes 1 and 2, code
+  review pass 6): a later answer, or waits that run more than 300 ms past the audio fed (a model slower than real
+  time), count as "not ended" and that utterance waits by silence, so a stuck or slow model never holds up partials or
+  the stop check. There is one per loaded model, in the app and in the bench, so a late call from a stopped session
+  never interleaves with the next one's.
 - **The added pass needs a pause or early pass from the utterance's last ending,** and only in command mode. A
   partial that hears new voice after a pause pass clears it (code review pass 2: "make it … bigger" could otherwise
   add a pass before the final short pause), and outside command mode the merge buffer would reject the pass anyway,

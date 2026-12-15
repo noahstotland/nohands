@@ -41,7 +41,7 @@ public actor EndOfTurnModel: EndOfTurnDetecting {
                 samples.withUnsafeBufferPointer { channel.update(from: $0.baseAddress!, count: samples.count) }
                 _ = try await manager.process(audioBuffer: buffer)
             } catch {
-                // Stopping the pipeline cancels the feed: not a failure. The next utterance starts from a reset.
+                // A cancelled caller is not a model failure. The next utterance starts from a reset.
                 if error is CancellationError || Task.isCancelled { return false }
                 // One failure turns the signal off for the session: the waits are as without the model.
                 failed = true
@@ -164,22 +164,27 @@ struct EndOfTurnFeed {
 }
 
 /// Bounds how long the audio loop waits for the end-of-utterance detector, so a slow or stuck model call never stands
-/// between the microphone and the stop check (NH-228). Calls run in order on one worker. A feed that has not answered
-/// within `limitMs` answers "not ended", and the detector sits out the rest of that utterance (it missed audio): until
-/// the late call has finished and the next utterance starts. Nothing more is queued behind a late call.
-final class BoundedDetector: EndOfTurnDetecting {
-    private enum Op: Sendable { case feed([Float]), reset }
+/// between the microphone and the stop check (NH-228). One per loaded model: every call goes through it, in order, on
+/// one worker. A feed not answered within `limitMs`, or one that leaves the utterance's waits more than `limitMs` past
+/// the audio fed (a model slower than real time), answers "not ended", and the detector sits out the rest of that
+/// utterance (it missed audio, or would fall behind): until the late call has finished and the next utterance starts.
+/// Nothing more is queued behind a late call.
+public final class BoundedDetector: EndOfTurnDetecting {
+    private enum Op: Sendable { case feed([Float], call: Int), reset }
     private struct State: Sendable {
+        var call = 0          // the latest feed's number: a late answer or timer never answers a later feed
         var waiter: CheckedContinuation<Bool, Never>?
         var timer: Task<Void, Never>?
         var busy = false      // a feed is with the worker
         var sittingOut = false
+        var heardMs = 0.0     // this utterance: audio fed, and time the loop waited for the answers
+        var waitedMs = 0.0
     }
     private let state = OSAllocatedUnfairLock(initialState: State())
     private let ops: AsyncStream<Op>.Continuation
     private let limitMs: Int
 
-    init(_ inner: any EndOfTurnDetecting, limitMs: Int = 300) {
+    public init(_ inner: any EndOfTurnDetecting, limitMs: Int = 300) {
         self.limitMs = limitMs
         let (stream, ops) = AsyncStream<Op>.makeStream()
         self.ops = ops
@@ -188,10 +193,17 @@ final class BoundedDetector: EndOfTurnDetecting {
             for await op in stream {
                 switch op {
                 case .reset: await inner.reset()
-                case .feed(let samples):
+                case .feed(let samples, let call):
                     let ended = await inner.feed(samples)
-                    Self.answer(ended, state: state)
-                    state.withLock { $0.busy = false }
+                    let waiter = state.withLock { s -> CheckedContinuation<Bool, Never>? in
+                        s.busy = false
+                        guard s.call == call, let waiter = s.waiter else { return nil }
+                        s.waiter = nil
+                        s.timer?.cancel()
+                        s.timer = nil
+                        return waiter
+                    }
+                    waiter?.resume(returning: ended)
                 }
             }
         }
@@ -199,43 +211,54 @@ final class BoundedDetector: EndOfTurnDetecting {
 
     deinit { ops.finish() }
 
-    func feed(_ samples: [Float]) async -> Bool {
-        guard state.withLock({ s -> Bool in
-            guard !s.busy, !s.sittingOut else { s.sittingOut = true; return false }
+    public func feed(_ samples: [Float]) async -> Bool {
+        let call = state.withLock { s -> Int? in
+            guard !s.busy, !s.sittingOut else { s.sittingOut = true; return nil }
             s.busy = true
-            return true
-        }) else { return false }
+            s.call += 1
+            return s.call
+        }
+        guard let call else { return false }
         let limit = limitMs
-        return await withCheckedContinuation { waiter in
+        let t0 = ContinuousClock.now
+        let ended = await withCheckedContinuation { waiter in
             let state = self.state
             state.withLock { s in
                 s.waiter = waiter
                 s.timer = Task.detached {
                     do { try await Task.sleep(for: .milliseconds(limit)) } catch { return }
-                    if Self.answer(false, state: state) {
-                        state.withLock { $0.sittingOut = true }
-                        PipelineLog.warning("[eou] end-of-utterance model took over \(limit) ms; this utterance waits by silence")
+                    let late = state.withLock { s -> CheckedContinuation<Bool, Never>? in
+                        guard s.call == call, let waiter = s.waiter else { return nil }
+                        s.waiter = nil
+                        s.timer = nil
+                        s.sittingOut = true
+                        return waiter
                     }
+                    guard let late else { return }
+                    late.resume(returning: false)
+                    PipelineLog.warning("[eou] end-of-utterance model took over \(limit) ms; this utterance waits by silence")
                 }
             }
-            ops.yield(.feed(samples))
+            ops.yield(.feed(samples, call: call))
         }
+        let waited = t0.duration(to: .now) / .milliseconds(1)
+        let behind = state.withLock { s -> Bool in
+            s.heardMs += Double(samples.count) / 16
+            s.waitedMs += waited
+            guard !s.sittingOut, s.waitedMs > s.heardMs + Double(limit) else { return false }
+            s.sittingOut = true
+            return true
+        }
+        if behind { PipelineLog.warning("[eou] end-of-utterance model slower than the audio; this utterance waits by silence") }
+        return ended && !behind
     }
 
-    func reset() async {
-        state.withLock { s in if !s.busy { s.sittingOut = false } }
+    public func reset() async {
+        state.withLock { s in
+            if !s.busy { s.sittingOut = false }
+            s.heardMs = 0
+            s.waitedMs = 0
+        }
         ops.yield(.reset)
-    }
-
-    /// Resumes the waiting feed with `ended`, once; false when it had already been answered.
-    @discardableResult
-    private static func answer(_ ended: Bool, state: OSAllocatedUnfairLock<State>) -> Bool {
-        let (waiter, timer) = state.withLock { s in
-            defer { s.waiter = nil; s.timer = nil }
-            return (s.waiter, s.timer)
-        }
-        timer?.cancel()
-        waiter?.resume(returning: ended)
-        return waiter != nil
     }
 }
