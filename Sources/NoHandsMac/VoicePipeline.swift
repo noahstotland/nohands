@@ -258,7 +258,7 @@ import NoHandsCore
             self.publishStatus()
         }
         executor.onSpokenFeedbackChange = { [weak self] level in self?.spokenFeedbackRequested(level) }
-        if config.acousticScoring {
+        if config.acousticScoring, !config.attentionGate.isOn {   // candidates carry no attention word
             let mergeGrammar = self.mergeGrammar
             acoustic = AcousticRescorer(
                 margins: config.acousticMargins, grammar: { mergeGrammar.withLock { $0 } }, macros: config.macros,
@@ -422,7 +422,9 @@ import NoHandsCore
                 }
                 do {
                     var text = corrected(try await transcriber.transcribe(audio))
-                    if let rescore, !text.isEmpty { text = await rescore(text, audio) }   // acoustic scoring (NH-219)
+                    // Acoustic scoring (NH-219) judges one utterance alone: not words that join held ones (the merged
+                    // command may need the exact words), and not with an attention word (no candidate carries it).
+                    if let rescore, !text.isEmpty, !attention.isOn, !(await merge.isHolding) { text = await rescore(text, audio) }
                     trace.asrDone = .now
                     if text.isEmpty {
                         await merge.speechAbandoned()

@@ -25,7 +25,8 @@ private func job(_ kind: VoicePipeline.ASRJob.Kind, chunks: Int, voiced: Int, id
 /// Runs `jobs` through the ASR loop into a command-mode MergeBuffer built like the pipeline's; returns what it emitted
 /// and the sample counts the transcriber was given.
 private func drive(_ jobs: [VoicePipeline.ASRJob], replies: [Result<String, Error>], vocabulary: Vocabulary = Vocabulary(),
-                   attention: AttentionGate = .off, settleMs: Int = 150) async throws -> (emitted: [String], counts: [Int], partials: [PartialTranscript]) {
+                   attention: AttentionGate = .off, settleMs: Int = 150,
+                   rescore: (@Sendable (String, [Float]) async -> String)? = nil) async throws -> (emitted: [String], counts: [Int], partials: [PartialTranscript]) {
     let grammar = CommandGrammar()
     let policy = EndpointPolicy(grammar: grammar, attention: attention)
     let (out, outCont) = AsyncStream<String>.makeStream(bufferingPolicy: .unbounded)
@@ -39,7 +40,7 @@ private func drive(_ jobs: [VoicePipeline.ASRJob], replies: [Result<String, Erro
     queue.finish()
     let t = ScriptedTranscriber(replies)
     let partials = OSAllocatedUnfairLock<[PartialTranscript]>(initialState: [])
-    await VoicePipeline.runASR(queue, transcriber: t, merge: merge, vocabulary: vocabulary, attention: attention,
+    await VoicePipeline.runASR(queue, transcriber: t, merge: merge, vocabulary: vocabulary, attention: attention, rescore: rescore,
                                onPartial: { p, _ in partials.withLock { $0.append(p) } })
     try await Task.sleep(for: .milliseconds(settleMs))      // past the merge window, for text that is not released at once
     outCont.finish()
@@ -125,5 +126,26 @@ private func drive(_ jobs: [VoicePipeline.ASRJob], replies: [Result<String, Erro
         #expect(r.emitted == row.emitted, "\(row.name)")
         // Which partials were stable (or at a pause): what the stop fast path may act on.
         #expect(r.partials.map { !$0.stable.isEmpty } == row.stops, "\(row.name)")
+    }
+}
+
+@Test func acousticScoringSeesOnlyALoneUtteranceWithoutTheAttentionWord() async throws {
+    // A stand-in scorer that hears every "tap" as "tab" and records what it was asked about.
+    let asked = OSAllocatedUnfairLock<[String]>(initialState: [])
+    let rescore: @Sendable (String, [Float]) async -> String = { text, _ in
+        asked.withLock { $0.append(text) }
+        return text == "tap" ? "tab" : text
+    }
+    let table: [(name: String, replies: [String], attention: AttentionGate, emitted: [String], asked: [String])] = [
+        ("a lone utterance is scored", ["tap"], .off, ["tab"], ["tap"]),
+        ("words joining held words are not: \"close\" + \"tab\" would close a tab", ["close", "tap"], .off, ["close tap"], ["close"]),
+        ("nothing is scored with an attention word", ["computer tap"], AttentionGate(configured: "computer"), ["computer tap"], []),
+    ]
+    for row in table {
+        asked.withLock { $0 = [] }
+        let jobs = row.replies.indices.map { job(.full, chunks: 2, voiced: 2, id: $0 + 1) }
+        let r = try await drive(jobs, replies: row.replies.map { .success($0) }, attention: row.attention, settleMs: 400, rescore: rescore)
+        #expect(r.emitted == row.emitted, "\(row.name)")
+        #expect(asked.withLock { $0 } == row.asked, "\(row.name)")
     }
 }

@@ -46,7 +46,7 @@ public actor AcousticRescorer {
         let task = loading ?? Task { [notice] in
             do { return try await AcousticScorer() } catch {
                 PipelineLog.warning("[acoustic] scoring model unavailable; commands are recognized as before", detail: "\(error)")
-                notice("Acoustic scoring is off: its model could not load")
+                notice("Acoustic scoring is off: its model could not load. Check the network and restart NoHands, or set acousticScoring to false")
                 return nil
             }
         }
