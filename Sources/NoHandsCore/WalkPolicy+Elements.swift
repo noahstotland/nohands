@@ -96,6 +96,16 @@ public enum ElementRules {
         return s
     }
 
+    /// Whether an agent-desktop node is a password field, by role or subrole in either its words or AX's
+    /// (`securetextfield`, `AXSecureTextField`, `password_field`): it gets the `secure` state and no value (NH-217).
+    public static func isSecureDesktopNode(role: String, subrole: String?) -> Bool {
+        [role, subrole ?? ""].contains { name in
+            var n = name.lowercased().filter { !"_- ".contains($0) }
+            if n.hasPrefix("ax") { n.removeFirst(2) }
+            return n == "securetextfield" || n == "passwordfield"
+        }
+    }
+
     /// The value shown after the title: only for `valueRoles`, never for a password field.
     public static func value(_ e: RawElement) -> String? {
         guard !e.isSecure, valueRoles.contains(e.role) || e.subrole == "AXSearchField" else { return nil }

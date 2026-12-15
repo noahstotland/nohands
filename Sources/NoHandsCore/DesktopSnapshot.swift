@@ -39,10 +39,14 @@ public struct DesktopSnapshot: Equatable, Sendable {
         var elements: [UIElementInfo] = []
         func walk(_ node: [String: Any]) {
             if let ref = node["ref_id"] as? String {
+                let role = node["role"] as? String ?? ""
+                // A password field: marked so no picture is taken while it has focus, and its value is never kept.
+                let secure = ElementRules.isSecureDesktopNode(role: role, subrole: node["subrole"] as? String)
                 elements.append(UIElementInfo(
                     id: elements.count + 1, frame: frame(node["bounds"]),
-                    title: node["name"] as? String ?? "", role: node["role"] as? String ?? "",
-                    ref: ref, value: value(node["value"]), states: node["states"] as? [String] ?? []))
+                    title: node["name"] as? String ?? "", role: role,
+                    ref: ref, value: secure ? nil : value(node["value"]),
+                    states: (node["states"] as? [String] ?? []) + (secure ? ["secure"] : [])))
             }
             for child in node["children"] as? [[String: Any]] ?? [] { walk(child) }
         }
