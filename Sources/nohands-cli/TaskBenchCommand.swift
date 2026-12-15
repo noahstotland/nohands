@@ -193,10 +193,14 @@ private func today() -> String {
                 }
                 var ready = false
                 if facts.started {
-                    facts.pid = runningApp(named: facts.app(of: sc.start))?.processIdentifier
                     ready = await looker.poll(for: .seconds(20)) { o in
                         TaskScenario.startHolds(sc.start, in: o) && sc.ready.allSatisfy { $0.holds(in: o) }
                     }.held
+                    // After the wait, so an app the bench just launched is listed; the front app first.
+                    let name = facts.app(of: sc.start)
+                    let front = NSWorkspace.shared.frontmostApplication
+                    facts.pid = (front?.localizedName?.caseInsensitiveCompare(name) == .orderedSame ? front : runningApp(named: name))?
+                        .processIdentifier
                     // Every window the app shows before the task is someone else's: cleanup never closes one. Two
                     // looks a second apart, so windows the app restores just after it opens count too; if either
                     // look fails the list stays unknown and closeWindow does nothing.
