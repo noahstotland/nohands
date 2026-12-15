@@ -6,7 +6,7 @@ import NoHandsCore
 private let ctx = IntentContext(frontmostApp: "Safari", mode: .command, labeledElements: [(1, "Back")])
 
 private func chatBody(_ actionsJSON: String) -> Data {
-    let content = "{\"actions\":\(actionsJSON)}"
+    let content = "{\"status\":\"done\",\"actions\":\(actionsJSON)}"
     return try! JSONSerialization.data(withJSONObject: ["message": ["role": "assistant", "content": content]])
 }
 
