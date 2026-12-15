@@ -87,7 +87,7 @@ If the name ends in a role word (`button`, `link`, `field`, `checkbox`, `icon`) 
 
 On top of today's phrases and the stop-words-plus-fillers rule:
 
-- `stop` or `stopped`, after optional leading `um`, `uh`, `oh`, `no`, `wait`, `please`, `ok`, `okay`, `just`, `hey`, `so`, followed by up to three words from a short list: `doing`, `that`, `this`, `it`, `everything`, `all`, `right`, `now`, `there`, `please`, `the`, `task`, `stop`, `already`, `immediately`, `talking`, `moving` (`stop doing that`, `stop right now`, `stop everything`, `just stop`, `hey stop`, `stopped`).
+- `stop` or `stopped`, after optional leading `um`, `uh`, `er`, `oh`, `no`, `wait`, `please`, `ok`, `okay`, `alright`, `all right`, `just`, `hey`, `so`, followed by up to three words from a short list: `doing`, `that`, `this`, `it`, `everything`, `all`, `right`, `now`, `there`, `please`, `the`, `task`, `stop`, `already`, `immediately`, `talking`, `moving` (`stop doing that`, `stop right now`, `stop everything`, `just stop`, `hey stop`, `stopped`).
 - `no no no` (three or more `no` and nothing else).
 - Any other word after `stop` gives it its own object, so `stop dictating`, `stop listening`, `stop the music`, `stop the timer` keep their meanings, and so does conversation (`it stopped working`, `stop by later`). Four or more words after `stop` is not a stop either (`stop it now and click save`).
 

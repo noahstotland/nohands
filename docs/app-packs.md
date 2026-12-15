@@ -176,6 +176,8 @@ A pack with any problem is rejected whole, and the error names the first rule br
 
 Other packs and built-ins: where two packs claim the same phrase in the same app, the built-in pack wins, then the pack installed first; the other is listed as not working in the install summary and in `pack list`. A pack may still replace an ordinary NoHands phrase inside its own apps (the summary lists each one), but never a reserved one. A leading `open`, `go to`, `a` or `the` is ignored when a phrase is looked up, as for built-in packs.
 
+Near misses: while its app is in front, a pack's phrases also match words one sound off (`docs/voice-commands.md`, Near misses), except a phrase that asks first, names close, quit, delete, send, cancel, archive, junk, mark and the like, or presses Return, Space without Command, Delete or command-X. Those, and any phrase that does the same as one of them, need the exact words.
+
 ## Publish a registry
 
 Anyone can run a registry: two kinds of file on any web host that serves `https`, plus a key to sign with. NoHands does not host one for you.
