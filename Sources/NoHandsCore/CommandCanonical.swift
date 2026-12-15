@@ -32,15 +32,18 @@ public enum CommandCanonical {
     }
 
     /// Drops hesitations ("uh", "um"), a leading run of politeness and openers ("okay", "please", "so"), and a closing
-    /// "please", "thanks" or "thank you" (only "please" after `click` or `scroll`, whose words may be a name). After a
-    /// lead that takes the user's own words (`type`, `spell`, `select`, `delete`, `replace`, `go before`, `find`, …)
-    /// nothing is dropped. The transcript is kept when nothing would be left.
-    public static func tidy(_ transcript: String) -> String {
+    /// "please", "thanks" or "thank you". After `click`, `scroll`, `go to` and the `nameLeads` given (an app's typing
+    /// leads, such as Slack's "jump to"), whose words may be a name, only a closing "please" is dropped. After a lead
+    /// that takes the user's own words (`type`, `spell`, `select`, `delete`, `replace`, `go before`, `find`, …) nothing
+    /// is dropped. The transcript is kept when nothing would be left.
+    public static func tidy(_ transcript: String, nameLeads extra: [[String]] = []) -> String {
         var words = transcript.split(whereSeparator: { $0.isWhitespace })[...]
         while let first = words.first, hesitations.contains(bare(first)) || leadFillers.contains(bare(first)) { words = words.dropFirst() }
         if verbatimLeadLength(words.prefix(2).map(bare)) > 0 { return words.joined(separator: " ") }
         var kept = words.filter { !hesitations.contains(bare($0)) }
-        let names = kept.first.map { nameLeads.contains(bare($0)) } ?? false
+        let lead = kept.prefix(4).map(bare)
+        let names = lead.first.map(nameLeads.contains) == true || lead.starts(with: ["go", "to"])
+            || extra.contains { !$0.isEmpty && lead.starts(with: $0) }
         while let last = kept.last {
             if bare(last) == "please" || (!names && trailFillers.contains(bare(last))) { kept.removeLast(); continue }
             if !names, kept.count >= 2, bare(last) == "you", bare(kept[kept.count - 2]) == "thank" { kept.removeLast(2); continue }
@@ -59,20 +62,26 @@ public enum CommandCanonical {
     ]
     private static let joiners: Set<Character> = ["-", "\u{2013}", "\u{2014}", ":"]
 
-    /// Leads whose following words are typed or looked up as spoken: `fold` changes the lead, never the words after it.
-    private static let payloadLeads: Set<String> = verbatimLeads.union(["go"])
-
     /// Lowercase, diacritics folded, ASR punctuation dropped, a hyphen, dash or colon between two word characters a
     /// space ("Right-click", "Command-S", "wi-fi"), then the compound table ("fullscreen", "screen shot", "back space").
     /// After a lead that takes the user's words (`type`, `spell`, `go to`, `search`, …) only the lead is folded, so
     /// "Type: café" still types "café" and "spell kilo é" still fails.
     public static func fold(_ transcript: String) -> String {
         let raw = transcript.split(whereSeparator: { $0.isWhitespace }).map(String.init)
-        guard let first = raw.first.map({ foldAll($0) }), let lead = first.split(separator: " ").first,
-              payloadLeads.contains(String(lead)) else { return foldAll(transcript) }
-        // The lead is its first word, plus "to", "for", "before" or "after" when that is the second.
-        var leadWords = 1
-        if raw.count > 1, ["to", "for", "before", "after"].contains(foldAll(raw[1])) { leadWords = 2 }
+        guard let first = raw.first.map({ foldAll($0) }), let lead = first.split(separator: " ").first.map(String.init) else {
+            return foldAll(transcript)
+        }
+        // The lead is a verbatim lead, plus "to", "for", "before" or "after" when that is the second word, or "go to",
+        // "go before", "go after". Any other "go …" ("Go full-screen") is folded whole.
+        let second = raw.count > 1 ? foldAll(raw[1]) : ""
+        let leadWords: Int
+        if verbatimLeads.contains(lead) {
+            leadWords = ["to", "for", "before", "after"].contains(second) ? 2 : 1
+        } else if lead == "go", ["to", "before", "after"].contains(second) {
+            leadWords = 2
+        } else {
+            return foldAll(transcript)
+        }
         return ([foldAll(raw.prefix(leadWords).joined(separator: " "))] + raw.dropFirst(leadWords)).joined(separator: " ")
     }
 

@@ -216,7 +216,8 @@ public struct CommandGrammar: Sendable {
     /// the closed command set (`approximate`). `kind` says which pass hit.
     public func match(_ transcript: String, frontmost bundleID: String? = nil, textFocused: Bool = false) -> GrammarMatch? {
         let stop = StopWords.isStop(transcript)
-        let tidy = CommandCanonical.tidy(transcript)
+        let typingLeads = stop ? [] : bundleID.map { packs.typingLeads(for: $0).keys.map { $0.split(separator: " ").map(String.init) } } ?? []
+        let tidy = CommandCanonical.tidy(transcript, nameLeads: typingLeads)
         if let hit = matchRules(tidy, frontmost: bundleID, textFocused: textFocused, stop: stop) { return hit }
         let folded = CommandCanonical.fold(tidy)
         if Self.normalize(folded) != Self.normalize(tidy),

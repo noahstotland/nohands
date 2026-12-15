@@ -17,6 +17,7 @@ private func click(_ t: ClickTarget, _ b: MouseButton = .left, _ n: Int = 1) -> 
         ("Press Command-S.", chord(.s, [.command]), .canonical), ("Command-S", chord(.s, [.command]), .canonical),
         ("command plus s", chord(.s, [.command]), .exact), ("press command plus shift plus z", chord(.z, [.command, .shift]), .exact),
         ("Left click 12", click(.numbered(12)), .canonical), ("un mute", [.volume(.mute(false))], .canonical),
+        ("Go full-screen.", chord(.f, [.command, .control]), .approximate(phrase: "full screen")),   // folded, then a near miss
         ("um, click save", click(.element(named: "save")), .exact), ("click uh save", click(.element(named: "save")), .exact),
         ("Okay, go back please.", chord(.leftBracket, [.command]), .exact), ("so next tab thank you", chord(.tab, [.control]), .exact),
         // Kept: a typed payload keeps its hyphen, accent and fillers; a phrase edit keeps a trailing "thanks".
@@ -30,6 +31,8 @@ private func click(_ t: ClickTarget, _ b: MouseButton = .left, _ n: Int = 1) -> 
         #expect(m?.kind == kind, "\(said)")
     }
     #expect(grammar.match("spell kilo é") == nil)   // a bad letter still fails the whole phrase
+    // A trailing "thanks" after an app's typing lead is the channel name, not politeness.
+    #expect(grammar.match("jump to thanks", frontmost: "com.tinyspeck.slackmacgap")?.actions.last == .typeText("thanks"))
 }
 
 @Test func clickPhrasingReachesTheSameTarget() {
@@ -63,6 +66,7 @@ private func click(_ t: ClickTarget, _ b: MouseButton = .left, _ n: Int = 1) -> 
         ("klick 5", click(.numbered(5)), "click 5"),                     // numbered head
         ("clik twelve", click(.numbered(12)), "click twelve"),           // numbered head, final consonant
         ("room 35", [.zoomGrid(35)], "zoom 35"),                         // numbered head
+        ("spotlite", chord(.space, [.command]), "spotlight"),            // Command-Space is not a bare Space
     ]
     for (said, actions, phrase) in table {
         let m = grammar.match(said)
@@ -100,7 +104,7 @@ private func click(_ t: ClickTarget, _ b: MouseButton = .left, _ n: Int = 1) -> 
     var phrases: [(String, String?)] = [
         "quit app", "close tab", "close window", "close other tabs", "delete", "forward delete", "delete word", "backspace",
         "cut", "empty trash", "lock screen", "lock computer", "lock mac", "start dictating", "dictation mode", "go to sleep",
-        "hold click",
+        "hold click", "enter", "return", "space",
     ].map { ($0, nil) }
     for pack in AppPacks.all {
         for phrase in pack.phrases.keys where pack.confirms.contains(phrase)
@@ -112,7 +116,8 @@ private func click(_ t: ClickTarget, _ b: MouseButton = .left, _ n: Int = 1) -> 
         ShortcutGuard.blocked(actions, goal: "") != nil || actions.contains { action in
             switch action {
             case .pressKey(let c):
-                return [.delete, .forwardDelete, .return, .space].contains(c.key) || (c.key == .x && c.modifiers.contains(.command))
+                return [.delete, .forwardDelete, .return].contains(c.key) || (c.key == .space && c.modifiers.isEmpty)
+                    || (c.key == .x && c.modifiers.contains(.command))
             case .system(.lockScreen), .system(.emptyTrash), .setMode, .pressMouse, .editText, .closeOtherTabs: return true
             default: return false
             }

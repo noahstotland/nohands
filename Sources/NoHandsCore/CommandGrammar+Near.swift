@@ -21,7 +21,7 @@ extension CommandGrammar {
     ]
 
     /// Whether a near miss may reach this phrase: not one that asks first, names a hard word or an irreversible verb,
-    /// or does something the shortcut guard refuses, presses Return or Space, deletes, locks, or changes a held state
+    /// or does something the shortcut guard refuses, presses Return or a bare Space, deletes, locks, or changes a held state
     /// (mode, mouse button).
     static func allowsNear(_ phrase: String, _ actions: [Action], asksFirst: Bool) -> Bool {
         let words = phrase.split(separator: " ").map(String.init)
@@ -30,8 +30,10 @@ extension CommandGrammar {
         return actions.allSatisfy { action in
             switch action {
             case .pressKey(let chord):
-                // Return and Space press the focused button or send ("under" must not send a Slack message).
-                return ![.delete, .forwardDelete, .return, .space].contains(chord.key) && !(chord.key == .x && chord.modifiers.contains(.command))
+                // Return (with any modifier) sends, and a bare Space presses the focused button: "under" must not
+                // send a Slack message. Command-Space ("spotlite") is fine.
+                return ![.delete, .forwardDelete, .return].contains(chord.key) && !(chord.key == .space && chord.modifiers.isEmpty)
+                    && !(chord.key == .x && chord.modifiers.contains(.command))
             case .system(let command):
                 switch command {
                 case .lockScreen, .emptyTrash: return false
