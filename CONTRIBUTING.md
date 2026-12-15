@@ -10,6 +10,8 @@ swift test
 scripts/bundle.sh && open build/NoHands.app
 ```
 
+On a Mac with only the Command Line Tools (no Xcode), run `scripts/test.sh` instead of `swift test`: it adds the search paths for the Swift Testing copy the Command Line Tools ship, and passes extra arguments through (`scripts/test.sh --filter CommandGrammarTests`). Tests use Swift Testing (`import Testing`), not XCTest, which the Command Line Tools do not have.
+
 `swift test` must pass on a Mac with no permissions granted and no Ollama running. A test that needs the microphone, Accessibility, a real app or a running model is not a unit test (see the manual checks below).
 
 `scripts/bundle.sh` builds the menu-bar app and warns when your branch is behind `origin/main`. Every ad-hoc rebuild is a new app to macOS, so you grant Microphone and Accessibility again each time. Sign with a stable identity to avoid that:
