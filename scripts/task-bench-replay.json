@@ -1,0 +1,193 @@
+{
+  "scenarios": [
+    {
+      "scenario": "web-example-link",
+      "replies": [
+        {
+          "intent": "open the More information link",
+          "status": "continue",
+          "actions": [
+            {
+              "kind": "click",
+              "target_kind": "element",
+              "target_name": "More information..."
+            }
+          ]
+        },
+        {
+          "intent": "opened the More information page",
+          "status": "done",
+          "actions": []
+        }
+      ],
+      "usage": [
+        {
+          "input": 1900,
+          "cacheRead": 6100,
+          "cacheWrite": 0,
+          "output": 70
+        },
+        {
+          "input": 1700,
+          "cacheRead": 6100,
+          "cacheWrite": 0,
+          "output": 40
+        }
+      ],
+      "screens": [
+        {
+          "app": "Safari",
+          "windowTitle": "Example Domain",
+          "url": "https://example.com/",
+          "elements": [
+            {
+              "role": "AXHeading",
+              "title": "Example Domain"
+            },
+            {
+              "role": "AXLink",
+              "title": "More information..."
+            }
+          ]
+        },
+        {
+          "app": "Safari",
+          "windowTitle": "Example Domains",
+          "url": "https://www.iana.org/help/example-domains",
+          "elements": [
+            {
+              "role": "AXHeading",
+              "title": "Example Domains"
+            },
+            {
+              "role": "AXLink",
+              "title": "Domains"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": "web-no-video",
+      "replies": [
+        {
+          "intent": "open the More information link",
+          "status": "continue",
+          "actions": [
+            {
+              "kind": "click",
+              "target_kind": "element",
+              "target_name": "More information..."
+            }
+          ]
+        },
+        {
+          "intent": "there is no video on these pages",
+          "status": "stuck",
+          "actions": []
+        }
+      ],
+      "usage": [
+        {
+          "input": 1900,
+          "cacheRead": 6100,
+          "cacheWrite": 0,
+          "output": 70
+        },
+        {
+          "input": 1700,
+          "cacheRead": 6100,
+          "cacheWrite": 0,
+          "output": 45
+        }
+      ],
+      "screens": [
+        {
+          "app": "Safari",
+          "windowTitle": "Example Domain",
+          "url": "https://example.com/",
+          "elements": [
+            {
+              "role": "AXHeading",
+              "title": "Example Domain"
+            },
+            {
+              "role": "AXLink",
+              "title": "More information..."
+            }
+          ]
+        },
+        {
+          "app": "Safari",
+          "windowTitle": "Example Domains",
+          "url": "https://www.iana.org/help/example-domains",
+          "elements": [
+            {
+              "role": "AXHeading",
+              "title": "Example Domains"
+            },
+            {
+              "role": "AXLink",
+              "title": "Domains"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": "web-copy-heading",
+      "replies": [
+        {
+          "intent": "copied the heading",
+          "status": "done",
+          "actions": [
+            {
+              "kind": "press_key",
+              "key": "c",
+              "modifiers": [
+                "command"
+              ]
+            }
+          ]
+        },
+        {
+          "intent": "the heading is copied",
+          "status": "done",
+          "actions": []
+        }
+      ],
+      "usage": [
+        {
+          "input": 1850,
+          "cacheRead": 6100,
+          "cacheWrite": 0,
+          "output": 55
+        },
+        {
+          "input": 1700,
+          "cacheRead": 6100,
+          "cacheWrite": 0,
+          "output": 35
+        }
+      ],
+      "screens": [
+        {
+          "app": "Safari",
+          "windowTitle": "Example Domain",
+          "url": "https://example.com/",
+          "elements": [
+            {
+              "role": "AXHeading",
+              "title": "Example Domain"
+            },
+            {
+              "role": "AXLink",
+              "title": "More information..."
+            }
+          ]
+        }
+      ],
+      "clipboard": "an earlier copy"
+    }
+  ]
+}

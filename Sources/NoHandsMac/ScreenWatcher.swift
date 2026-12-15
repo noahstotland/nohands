@@ -17,6 +17,13 @@ public protocol ScreenWatching: Sendable {
     func nowMs() -> Int
     /// The frontmost app's pid, read now (any thread).
     func frontmostPID() -> Int32?
+    /// A task starts (true) or ends (false): while one runs, the command-mode follower does not move the
+    /// subscription (NH-204).
+    @MainActor func holdFollowing(_ held: Bool)
+}
+
+extension ScreenWatching {
+    @MainActor public func holdFollowing(_ held: Bool) {}
 }
 
 /// The one watcher of the process: the AX callback's context pointer is this object, so it must never go away.
@@ -31,6 +38,33 @@ public final class ScreenWatcher: ScreenWatching {
     private init() {}
 
     @MainActor public func followFrontmost() -> Bool {
+        let started = follow()
+        // A subscription the command-mode follower started since the last ask counts as started now: the task loop
+        // must not take an app switch's silence for "nothing changed" (NH-204).
+        defer { subscription.startedUnseen = false }
+        return started || subscription.startedUnseen
+    }
+
+    /// Command mode (NH-204): points the subscription at the frontmost app as `followFrontmost()` does (the app that
+    /// lost focus is unsubscribed first; NoHands itself is never subscribed). The next `followFrontmost()` reports a
+    /// subscription started here.
+    /// Does nothing while a task runs (`isHeld`).
+    @MainActor public func followInBackground() {
+        guard !isHeld else { return }
+        if follow() { subscription.startedUnseen = true }
+    }
+
+    /// While a task runs only the task loop moves the subscription, so a step's settle is judged on the app it acted in
+    /// (NH-200). `FrontmostFollower` waits for the hold to end.
+    @MainActor public func holdFollowing(_ held: Bool) {
+        subscription.holds = max(0, subscription.holds + (held ? 1 : -1))
+    }
+
+    /// A task is running (`holdFollowing`): the background follow waits.
+    @MainActor public var isHeld: Bool { subscription.holds > 0 }
+
+    /// True when the subscription was started just now (another app, or a retry).
+    @MainActor private func follow() -> Bool {
         let front = frontmostPID()
         let pid = front == ownPID ? nil : front
         let (moved, listening) = state.withLock { log in
@@ -76,6 +110,10 @@ private func screenNoticeCallback(_ observer: AXObserver, _ element: AXUIElement
     /// The notices that registered, so `stop` removes only those; whether the source is on the run loop.
     private var registered: [ScreenNotice] = []
     private var sourceAdded = false
+    /// Set when `followInBackground()` started a subscription the task loop has not been told about yet.
+    var startedUnseen = false
+    /// Running tasks (`holdFollowing`).
+    var holds = 0
 
     nonisolated init() {}
 
@@ -111,8 +149,60 @@ private func screenNoticeCallback(_ observer: AXObserver, _ element: AXUIElement
 
     private func stop() {
         guard let observer, let app else { return }
-        for notice in registered { _ = AXObserverRemoveNotification(observer, app, notice.rawValue as CFString) }
+        // An app that stopped answering (often why the user left it) costs one timeout, not one per notice.
+        for notice in registered where AXObserverRemoveNotification(observer, app, notice.rawValue as CFString) == .cannotComplete {
+            break
+        }
         if sourceAdded { CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes) }
         (self.observer, self.app, registered, sourceAdded) = (nil, nil, [], false)
+    }
+}
+
+/// Keeps the screen watcher on the frontmost app in command mode (NH-204), so `show numbers` and `click <name>` can
+/// tell an unchanged screen. On each app activation it moves the subscription 100 ms later on the main actor, replacing
+/// a follow still pending, so a burst of activations costs one subscription and none runs inside the activation
+/// callback. While a task runs it waits for the task to end (the task loop moves the subscription then). Observes
+/// `NSWorkspace` activations only: no event tap, no input.
+@MainActor public final class FrontmostFollower {
+    static let delay: Duration = .milliseconds(100)
+    static let heldRecheck: Duration = .milliseconds(250)
+    private let watcher: ScreenWatcher
+    private var activations: (any NSObjectProtocol)?
+    private var pending: Task<Void, Never>?
+
+    public init(watcher: ScreenWatcher = .shared) { self.watcher = watcher }
+
+    /// On: follow the frontmost app now and after every activation. Off: stop following (the subscription stays, as
+    /// NH-200 leaves it after a task).
+    public var isEnabled = false {
+        didSet {
+            guard isEnabled != oldValue else { return }
+            if isEnabled { start() } else { stop() }
+        }
+    }
+
+    private func start() {
+        activations = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.schedule() }
+        }
+        schedule()
+    }
+
+    private func stop() {
+        pending?.cancel()
+        pending = nil
+        if let activations { NSWorkspace.shared.notificationCenter.removeObserver(activations) }
+        activations = nil
+    }
+
+    private func schedule() {
+        pending?.cancel()
+        pending = Task { [weak self, watcher] in
+            try? await Task.sleep(for: Self.delay)
+            while !Task.isCancelled, watcher.isHeld { try? await Task.sleep(for: Self.heldRecheck) }
+            guard !Task.isCancelled, self?.isEnabled == true else { return }
+            watcher.followInBackground()
+        }
     }
 }

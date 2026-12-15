@@ -570,3 +570,59 @@ private struct BusyKeyboard: HardwareInputReading {
     #expect(await x.execute([.click(.label(1), button: .left, count: 1)], labels: [1: delete]) == "delete not confirmed, look again")
     #expect(e.pressedElements.isEmpty && i.calls.isEmpty)
 }
+
+@MainActor @Test func spokenLookupsUseTheKeptReadUntilSomethingMayHaveChangedIt() async {
+    let save = UIElementInfo(id: 1, frame: CGRect(x: 100, y: 100, width: 80, height: 30), title: "Save", role: "AXButton")
+    let e = FakeElements(), w = FakeWatcher()
+    e.elements = [save]
+    e.rechecked = .init(live: save.frame, hit: .target, pressable: true)
+    let x = ActionExecutor(input: FakeInput(), ax: e, overlay: FakeOverlay(), config: AppConfig(), audio: FakeAudio(), watcher: w)
+    let showNumbers: [Action] = [.showLabels]
+    let clickSave: [Action] = [.click(.element(named: "save"), button: .left, count: 1)]
+    // (case, what happens first, the command, whether it walks)
+    let table: [(String, () -> Void, [Action], Bool)] = [
+        ("nothing kept yet", {}, showNumbers, true),
+        ("show numbers again", {}, showNumbers, false),
+        ("hide, then show numbers", {}, [.hideOverlay, .showLabels], false),
+        ("a notice", { w.notice() }, showNumbers, true),
+        ("click by name on the kept read", {}, clickSave, false),
+        ("the click dropped it", {}, showNumbers, true),
+        ("a scroll drops it", {}, [.scroll(.down, amount: 3), .showLabels], true),
+        ("another app in front", { w.front = 9 }, clickSave, true),
+        ("back in front: the other app's walk was not kept", { w.front = 7 }, showNumbers, true),
+        ("too old", { w.advance(NoticeLog.keptMaxAgeMs + 1) }, showNumbers, true),
+    ]
+    for (name, before, command, walks) in table {
+        before()
+        let n = e.walks
+        #expect(await x.execute(command) == nil, "\(name)")
+        #expect((e.walks > n) == walks, "\(name)")
+    }
+    let (plain, _, f, _) = make()   // no watcher: every lookup walks
+    _ = await plain.execute(showNumbers + showNumbers)
+    #expect(f.walks == 2)
+}
+
+@MainActor @Test func aClickTheKeptReadCannotConfirmReadsAgainFirst() async {
+    let save = UIElementInfo(id: 1, frame: CGRect(x: 100, y: 100, width: 80, height: 30), title: "Save", role: "AXButton")
+    var moved = save
+    moved.frame = CGRect(x: 300, y: 400, width: 80, height: 30)
+    let cancel = UIElementInfo(id: 1, frame: save.frame, title: "Cancel", role: "AXButton")
+    // (kept read, fresh read, what the recheck finds, failure, clicks): every row walks again before acting.
+    let table: [([UIElementInfo], [UIElementInfo], ElementRecheck?, String?, [String])] = [
+        ([save], [moved], nil, nil, ["click:340,415"]),                                  // no recheck: the fresh point
+        ([cancel], [save], nil, nil, ["click:140,115"]),                                 // not in the kept read
+        ([save], [save], .init(live: nil, hit: .unknown, pressable: false), ClickCheck.gone, []),
+        ([save], [save], .init(live: save.frame, hit: .other, pressable: false), ClickCheck.covered, []),
+    ]
+    for (kept, fresh, check, failure, clicks) in table {
+        let i = FakeInput(), e = FakeElements()
+        let x = ActionExecutor(input: i, ax: e, overlay: FakeOverlay(), config: AppConfig(), audio: FakeAudio(),
+                               watcher: FakeWatcher())
+        e.walkLists = [kept, fresh]
+        e.rechecked = check
+        _ = await x.execute([.showLabels, .hideOverlay])
+        #expect(await x.execute([.click(.element(named: "save"), button: .left, count: 1)]) == failure)
+        #expect(e.walks == 2 && i.calls == clicks, "\(kept.map(\.title)) then \(fresh.map(\.title))")
+    }
+}
