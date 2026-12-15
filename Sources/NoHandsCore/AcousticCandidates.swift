@@ -1,0 +1,183 @@
+import Foundation
+
+/// Where an acoustic candidate came from (NH-219).
+public enum AcousticSource: String, Codable, Sendable {
+    /// A grammar phrase: the global table, a fixed pattern, a numbered command, the front app's pack.
+    case command
+    /// A name-taking command with a known name in its slot ("click Pricing", "open Figma").
+    case name
+    /// A stop phrase, offered only while a task runs.
+    case stop
+}
+
+/// One phrase the audio may be scored against, worked out from the grammar so the accept rule needs no grammar.
+public struct AcousticCandidate: Equatable, Sendable {
+    /// The words that replace the transcript when the candidate is accepted.
+    public var text: String
+    public var source: AcousticSource
+    /// What it does, described: candidates that do the same thing ("go back", "back") are not each other's runner-up.
+    public var outcome: String
+    /// It needs the exact words (NH-191's refused classes: it closes, quits, deletes, sends, locks, presses Return or
+    /// Space, changes a held state, or asks first): acoustic scoring never yields it.
+    public var refused: Bool
+
+    public init(text: String, source: AcousticSource, outcome: String, refused: Bool) {
+        self.text = text
+        self.source = source
+        self.outcome = outcome
+        self.refused = refused
+    }
+}
+
+/// What the candidate set is built from, gathered off the audio path: the mode, the front app, the names the user may
+/// say (visible element names from a kept read that is still fresh, app names, the user's `vocabulary`) and whether a
+/// task runs. Screen names are used on the Mac for this and sent nowhere.
+public struct AcousticContext: Equatable, Sendable {
+    public var mode: Mode
+    public var frontmost: String?
+    public var screenNames: [String]
+    public var appNames: [String]
+    public var vocabulary: [String]
+    public var taskRunning: Bool
+
+    public init(mode: Mode = .command, frontmost: String? = nil, screenNames: [String] = [], appNames: [String] = [],
+                vocabulary: [String] = [], taskRunning: Bool = false) {
+        self.mode = mode
+        self.frontmost = frontmost
+        self.screenNames = screenNames
+        self.appNames = appNames
+        self.vocabulary = vocabulary
+        self.taskRunning = taskRunning
+    }
+}
+
+/// When to score an utterance's audio against a closed set of phrases, and which phrases (NH-219).
+public enum AcousticCandidates {
+    /// Longest utterance (seconds of audio) and transcript (words) that are scored: commands are short.
+    public static let maxSeconds = 3.0
+    public static let maxWords = 5
+    /// Most candidates scored per utterance, and most names taken from each source.
+    public static let cap = 1500
+    static let maxNames = 150
+    /// A name of more words or characters than this is not something a user says to click it.
+    static let maxNameWords = 4
+    static let maxNameCharacters = 40
+
+    /// Name-taking leads, longest first, and the names their slot takes.
+    static let nameLeads: [(lead: [String], apps: Bool)] = [
+        (["double", "click"], false), (["right", "click"], false), (["triple", "click"], false),
+        (["middle", "click"], false), (["click"], false), (["open"], true),
+    ]
+
+    /// Stop phrases offered while a task runs (each one is a stop by `StopWords.isStop`).
+    static let stopPhrases = ["stop", "stop it", "stop that", "cancel", "cancel that", "never mind", "abort", "halt",
+                              "no stop", "stop the task"].filter(StopWords.isStop)
+
+    /// Numbered commands and the numbers they take (written in digits, as the recognizer writes them).
+    static let numbered: [(head: String, range: ClosedRange<Int>)] = [
+        ("click", 1...99), ("double click", 1...99), ("right click", 1...99), ("move to", 1...99),
+        ("zoom", 1...80), ("tab", 1...9), ("switch to tab", 1...9),
+        ("volume up", 1...10), ("volume down", 1...10),
+    ]
+
+    /// Whether `transcript` should be scored: command mode, short audio and few words, not a stop, a macro or a grammar
+    /// command as heard. A name-taking command as heard ("click for the two") is scored when its name is not one of the
+    /// known names and some are known.
+    public static func shouldScore(_ transcript: String, seconds: Double, context: AcousticContext, grammar: CommandGrammar,
+                                   macros: Macros = Macros()) -> Bool {
+        let words = CommandGrammar.normalize(transcript)
+        guard context.mode == .command, !words.isEmpty, words.count <= maxWords, seconds <= maxSeconds,
+              !StopWords.isStop(transcript), macros.match(transcript) == nil else { return false }
+        guard let hit = grammar.match(transcript, frontmost: context.frontmost) else { return true }
+        if case .approximate = hit.kind { return true }
+        guard let (lead, name) = nameSlot(transcript) else { return false }
+        let known = names(for: lead, context)
+        return !known.isEmpty && !known.contains { CommandGrammar.normalize($0) == name }
+    }
+
+    /// The candidates for `transcript`, ranked and capped: stop phrases while a task runs, then the transcript's lead with
+    /// each known name when it starts with a name-taking lead (screen names, then the user's words, then apps), then the
+    /// front app's pack, the global phrases and the numbered commands. Duplicates keep their first place.
+    public static func build(for transcript: String, context: AcousticContext, grammar: CommandGrammar,
+                             cap: Int = AcousticCandidates.cap) -> [AcousticCandidate] {
+        var out: [AcousticCandidate] = []
+        var seen: Set<String> = []
+        func add(_ candidate: AcousticCandidate) {
+            let key = CommandGrammar.normalize(candidate.text).joined(separator: " ")
+            guard out.count < cap, !key.isEmpty, seen.insert(key).inserted else { return }
+            out.append(candidate)
+        }
+        if context.taskRunning {
+            for phrase in stopPhrases { add(AcousticCandidate(text: phrase, source: .stop, outcome: "stop", refused: false)) }
+        }
+        if let (lead, _) = nameSlot(transcript) {
+            for name in names(for: lead, context) {
+                let text = (lead + [name]).joined(separator: " ")
+                if let candidate = command(text, source: .name, grammar: grammar, frontmost: context.frontmost) { add(candidate) }
+            }
+        }
+        if let app = context.frontmost {
+            let asks = grammar.packs.confirms(for: app)
+            for (phrase, actions) in (grammar.packs.phrases(for: app) ?? [:]).sorted(by: { $0.key < $1.key }) {
+                let refused = !CommandGrammar.allowsNear(phrase, actions, asksFirst: asks.contains(phrase))
+                add(AcousticCandidate(text: phrase, source: .command, outcome: "\(actions)", refused: refused))
+            }
+        }
+        for candidate in globalCandidates { add(candidate) }
+        return out
+    }
+
+    /// The global table, the fixed pattern phrases and the numbered commands, worked out once.
+    static let globalCandidates: [AcousticCandidate] = {
+        let plain = CommandGrammar(packs: PackSet([]))
+        let table = CommandGrammar.globalNearCandidates.sorted { $0.phrase.text < $1.phrase.text }.map { near in
+            let phrase = near.phrase.text
+            let refused = !CommandGrammar.allowsNear(phrase, near.payload, asksFirst: CommandGrammar.confirmed.contains(phrase))
+                && near.payload != [.hideOverlay]
+            return AcousticCandidate(text: phrase, source: .command, outcome: "\(near.payload)", refused: refused)
+        }
+        let numbers = numbered.flatMap { head, range in
+            range.compactMap { n in command("\(head) \(n)", source: .command, grammar: plain, frontmost: nil) }
+        }
+        return table + numbers
+    }()
+
+    /// `text` as the grammar does it, or nil when it does nothing.
+    static func command(_ text: String, source: AcousticSource, grammar: CommandGrammar, frontmost: String?) -> AcousticCandidate? {
+        guard let hit = grammar.match(text, frontmost: frontmost) else { return nil }
+        let refused = !CommandGrammar.allowsNear(text, hit.actions, asksFirst: hit.confirm != nil)
+        return AcousticCandidate(text: text, source: source, outcome: "\(hit.actions)", refused: refused)
+    }
+
+    /// The name-taking lead `transcript` starts with and the words after it, in the grammar's words.
+    static func nameSlot(_ transcript: String) -> (lead: [String], name: [String])? {
+        let words = CommandGrammar.normalize(CommandCanonical.fold(CommandCanonical.tidy(transcript)))
+        for (lead, _) in nameLeads where words.count > lead.count && words.starts(with: lead) {
+            return (lead, Array(words.dropFirst(lead.count)))
+        }
+        return nil
+    }
+
+    /// The known names a lead's slot takes, usable ones only, each once: screen names or app names, and the user's words.
+    static func names(for lead: [String], _ context: AcousticContext) -> [String] {
+        let apps = nameLeads.first { $0.lead == lead }?.apps ?? false
+        var seen: Set<[String]> = []
+        let listed = (apps ? context.appNames : context.screenNames).prefix(maxNames) + context.vocabulary.prefix(maxNames)
+        return listed.compactMap { raw in
+            let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            let words = CommandGrammar.normalize(name)
+            guard !words.isEmpty, words.count <= maxNameWords, name.count <= maxNameCharacters,
+                  name.contains(where: \.isLetter), seen.insert(words).inserted else { return nil }
+            return name
+        }
+    }
+
+    /// A phrase as the CTC model writes it, for scoring: letters, digits, apostrophes and single spaces, the first
+    /// letter capitalized. The free transcript and every candidate are scored in this form, so neither gains or loses
+    /// by punctuation or by the first word's case.
+    public static func written(_ text: String) -> String {
+        let kept = String(text.map { $0.isLetter || $0.isNumber || $0 == "'" ? $0 : " " })
+        let words = kept.split(separator: " ").joined(separator: " ")
+        return words.prefix(1).uppercased() + words.dropFirst()
+    }
+}

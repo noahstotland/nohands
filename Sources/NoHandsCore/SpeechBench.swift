@@ -31,9 +31,12 @@ public struct SpeechPhrase: Codable, Equatable, Sendable {
     public var focused: Bool?
     /// Phrases routed first, not spoken ("scratch that" needs something to scratch).
     public var after: [String]?
+    /// Names on the screen (and apps) the acoustic scorer may choose among (NH-219).
+    public var screenNames: [String]?
 
     public init(text: String, expect: SpeechExpect, family: String, mode: Mode? = nil, app: String? = nil,
-                focused: Bool? = nil, after: [String]? = nil) {
+                focused: Bool? = nil, after: [String]? = nil, screenNames: [String]? = nil) {
+        self.screenNames = screenNames
         self.text = text
         self.expect = expect
         self.family = family
@@ -54,6 +57,7 @@ public struct SpeechCorpusEntry: Codable, Equatable, Sendable {
     public var app: String?
     public var focused: Bool?
     public var after: [String]?
+    public var screenNames: [String]?
     /// The `say` voice, or "own" for a recording.
     public var voice: String
     /// Words a minute; nil when unknown (a recording).
@@ -72,6 +76,7 @@ public struct SpeechCorpusEntry: Codable, Equatable, Sendable {
         app = phrase.app
         focused = phrase.focused
         after = phrase.after
+        screenNames = phrase.screenNames
         self.voice = voice
         self.rate = rate
         self.snr = snr
@@ -79,7 +84,8 @@ public struct SpeechCorpusEntry: Codable, Equatable, Sendable {
     }
 
     public var phrase: SpeechPhrase {
-        SpeechPhrase(text: text, expect: expect, family: family, mode: mode, app: app, focused: focused, after: after)
+        SpeechPhrase(text: text, expect: expect, family: family, mode: mode, app: app, focused: focused, after: after,
+                     screenNames: screenNames)
     }
 }
 
@@ -264,11 +270,16 @@ public struct SpeechResult: Codable, Equatable, Sendable {
     /// All recognizer compute for the file, and its audio length, for the real-time factor.
     public var asrTotalMs: Double
     public var audioSeconds: Double
+    /// Acoustic scoring (NH-219): what the rule decided for this file's transcript, and how long scoring took; nil
+    /// when it was not scored.
+    public var acoustic: AcousticReason?
+    public var acousticMs: Double?
 
     public init(file: String, text: String, expect: SpeechExpect, family: String, voice: String, rate: Int?, snr: Int?,
                 heard: String, outcome: String, verdict: SpeechVerdict, toModel: Bool, wordErrors: Int, words: Int,
                 endpointMs: Double?, asrMs: Double?, holdMs: Double?, totalMs: Double?, asrTotalMs: Double,
-                audioSeconds: Double) {
+                audioSeconds: Double, acoustic: AcousticReason? = nil, acousticMs: Double? = nil) {
+        self.acoustic = acoustic; self.acousticMs = acousticMs
         self.file = file; self.text = text; self.expect = expect; self.family = family; self.voice = voice
         self.rate = rate; self.snr = snr; self.heard = heard; self.outcome = outcome; self.verdict = verdict
         self.toModel = toModel; self.wordErrors = wordErrors; self.words = words; self.endpointMs = endpointMs
