@@ -1,8 +1,9 @@
 # NH-231: Fix the flaky pipeline test and the small faults the last reviews left open
 
 **Date:** 2026-12-14
-**Status:** Approved
+**Status:** Shipped
 **Ticket:** [NH-231](https://github.com/noahstotland/nohands/issues/231)
+**Shipped:** in PR #232, as specified
 
 ## Goal
 
