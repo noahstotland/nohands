@@ -579,11 +579,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let verb: String
             switch await installer.appCameToFront(bundleID) {
             case .installed: verb = "Added"
-            case .made: verb = "Made"
+            case .made(let pack):
+                verb = "Made"
+                self?.submitMadePack(pack)
             case .skipped, .nothingFound, .failed: return
             }
             self?.reloadPacks()
             self?.overlay.showHUD("\(verb) \(PackSummary.printable(name ?? "app")) commands", duration: .seconds(3))
+        }
+    }
+
+    /// Sends a model-made pack to the registry repo as a pull request when `submitPacks` is on (NH-246). Logged only.
+    private func submitMadePack(_ pack: AppPack) {
+        guard config.submitPacks else { return }
+        guard let submitter = PackSubmitter.live() else {
+            PipelineLog.info("pack submit: gh is not installed")
+            return
+        }
+        Task.detached {
+            switch await submitter.submit(pack, data: PackFile.encode(pack), enabled: true) {
+            case .opened(let url): PipelineLog.info("pack submit: opened \(url)")
+            case .skipped(let why): PipelineLog.info("pack submit: skipped, \(why)")
+            case .failed(let why): PipelineLog.warning("pack submit failed", detail: why)
+            }
         }
     }
 
