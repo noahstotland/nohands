@@ -226,12 +226,13 @@ private final class FakeProvider: ElementProviding, @unchecked Sendable {
         #expect(IntentContextBuilder.make(elements: p, mode: .command, maxElements: cap).labeledElements.isEmpty)
     }
 
-    @Test func skipsEmptyTitlesPreservingNumbers() {
+    @Test func skipsUntitledNonControlsAndNumbersWhatIsListed() {
         let p = FakeProvider()
-        p.elements = [el(0, "A"), el(1, ""), el(2, "  "), el(3, "D")]
+        var cell = el(1, "  "); cell.role = "AXCell"
+        p.elements = [el(0, "A"), cell, el(2, ""), el(3, "D")]   // an untitled button stays (NH-193)
         let c = IntentContextBuilder.make(elements: p, mode: .dictation)
         #expect(c.frontmostApp == "")
-        #expect(c.labeledElements.map(\.number) == [1, 4])
-        #expect(c.labeledElements.map(\.title) == ["A", "D"])
+        #expect(c.labeledElements.map(\.number) == [1, 2, 3])
+        #expect(c.labeledElements.map(\.title) == ["A", "", "D"])
     }
 }

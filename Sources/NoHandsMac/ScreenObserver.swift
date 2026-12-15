@@ -22,45 +22,77 @@ public struct ScreenObserver: Sendable {
         self.audio = audio
     }
 
-    /// `labels` holds exactly the elements listed in the observation (titled, first `maxElements` by number).
-    /// While number badges are shown (`overlay` is `.labels`), the badges' own elements and numbers are used, so a
-    /// number the model picks is the one the user sees. Off the main actor, pass `screens` (from `screenRects()`,
-    /// read on the main actor); nil reads them here.
+    /// `labels` holds exactly the elements listed in the observation (those `ElementRules.keeps` keeps, first
+    /// `maxElements` in listing order). While number badges are shown (`overlay` is `.labels`), the badges' own
+    /// elements and numbers are used, so a number the model picks is the one the user sees. Off the main actor, pass
+    /// `screens` (from `screenRects()`, read on the main actor); nil reads them here.
     public func observe(mode: Mode, overlay: OverlayState,
                         screens: [CGRect]? = nil) -> (observation: ScreenObservation, labels: [Int: UIElementInfo]) {
         let r = observeNative(mode: mode, overlay: overlay, screens: screens)
         return (r.observation, r.labels)
     }
 
-    /// The native walk; `all` is every element it found, before the untitled filter and the cap.
+    /// The native walk; `all` is every element it found, before the keep filter and the cap.
     /// `menuBarLast` (the task loop) numbers the menu bar after the page's elements; badges already showing keep the
     /// numbers the user can see.
     private func observeNative(mode: Mode, overlay: OverlayState, screens: [CGRect]?, menuBarLast: Bool = false,
                                limit: Int? = nil)
         -> (observation: ScreenObservation, labels: [Int: UIElementInfo], all: [UIElementInfo]) {
-        var all: [Int: UIElementInfo]
-        if case .labels(let badges) = overlay { all = badges }
-        else {
-            all = LabelAssigner.assign(screens.map { ax.actionableElements(screens: $0) } ?? ax.actionableElements())
-            if menuBarLast { all = LabelAssigner.menuBarLast(all) }
+        let cap = limit ?? maxElements
+        let app = ax.frontmostAppName() ?? "", window = ax.focusedWindowTitle() ?? "", url = ax.webURL()
+        var r: (observation: ScreenObservation, labels: [Int: UIElementInfo])
+        let all: [UIElementInfo]
+        if case .labels(let badges) = overlay {
+            all = badges.keys.sorted().compactMap { badges[$0] }
+            let kept = badges.filter { Self.keeps($0.value) }
+            let listed = kept.keys.sorted().prefix(cap)
+            let labels = Dictionary(uniqueKeysWithValues: listed.compactMap { n in kept[n].map { (n, $0) } })
+            var o = ScreenObservation(app: app, windowTitle: window, url: url, mode: mode, overlay: overlay.kindName,
+                                      elements: listed.compactMap { n in kept[n].map { Self.observed(n, $0) } })
+            o.leftOut = kept.count - labels.count
+            r = (o, labels)
+        } else {
+            let walked: (elements: [UIElementInfo], complete: Bool)
+            if let reporting = ax as? any WalkReporting {
+                let w = reporting.walk(screens: screens ?? ax.screenRectsCG())
+                walked = (w.elements, w.report.complete)
+            } else {
+                walked = (screens.map { ax.actionableElements(screens: $0) } ?? ax.actionableElements(), true)
+            }
+            all = LabelAssigner.ordered(walked.elements)
+            r = Self.listNative(all, complete: walked.complete, app: app, windowTitle: window, url: url, mode: mode,
+                                overlay: overlay, limit: cap, menuBarLast: menuBarLast)
         }
-        var listed: [ObservedElement] = []
-        var snapshot: [Int: UIElementInfo] = [:]
-        for n in all.keys.sorted() {
-            guard let e = all[n], !e.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
-            if listed.count >= (limit ?? maxElements) { break }
-            var role = e.role
-            if role.hasPrefix("AX") { role.removeFirst(2) }
-            listed.append(ObservedElement(number: n, role: role.lowercased(), title: e.title, near: e.near))
-            snapshot[n] = e
-        }
-        var observation = ScreenObservation(
-            app: ax.frontmostAppName() ?? "", windowTitle: ax.focusedWindowTitle() ?? "",
-            url: ax.webURL(), mode: mode, overlay: overlay.kindName, elements: listed)
-        observation.menuBarTitles = all.keys.sorted().compactMap { all[$0] }
-            .filter { LabelAssigner.isMenuBarItem($0) && !$0.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        r.observation.menuBarTitles = all.filter { LabelAssigner.isMenuBarItem($0) && !$0.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
             .map(\.title)
-        return (observation, snapshot, all.keys.sorted().compactMap { all[$0] })
+        return (r.observation, r.labels, all)
+    }
+
+    /// The native observation of a walk's elements in listing order (`LabelAssigner.ordered`): those
+    /// `ElementRules.keeps` keeps, the menu bar after the rest when `menuBarLast`, numbered from 1 and capped at
+    /// `limit`. `leftOut` counts what the cap cut; `complete` is the walk's.
+    public static func listNative(_ ordered: [UIElementInfo], complete: Bool, app: String, windowTitle: String, url: String?,
+                                  mode: Mode, overlay: OverlayState, limit: Int, menuBarLast: Bool)
+        -> (observation: ScreenObservation, labels: [Int: UIElementInfo]) {
+        var kept = ordered.filter(keeps)
+        if menuBarLast { kept = kept.filter { !LabelAssigner.isMenuBarItem($0) } + kept.filter(LabelAssigner.isMenuBarItem) }
+        let listed = Array(kept.prefix(max(0, limit)))
+        var labels: [Int: UIElementInfo] = [:]
+        for (i, e) in listed.enumerated() { labels[i + 1] = e }
+        var o = ScreenObservation(app: app, windowTitle: windowTitle, url: url, mode: mode, overlay: overlay.kindName,
+                                  elements: listed.enumerated().map { observed($0.offset + 1, $0.element) })
+        o.leftOut = kept.count - listed.count
+        o.complete = complete
+        return (o, labels)
+    }
+
+    static func keeps(_ e: UIElementInfo) -> Bool { ElementRules.keeps(role: e.role, title: e.title, near: e.near) }
+
+    /// The model's line for an element: role without `AX`, lower case; title, value, states and hint as read.
+    static func observed(_ n: Int, _ e: UIElementInfo) -> ObservedElement {
+        var role = e.role.lowercased()
+        if role.hasPrefix("ax") { role.removeFirst(2) }
+        return ObservedElement(number: n, role: role, title: e.title, value: e.value, states: e.states, near: e.near)
     }
 
     /// The task loop's observation. `harnessKind` is the task's harness (chosen once with `probe()`): with
@@ -124,12 +156,7 @@ public struct ScreenObserver: Sendable {
                        limit: Int) -> (observation: ScreenObservation, labels: [Int: UIElementInfo]) {
         let labels = PageFind.pinFirst(r.labels, found: found, limit: limit)
         var observation = r.observation
-        observation.elements = labels.keys.sorted().compactMap { n in
-            guard let e = labels[n] else { return nil }
-            var role = e.role.lowercased()
-            if role.hasPrefix("ax") { role.removeFirst(2) }
-            return ObservedElement(number: n, role: role, title: e.title, value: e.value, states: e.states, near: e.near)
-        }
+        observation.elements = labels.keys.sorted().compactMap { n in labels[n].map { observed(n, $0) } }
         return (observation, labels)
     }
 
@@ -146,21 +173,24 @@ public struct ScreenObserver: Sendable {
         return await harness.snapshot(app: ax.frontmostAppName() ?? "", surface: nil, timeoutMs: snapshotTimeoutMs) != nil
     }
 
-    /// Numbers the snapshot's listable elements 1…N in snapshot (depth-first) order, up to `limit`.
+    /// Numbers the snapshot's listable elements 1…N in snapshot (depth-first) order, up to `limit`; `leftOut` counts
+    /// the rest, and `complete` is the snapshot's.
     public static func list(_ snap: DesktopSnapshot, app: String, windowTitle: String, url: String?, mode: Mode,
                      overlay: OverlayState, limit: Int) -> (observation: ScreenObservation, labels: [Int: UIElementInfo]) {
         var listed: [ObservedElement] = []
         var labels: [Int: UIElementInfo] = [:]
-        for e in snap.elements where DesktopSnapshot.listable(e) {
-            if listed.count >= limit { break }
+        let listable = snap.elements.filter(DesktopSnapshot.listable)
+        for e in listable.prefix(max(0, limit)) {
             let n = listed.count + 1
             listed.append(ObservedElement(number: n, role: e.role.lowercased(), title: e.title, value: e.value, states: e.states))
             var kept = e
             kept.id = n
             labels[n] = kept
         }
-        let observation = ScreenObservation(app: app, windowTitle: windowTitle, url: url, mode: mode,
+        var observation = ScreenObservation(app: app, windowTitle: windowTitle, url: url, mode: mode,
                                             overlay: overlay.kindName, elements: listed)
+        observation.leftOut = listable.count - listed.count
+        observation.complete = snap.complete
         return (observation, labels)
     }
 
