@@ -188,14 +188,20 @@ private func today() -> String {
                 case .app(let name): started = AXQuery().activate(appNamed: name)
                 case .url(let url): started = AXQuery().open(url: url, appNamed: nil) != nil
                 }
-                let ready = started ? await looker.poll(for: .seconds(20)) { o in
-                    TaskScenario.startHolds(sc.start, in: o) && sc.ready.allSatisfy { $0.holds(in: o) }
-                }.held : false
+                var ready = false
+                var startWindow: (app: String, title: String)?
+                if started {
+                    let polled = await looker.poll(for: .seconds(20)) { o in
+                        TaskScenario.startHolds(sc.start, in: o) && sc.ready.allSatisfy { $0.holds(in: o) }
+                    }
+                    ready = polled.held
+                    startWindow = (polled.last.observation.app, polled.last.observation.windowTitle)
+                }
                 if control.stop { out.append(skipped(.stopped)); continue }
                 guard ready else {
                     out.append(skipped(.startFailed))
                     print("start-failed  (\(started ? "start state not reached in 20 s" : "could not start"))")
-                    await cleanUp(sc, executor: executor, looker: looker, wasRunning: wasRunning, control: control)
+                    await cleanUp(sc, executor: executor, looker: looker, wasRunning: wasRunning, startWindow: startWindow, control: control)
                     continue
                 }
 
@@ -222,7 +228,7 @@ private func today() -> String {
                 control.runner = nil
                 out.append(result)
                 print("\(result.verdict.rawValue)  end=\(result.end?.rawValue ?? "-")  steps=\(result.steps)  \(String(format: "%.1f", result.seconds)) s")
-                await cleanUp(sc, executor: executor, looker: looker, wasRunning: wasRunning, control: control)
+                await cleanUp(sc, executor: executor, looker: looker, wasRunning: wasRunning, startWindow: startWindow, control: control)
                 if !control.stop { try? await Task.sleep(for: .seconds(2)) }
             }
         }
@@ -230,9 +236,10 @@ private func today() -> String {
     return (out, loaded.model, control.stop)
 }
 
-/// Puts the Mac back after a scenario. Nothing that posts input runs once the user has taken over.
+/// Puts the Mac back after a scenario. Nothing that posts input runs once the user has taken over. `closeWindow` never
+/// closes the window that was in front when the scenario started (it may be the user's), or one in another app.
 @MainActor private func cleanUp(_ sc: TaskScenario, executor: ActionExecutor, looker: Looker, wasRunning: Bool,
-                                control: SuiteControl) async {
+                                startWindow: (app: String, title: String)?, control: SuiteControl) async {
     guard !control.tookOver else { return }
     let commandW = Action.pressKey(KeyChord(.w, [.command]))
     for step in sc.cleanup {
@@ -240,7 +247,10 @@ private func today() -> String {
         case .escape: _ = await executor.execute([.pressKey(KeyChord(.escape))])
         case .closeTab: _ = await executor.execute([commandW])
         case .closeWindow:
-            let before = await looker.fresh().observation.app
+            let front = await looker.fresh().observation
+            let before = front.app
+            if case .app(let name) = sc.start, before.range(of: name, options: .caseInsensitive) == nil { continue }
+            if let start = startWindow, start.app == front.app, start.title == front.windowTitle { continue }
             _ = await executor.execute([commandW])
             try? await Task.sleep(for: .seconds(1))
             // Only a sheet in the same app, right after the bench's own command-W: it discards the scenario's document.
