@@ -26,6 +26,8 @@ private let names = ["Pricing", "Sign in", "pricing", "Contact our sales team ab
         let context = AcousticContext(mode: mode, screenNames: screen)
         #expect(AcousticCandidates.shouldScore(text, seconds: seconds, context: context, grammar: grammar, macros: macros) == scored, "\(name)")
     }
+    // While NoHands speaks, the words may be its own echo: left for the echo check as heard.
+    #expect(!AcousticCandidates.shouldScore("Time.", seconds: 0.8, context: AcousticContext(speaking: true), grammar: grammar))
 }
 
 @Test func candidateSetIsRankedCappedAndKeepsNamesToTheirLead() {

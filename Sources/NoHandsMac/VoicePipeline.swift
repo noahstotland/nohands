@@ -314,11 +314,12 @@ import NoHandsCore
     }
 
     /// What acoustic scoring chooses among now: the mode, the front app, the kept read's names while it may serve,
-    /// app names, the user's vocabulary, and whether a task runs.
+    /// app names, the user's vocabulary, whether a task runs, and whether NoHands is speaking (or just stopped).
     private func acousticContext() -> AcousticContext {
-        AcousticContext(mode: modeMachine.mode, frontmost: frontmostBundleID(), screenNames: executor.keptNames(),
-                        appNames: AppNames.current(), vocabulary: config.vocabulary.entries.map(\.say),
-                        taskRunning: isTaskActive)
+        let speaking = speaker?.current.map { line in line.end.map { .now <= $0 + SpeakerRule.ownVoiceTail } ?? true } ?? false
+        return AcousticContext(mode: modeMachine.mode, frontmost: frontmostBundleID(), screenNames: executor.keptNames(),
+                               appNames: knownTargets.appNames(), vocabulary: config.vocabulary.entries.map(\.say),
+                               taskRunning: isTaskActive, speaking: speaking)
     }
 
     /// Looks pack phrases up in `packs` from the next utterance on. An utterance already being routed finishes on the
@@ -616,7 +617,7 @@ import NoHandsCore
         let transcriber = self.transcriber
         let rescore: (@Sendable (String, [Float]) async -> String)?
         if let acoustic {
-            Task.detached { _ = AppNames.installed; await acoustic.load() }
+            Task.detached { await acoustic.load() }
             rescore = { @Sendable text, audio in await acoustic.rescore(text, audio: audio).text }
         } else {
             rescore = nil

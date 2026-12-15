@@ -64,6 +64,8 @@ final class KnownTargetSources: Sendable {
     func setScreens(_ screens: [CGRect]) { state.withLock { $0.screens = screens } }
     func setRunning(_ names: [String]) { state.withLock { $0.running = names } }
     func setInstalled(_ names: [String]) { state.withLock { $0.installed = names } }
+    /// The app names at hand as read (running, then installed), for acoustic scoring (NH-219).
+    func appNames() -> [String] { state.withLock { $0.running + ($0.installed ?? []) } }
     func setTabs(_ titles: [String], pid: Int32) { state.withLock { $0.tabs[pid] = titles } }
     func appQuit(pid: Int32) { state.withLock { $0.menus[pid] = nil; $0.tabs[pid] = nil } }
 
