@@ -175,6 +175,8 @@ private let finder = "com.apple.finder", mail = "com.apple.mail", slack = "com.t
         ([.openApp("Slack"), .typeText("hi")] + ret, [1: field(focused: false)], "com.apple.Safari", "reply to Anna", "send"),
         ([.openApp("Safari"), .typeText("x.com")] + ret, [1: field(), 2: send], slack, "reply to Anna", nil),
         ([.clickIn(.dock, name: "Slack"), .typeText("hi\n")], [:], "com.apple.Safari", "check Slack", "send"),
+        ([.windowAction(.focus, app: "Slack", title: nil), .typeText("hi\n")], [:], "com.apple.Safari", "check Slack", "send"),
+        ([.closeApp("Safari"), .typeText("hi\n")], [:], "com.apple.Safari", "quit Safari", "send"),   // whatever is behind it
         ([.openURL(URL(string: "https://example.com")!, app: nil)] + ret, [:], "com.apple.Safari", "check it", "send"),   // app unknown
         // the element typed into is still checked by its own name, and a focused button still counts after a switch
         ([.typeInto(.named("Delete"), "hi\n")], [1: field(), 2: send, 3: UIElementInfo(id: 3, frame: .zero, title: "Delete", role: "AXButton")],

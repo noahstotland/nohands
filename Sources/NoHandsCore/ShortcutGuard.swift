@@ -82,13 +82,14 @@ public enum ShortcutGuard {
         "org.whispersystems.signal-desktop",
     ]
 
-    /// The bundle ID of the app an `open_app` step or a Dock click brings forward, when the guard knows its name; nil
+    /// The bundle ID of the app an `open_app` step, a Dock click or a window action brings forward, when the guard knows its name; nil
     /// for any other action or app. Unknown after a switch, every chord row applies and a Return may be Send.
     static func bundleID(opening action: Action) -> String? {
         let name: String
         switch action {
         case .openApp(let app): name = app
         case .clickIn(.dock, let app): name = app
+        case .windowAction(_, let app?, _): name = app
         default: return nil
         }
         var key = name.trimmingCharacters(in: .whitespaces).lowercased()

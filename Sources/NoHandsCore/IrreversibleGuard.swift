@@ -219,11 +219,13 @@ public enum IrreversibleGuard {
             }
         }
 
-        /// Actions that do bring an app forward: opening an app, file, URL or search, a Dock click, command-Tab,
+        /// Actions that do bring an app forward: opening an app, file, URL or search, a Dock click, a window action on a
+        /// named app, quitting an app (whatever is behind comes forward), command-Tab,
         /// command-H, and Space with a modifier (Spotlight and launchers such as Raycast and Alfred), or control-arrow.
         static func bringsAppForward(_ action: Action) -> Bool {
             switch action {
-            case .openApp, .openURL, .openFile, .search, .searchSite, .clickIn(.dock, _): return true
+            case .openApp, .openURL, .openFile, .search, .searchSite, .clickIn(.dock, _), .closeApp: return true
+            case .windowAction(_, let app, _): return app != nil   // activates the named app
             case .pressKey(let chord):
                 let mods = chord.modifiers.subtracting([.function, .shift])
                 switch chord.key {
