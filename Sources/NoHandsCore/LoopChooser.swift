@@ -53,7 +53,7 @@ public enum ConversationPicture {
     public static func withheld(observation: ScreenObservation, secureInput: Bool) -> String? {
         if secureInput { return Self.secureInput }
         let password = observation.elements.contains {
-            $0.role.lowercased().contains("securetextfield") && $0.states.contains("focused")
+            ($0.states.contains("secure") || $0.role.lowercased().contains("securetextfield")) && $0.states.contains("focused")
         }
         if password { return passwordField }
         if observation.surface != nil { return surfaceOpen }

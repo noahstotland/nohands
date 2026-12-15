@@ -40,8 +40,9 @@ import Foundation
         o.surface = surface
         return o
     }
-    let password = ObservedElement(number: 1, role: "AXSecureTextField", title: "Password", states: ["focused"])
-    let unfocused = ObservedElement(number: 1, role: "AXSecureTextField", title: "Password")
+    // The native walk keeps the role (`textfield`) and marks the secure subrole as a state.
+    let password = ObservedElement(number: 1, role: "textfield", title: "Password", states: ["focused", "secure"])
+    let unfocused = ObservedElement(number: 1, role: "textfield", title: "Password", states: ["secure"])
     let table: [(ScreenObservation, Bool, String?)] = [
         (screen(), false, nil),
         (screen(), true, ConversationPicture.secureInput),
