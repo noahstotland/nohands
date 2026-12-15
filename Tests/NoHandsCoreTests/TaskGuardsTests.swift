@@ -33,6 +33,21 @@ import Foundation
     }
 }
 
+/// NH-214: while a task runs or NoHands speaks, a word that sounds like a stop phrase stops; with nothing running it
+/// never does, and phrases with their own meaning never do.
+@Test func nearMissStopsOnlyWhileBusy() {
+    let table: [(String, Bool)] = [
+        ("Aboard.", true), ("Hold.", true), ("Step.", true),
+        ("stop the music", false), ("stop dictating", false), ("hold click", false), ("lot", false), ("it stopped working", false),
+        ("Nostar.", false), ("home", false), ("go back", false),
+    ]
+    for (said, busyStop) in table {
+        #expect(StopWords.isStop(said, busy: true) == busyStop, "\(said)")
+        #expect(!StopWords.isStop(said), "\(said) with nothing running")
+        #expect(AttentionGate(configured: "computer").isStop("computer, \(said)", busy: true) == busyStop, "computer, \(said)")
+    }
+}
+
 @Test func repeatDetectorFindsLoops() {
     let a: [Action] = [.pressKey(KeyChord(.return))], b: [Action] = [.pressKey(KeyChord(.tab))]
     let c: [Action] = [.scroll(.down, amount: 1)]
