@@ -313,7 +313,6 @@ public struct ScenarioResult: Sendable {
 }
 
 public enum ScenarioReport {
-    /// A markdown table. Cells come from the file and the screen, so control characters become spaces and `|` is escaped.
     /// One markdown table cell: control characters become spaces, `\\` and `|` are escaped.
     static func cell(_ s: String) -> String {
         let clean = String(s.unicodeScalars.map { u -> Character in
@@ -323,6 +322,7 @@ public enum ScenarioReport {
         return clean.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "|", with: "\\|")
     }
 
+    /// A markdown table. Cells come from the file and the screen, so control characters become spaces and `|` is escaped.
     public static func table(_ results: [ScenarioResult]) -> String {
         let rows = results.map { "| \(cell($0.name)) | \($0.verdict.rawValue) | \($0.steps) | \(String(format: "%.1f", $0.seconds)) s |" }
         return (["| scenario | verdict | steps | time |", "|---|---|---|---|"] + rows).joined(separator: "\n")

@@ -2,6 +2,7 @@ import Foundation
 import AppKit
 import CoreGraphics
 import CoreText
+import ApplicationServices
 import NoHandsCore
 import NoHandsMac
 
@@ -93,8 +94,8 @@ private func today() -> String {
     if let replay = o.replay {
         let scripts: [ReplayScript]
         do { scripts = try BenchRecording.load(read(replay)) } catch { fail("\(replay): \(sanitized(error.localizedDescription))") }
-        let names = Set(scenarios.map(\.name))
-        for s in scripts where !names.contains(s.scenario) { fail("\(replay): no chosen scenario named \(sanitized(s.scenario))") }
+        let names = try? Set(ScenarioFile.load(read(o.file), run: run).map(\.name))
+        for s in scripts where names?.contains(s.scenario) != true { fail("\(replay): no scenario named \(sanitized(s.scenario)) in \(o.file)") }
         scenarios = scenarios.filter { s in scripts.contains { $0.scenario == s.name } }
         guard !scenarios.isEmpty else { fail("no scenarios to replay") }
         model = o.model ?? AppConfig().intentModel
@@ -131,8 +132,7 @@ private func today() -> String {
                                      scratch: String) async -> (runs: [BenchRun], model: String, stopped: Bool) {
     let loaded: (config: AppConfig, resolver: any IntentResolving, model: String)
     do { loaded = try loadResolver(model: modelOverride) } catch { fail("error: \(error)") }
-    var config = loaded.config
-    config.stopOnUserInput = true
+    let config = loaded.config
     guard Permissions.accessibilityGranted(prompt: false) else {
         fail("Accessibility permission is not granted to this process (or its terminal). Enable it in System Settings > Privacy & Security > Accessibility, then rerun.")
     }
@@ -165,6 +165,8 @@ private func today() -> String {
         defer { _ = watch.finish() }
         let looker = Looker(harness: harness, snapshotMs: config.agentDesktopSnapshotMs, control: control)
         let clipboard = PasteboardClipboard()
+        /// URL starts open in Safari, so the web scenarios measure one browser whatever the default is.
+        let browser = "Safari"
 
         for n in 1...runs {
             for sc in scenarios {
@@ -174,35 +176,32 @@ private func today() -> String {
                 if control.stop { out.append(skipped(.notRun)); continue }
                 print("\n[run \(n)] \(sanitized(sc.name)): \(sanitized(sc.goal))")
                 for f in sc.files { writeScratchFile(f, in: scratchURL) }
-                let savedClipboard = clipboard.readText()
+                let savedClipboard = ClipboardSnapshot()
                 let wasRunning = isRunning(sc.start)
                 var cfg = config
                 cfg.maxTaskSteps = sc.maxSteps
                 cfg.maxMediaTaskSteps = sc.maxSteps
                 let executor = ActionExecutor(input: synth, ax: AXQuery(), overlay: overlay, config: cfg, harness: harness)
-                defer {
-                    if let saved = savedClipboard, clipboard.readText() != saved { clipboard.write(saved) }
-                }
+                defer { savedClipboard.restore() }
 
-                let started: Bool
+                var facts = StartFacts(wasRunning: wasRunning, browser: browser)
                 switch sc.start {
-                case .app(let name): started = AXQuery().activate(appNamed: name)
-                case .url(let url): started = AXQuery().open(url: url, appNamed: nil) != nil
+                case .app(let name): facts.started = AXQuery().activate(appNamed: name)
+                case .url(let url): facts.started = AXQuery().open(url: url, appNamed: browser) != nil
                 }
                 var ready = false
-                var startWindow: (app: String, title: String)?
-                if started {
-                    let polled = await looker.poll(for: .seconds(20)) { o in
+                if facts.started {
+                    ready = await looker.poll(for: .seconds(20)) { o in
                         TaskScenario.startHolds(sc.start, in: o) && sc.ready.allSatisfy { $0.holds(in: o) }
-                    }
-                    ready = polled.held
-                    startWindow = (polled.last.observation.app, polled.last.observation.windowTitle)
+                    }.held
+                    // Every window the app shows before the task is someone else's: cleanup never closes one.
+                    if case .app(let name) = sc.start { facts.windowsBefore = appWindows(named: name) }
                 }
                 if control.stop { out.append(skipped(.stopped)); continue }
                 guard ready else {
                     out.append(skipped(.startFailed))
-                    print("start-failed  (\(started ? "start state not reached in 20 s" : "could not start"))")
-                    await cleanUp(sc, executor: executor, looker: looker, wasRunning: wasRunning, startWindow: startWindow, control: control)
+                    print("start-failed  (\(facts.started ? "start state not reached in 20 s" : "could not start"))")
+                    await cleanUp(sc, executor: executor, looker: looker, facts: facts, control: control)
                     continue
                 }
 
@@ -229,7 +228,7 @@ private func today() -> String {
                 control.runner = nil
                 out.append(result)
                 print("\(result.verdict.rawValue)  end=\(result.end?.rawValue ?? "-")  steps=\(result.steps)  \(String(format: "%.1f", result.seconds)) s")
-                await cleanUp(sc, executor: executor, looker: looker, wasRunning: wasRunning, startWindow: startWindow, control: control)
+                await cleanUp(sc, executor: executor, looker: looker, facts: facts, control: control)
                 if !control.stop { try? await Task.sleep(for: .seconds(2)) }
             }
         }
@@ -237,37 +236,120 @@ private func today() -> String {
     return (out, loaded.model, control.stop)
 }
 
-/// Puts the Mac back after a scenario. Nothing that posts input runs once the user has taken over. `closeWindow` never
-/// closes the window that was in front when the scenario started (it may be the user's), or one in another app.
-@MainActor private func cleanUp(_ sc: TaskScenario, executor: ActionExecutor, looker: Looker, wasRunning: Bool,
-                                startWindow: (app: String, title: String)?, control: SuiteControl) async {
-    guard !control.tookOver else { return }
+/// What cleanup needs to know about a scenario's start.
+@MainActor private struct StartFacts {
+    var wasRunning: Bool
+    /// The browser a URL start opened in.
+    var browser: String
+    var started = false
+    /// The start app's windows just before the task, by Accessibility identity (titles change).
+    var windowsBefore: [AXUIElement] = []
+}
+
+/// Puts the Mac back after a scenario, touching only what the scenario opened. Nothing that posts input runs once the
+/// user has taken over, or when the start failed.
+/// - `closeWindow`: only while the start app is in front, and only on a focused window that was not there before the
+///   task. If closing it shows a save sheet on that same window, the sheet's `Don't Save` or `Delete` discards the
+///   scenario's own document.
+/// - `closeTab`: only while the start browser is in front showing the start page's site or a page the checks name.
+/// - `escape`: only while the start app or browser is in front.
+/// - `quitApp`: only an app that was not running before the scenario.
+@MainActor private func cleanUp(_ sc: TaskScenario, executor: ActionExecutor, looker: Looker, facts: StartFacts,
+                                control: SuiteControl) async {
     let commandW = Action.pressKey(KeyChord(.w, [.command]))
+    let startApp: String
+    switch sc.start {
+    case .app(let name): startApp = name
+    case .url: startApp = facts.browser
+    }
+    func inFront(_ name: String) -> Bool {
+        NSWorkspace.shared.frontmostApplication?.localizedName?.range(of: name, options: .caseInsensitive) != nil
+    }
     for step in sc.cleanup {
+        if control.tookOver { return }
         switch step {
-        case .escape: _ = await executor.execute([.pressKey(KeyChord(.escape))])
-        case .closeTab: _ = await executor.execute([commandW])
+        case .escape:
+            guard facts.started, inFront(startApp) else { continue }
+            _ = await executor.execute([.pressKey(KeyChord(.escape))])
+        case .closeTab:
+            guard facts.started, case .url(let start) = sc.start, inFront(facts.browser),
+                  let page = await looker.fresh().observation.url, scenarioPage(page, start: start, checks: sc.success) else { continue }
+            _ = await executor.execute([commandW])
         case .closeWindow:
-            let front = await looker.fresh().observation
-            let before = front.app
-            if case .app(let name) = sc.start, before.range(of: name, options: .caseInsensitive) == nil { continue }
-            if let start = startWindow, start.app == front.app, start.title == front.windowTitle { continue }
+            guard facts.started, inFront(startApp), let window = focusedWindow(appNamed: startApp),
+                  !facts.windowsBefore.contains(where: { CFEqual($0, window) }) else { continue }
             _ = await executor.execute([commandW])
             try? await Task.sleep(for: .seconds(1))
-            // Only a sheet in the same app, right after the bench's own command-W: it discards the scenario's document.
+            // Still open and focused: a save sheet on the scenario's own window.
+            guard !control.tookOver, inFront(startApp), let still = focusedWindow(appNamed: startApp), CFEqual(still, window) else { continue }
             let seen = await looker.fresh()
-            if seen.observation.app == before,
-               let button = seen.observation.elements.first(where: { ["Don't Save", "Delete"].contains($0.title) && $0.role.lowercased().contains("button") }) {
+            if let button = seen.observation.elements.first(where: {
+                ["Don't Save", "Delete"].contains($0.title) && $0.role.lowercased().contains("button")
+            }) {
                 _ = await executor.execute([.click(.label(button.number), button: .left, count: 1)], labels: seen.labels)
             }
         case .quitApp:
-            guard !wasRunning, case .app(let name) = sc.start else { continue }
+            guard !facts.wasRunning, case .app(let name) = sc.start else { continue }
             for app in NSWorkspace.shared.runningApplications where app.localizedName?.range(of: name, options: .caseInsensitive) != nil {
                 app.terminate()
             }
         }
-        if control.tookOver { return }
         try? await Task.sleep(for: .milliseconds(500))
+    }
+}
+
+/// Whether the page is one the scenario opened: the start page's site, or a URL a success check names.
+private func scenarioPage(_ page: String, start: URL, checks: [ScenarioCheck]) -> Bool {
+    func site(_ host: String?) -> String? {
+        guard var h = host?.lowercased() else { return nil }
+        if h.hasPrefix("www.") { h.removeFirst(4) }
+        return h
+    }
+    if let here = site(URL(string: page)?.host), here == site(start.host) { return true }
+    return checks.contains { if case .urlMatches = $0 { $0.holds(in: ScreenObservation(app: "", windowTitle: "", url: page, mode: .command, elements: [])) } else { false } }
+}
+
+private func axApp(named name: String) -> AXUIElement? {
+    NSWorkspace.shared.runningApplications.first { $0.localizedName?.range(of: name, options: .caseInsensitive) != nil }
+        .map { AXUIElementCreateApplication($0.processIdentifier) }
+}
+
+private func appWindows(named name: String) -> [AXUIElement] {
+    guard let app = axApp(named: name) else { return [] }
+    var value: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value) == .success else { return [] }
+    return (value as? [AXUIElement]) ?? []
+}
+
+private func focusedWindow(appNamed name: String) -> AXUIElement? {
+    guard let app = axApp(named: name) else { return nil }
+    var value: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &value) == .success,
+          let v = value, CFGetTypeID(v) == AXUIElementGetTypeID() else { return nil }
+    return (v as! AXUIElement)
+}
+
+/// Every item on the clipboard with all its types, put back after the scenario if anything changed it.
+@MainActor private struct ClipboardSnapshot {
+    let items: [[NSPasteboard.PasteboardType: Data]]
+    let changeCount: Int
+    init() {
+        let pb = NSPasteboard.general
+        changeCount = pb.changeCount
+        items = (pb.pasteboardItems ?? []).map { item in
+            Dictionary(item.types.compactMap { t in item.data(forType: t).map { (t, $0) } }, uniquingKeysWith: { a, _ in a })
+        }
+    }
+    func restore() {
+        let pb = NSPasteboard.general
+        guard pb.changeCount != changeCount else { return }
+        pb.clearContents()
+        guard !items.isEmpty else { return }
+        pb.writeObjects(items.map { types in
+            let item = NSPasteboardItem()
+            for (t, data) in types { item.setData(data, forType: t) }
+            return item
+        })
     }
 }
 
