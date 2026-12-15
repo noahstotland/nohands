@@ -1,0 +1,59 @@
+import CoreGraphics
+import Testing
+@testable import NoHandsCore
+
+@Test func typingStopsWhenTheFocusChanges() {
+    let mail = FocusSnapshot(pid: 7, app: "Mail", element: 1)
+    let table: [(name: String, now: FocusSnapshot, element: Bool, expected: String?)] = [
+        ("same", mail, true, nil),
+        ("another app", FocusSnapshot(pid: 9, app: "Safari", element: 1), false, "Safari is in front now"),
+        ("another element between pieces", FocusSnapshot(pid: 7, app: "Mail", element: 2), true, FocusCheck.focusMoved),
+        ("another element across actions", FocusSnapshot(pid: 7, app: "Mail", element: 2), false, nil),
+        ("unknown app", FocusSnapshot(pid: nil, app: nil, element: nil), true, nil),
+    ]
+    for row in table {
+        #expect(FocusCheck.failure(aimed: mail, now: row.now, checkElement: row.element) == row.expected, "\(row.name)")
+    }
+}
+
+@Test func clicksGoWhereTheElementIsNowOrFallBack() {
+    let screens = [CGRect(x: 0, y: 0, width: 1000, height: 800)]
+    let moved = CGRect(x: 100, y: 200, width: 40, height: 20)
+    let table: [(name: String, recheck: ElementRecheck, button: MouseButton, count: Int, expected: ClickChoice)] = [
+        ("moved", .init(live: moved, hit: .target, pressable: true), .left, 1, .click(CGPoint(x: 120, y: 210))),
+        ("ancestor on top", .init(live: moved, hit: .ancestor, pressable: false), .left, 1, .click(CGPoint(x: 120, y: 210))),
+        ("no answer", .init(live: moved, hit: .unknown, pressable: false), .right, 1, .click(CGPoint(x: 120, y: 210))),
+        ("covered, pressable", .init(live: moved, hit: .other, pressable: true), .left, 1, .press),
+        ("covered, no press action", .init(live: moved, hit: .other, pressable: false), .left, 1, .fail(ClickCheck.covered)),
+        ("covered, right click", .init(live: moved, hit: .other, pressable: true), .right, 1, .fail(ClickCheck.covered)),
+        ("covered, double click", .init(live: moved, hit: .other, pressable: true), .left, 2, .fail(ClickCheck.covered)),
+        ("off screen", .init(live: CGRect(x: 2000, y: 0, width: 10, height: 10), hit: .unknown, pressable: true), .left, 1, .press),
+        ("gone", .init(live: nil, hit: .unknown, pressable: false), .left, 1, .fail(ClickCheck.gone)),
+    ]
+    for row in table {
+        #expect(ClickCheck.choose(row.recheck, button: row.button, count: row.count, screens: screens) == row.expected, "\(row.name)")
+    }
+}
+
+@Test func scrollsGoToTheFocusedWindow() {
+    let window = CGRect(x: 100, y: 100, width: 400, height: 300)
+    let table: [(pointer: CGPoint?, window: CGRect?, expected: CGPoint?)] = [
+        (CGPoint(x: 200, y: 200), window, nil),
+        (CGPoint(x: 900, y: 200), window, CGPoint(x: 300, y: 250)),
+        (nil, window, CGPoint(x: 300, y: 250)),
+        (CGPoint(x: 900, y: 200), nil, nil),
+    ]
+    for row in table { #expect(ScrollAim.point(pointer: row.pointer, window: row.window) == row.expected, "\(String(describing: row.pointer))") }
+}
+
+@Test func pointerGlidesEndOnTheTarget() {
+    let to = CGPoint(x: 100, y: 0)
+    let table: [(from: CGPoint?, ms: Int, count: Int)] = [
+        (.zero, 100, 12), (.zero, 0, 1), (nil, 100, 1), (CGPoint(x: 99.5, y: 0), 100, 1),
+    ]
+    for row in table {
+        let path = PointerGlide.path(from: row.from, to: to, durationMs: row.ms)
+        #expect(path.count == row.count && path.last == to, "\(String(describing: row.from)) \(row.ms)")
+        #expect(zip(path, path.dropFirst()).allSatisfy { $0.x <= $1.x }, "never backs up")
+    }
+}

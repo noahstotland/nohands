@@ -1,0 +1,96 @@
+import Foundation
+import CoreGraphics
+
+/// The app in front and its focused element, as read just before typing. `element` is an opaque token (equal for the
+/// same element); nil fields are unknown.
+public struct FocusSnapshot: Equatable, Sendable {
+    public var pid: Int32?
+    public var app: String?
+    public var element: Int?
+    public init(pid: Int32? = nil, app: String? = nil, element: Int? = nil) {
+        self.pid = pid
+        self.app = app
+        self.element = element
+    }
+}
+
+public enum FocusCheck {
+    public static let focusMoved = "the focus moved"
+
+    /// Why typing must stop, or nil to go on: another app came to the front, or (with `checkElement`, between pieces of
+    /// one text) the focus moved to another element. Anything unknown goes on: a failed read alone never blocks typing.
+    public static func failure(aimed: FocusSnapshot, now: FocusSnapshot, checkElement: Bool) -> String? {
+        if let a = aimed.pid, let n = now.pid, a != n { return "\(now.app ?? "another app") is in front now" }
+        if checkElement, let a = aimed.element, let n = now.element, a != n { return focusMoved }
+        return nil
+    }
+}
+
+/// An element re-read at the moment of a click: its frame now (nil when it is gone), what a hit test at its click
+/// point found, and whether it has a press action.
+public struct ElementRecheck: Equatable, Sendable {
+    public enum Hit: Equatable, Sendable {
+        /// The element itself or one inside it.
+        case target
+        /// A container of the element: the tree is coarser there, and nothing from another branch is on top.
+        case ancestor
+        /// Something else: the element is covered.
+        case other
+        /// No answer, or NoHands's own overlay.
+        case unknown
+    }
+    public var live: CGRect?
+    public var hit: Hit
+    public var pressable: Bool
+    public init(live: CGRect?, hit: Hit, pressable: Bool) {
+        self.live = live
+        self.hit = hit
+        self.pressable = pressable
+    }
+}
+
+public enum ClickChoice: Equatable, Sendable {
+    case click(CGPoint)
+    /// The element's own press action.
+    case press
+    case fail(String)
+}
+
+public enum ClickCheck {
+    public static let gone = "element changed, look again"
+    public static let covered = "element covered, look again"
+
+    /// Clicks where the element is now when nothing else is on top of it there; a covered (or off-screen) element is
+    /// pressed with its own action when the click is a plain left one, else the step fails so the screen is read again.
+    public static func choose(_ r: ElementRecheck, button: MouseButton, count: Int, screens: [CGRect]) -> ClickChoice {
+        guard let live = r.live else { return .fail(gone) }
+        let onScreen = screens.isEmpty || screens.contains { $0.intersects(live) }
+        if onScreen, r.hit != .other {
+            return .click(UIElementInfo(id: 0, frame: live, title: "", role: "").clickPoint(screens: screens))
+        }
+        return r.pressable && button == .left && count == 1 ? .press : .fail(covered)
+    }
+}
+
+public enum ScrollAim {
+    /// The focused window's centre when the pointer is outside it (the scroll goes there); nil to scroll where it is.
+    public static func point(pointer: CGPoint?, window: CGRect?) -> CGPoint? {
+        guard let window, !window.isEmpty else { return nil }
+        if let pointer, window.contains(pointer) { return nil }
+        return CGPoint(x: window.midX, y: window.midY)
+    }
+}
+
+public enum PointerGlide {
+    /// Points every `stepMs` from `from` to `to`, easing out, ending exactly on `to`. Just `to` when there is nothing to
+    /// show: no duration, an unknown start, or under a point to travel.
+    public static func path(from: CGPoint?, to: CGPoint, durationMs: Int, stepMs: Int = 8) -> [CGPoint] {
+        guard let from, durationMs > 0, stepMs > 0, hypot(to.x - from.x, to.y - from.y) >= 1 else { return [to] }
+        let steps = max(1, durationMs / stepMs)
+        return (1...steps).map { i in
+            let t = Double(i) / Double(steps)
+            let e = CGFloat(1 - pow(1 - t, 3))
+            return i == steps ? to : CGPoint(x: from.x + (to.x - from.x) * e, y: from.y + (to.y - from.y) * e)
+        }
+    }
+}
