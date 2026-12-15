@@ -54,7 +54,7 @@
 ## Bench
 
 `scripts/make-speech-corpus.sh` (470 synthetic files), then `nohands-cli speech-bench` with the default config,
-`--mode fast`, on `main` at c541fa4 (NH-191 included) and on this branch at 1bbe037 (that `main` merged in). Same
+`--mode fast`, on `main` at c541fa4 (NH-191 included) and on this branch at 756caed (that `main` merged in). Same
 corpus, same machine, run one after the other. Other agents' builds ran on this Mac during the runs, so
 wall-clock figures (to action, recognizer) are noisy. The endpoint figures are audio time, so compare those
 first.
@@ -65,17 +65,19 @@ scroll, show numbers or grid, pointer moves, mode switches; ms from end of speec
 | Build | Files | Accuracy | False accepts | Endpoint p50 | Endpoint p95 | To action p50 | To action p95 |
 |---|---|---|---|---|---|---|---|
 | main c541fa4 | 46 | 89.1% | 0 | 536 | 1339 | 581 | 1839 |
-| this branch, partials on | 46 | 89.1% | 0 | 444 | 1319 | 477 | 1832 |
-| this branch, partials off | 46 | 89.1% | 0 | 526 | 1319 | 555 | 1830 |
+| this branch, partials on | 46 | 89.1% | 0 | 444 | 1319 | 473 | 1829 |
+| this branch, partials off¹ | 46 | 89.1% | 0 | 526 | 1319 | 555 | 1830 |
+
+¹ Run at 1bbe037. The security fixes after it change no close in this set.
 
 21 of the 46 files act more than 100 ms sooner, and none act later. Examples, ms to action, before → after (two
 voices each):
 
-- "show numbers": 489 → 166 and 484 → 290
-- "scroll down ten": 584 → 270 and 539 → 293
-- "move to twelve": 323 → 140 and 408 → 287
-- "stop it": 582 → 245 and 521 → 248
-- "go to sleep": 544 → 228
+- "show numbers": 489 → 165 and 484 → 289
+- "scroll down ten": 584 → 258 and 539 → 281
+- "move to twelve": 323 → 129 and 408 → 277
+- "stop it": 582 → 244 and 521 → 248
+- "go to sleep": 544 → 221
 
 On the other files the early close still comes first. Examples are "stop" alone, "scroll up five" and "wake up",
 which waits `long` because it is said in sleep mode.
@@ -84,17 +86,17 @@ which waits `long` because it is said in sleep mode.
 
 | Set | Files | Before: accuracy | FA | endpoint p50 | total p50 | total p95 | After: accuracy | FA | endpoint p50 | total p50 | total p95 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| all | 470 | 82.1% | 7 | 1152 | 1631 | 1931 | 82.1% | 7 | 1156 | 1629 | 1930 |
-| command | 314 | 78.7% | 0 | 1098 | 1165 | 1926 | 78.7% | 0 | 1102 | 1180 | 1929 |
-| stop | 18 | 72.2% | 0 | 556 | 602 | 1850 | 72.2% | 0 | 534 | 562 | 1843 |
-| dictation | 30 | 83.3% | 0 | 1196 | 1752 | 1987 | 83.3% | 0 | 1196 | 1734 | 1969 |
-| model | 40 | 100.0% | 0 | 1252 | 1792 | 1920 | 100.0% | 0 | 1252 | 1791 | 1919 |
-| nothing | 68 | 89.7% | 7 | 1204 | 1741 | 1891 | 89.7% | 7 | 1204 | 1726 | 1885 |
-| family: overlay | 14 | 92.9% | 0 | 524 | 555 | 2663 | 92.9% | 0 | 480 | 515 | 2670 |
-| family: mode | 8 | 75.0% | 0 | 856 | 1141 | 1802 | 75.0% | 0 | 1180 | 1495 | 1796 |
-| family: scroll and find | 12 | 91.7% | 0 | 548 | 582 | 1351 | 91.7% | 0 | 510 | 548 | 1359 |
-| family: app and window | 20 | 70.0% | 0 | 516 | 549 | 1880 | 70.0% | 0 | 552 | 596 | 1885 |
-| family: text edit | 20 | 95.0% | 0 | 456 | 489 | 1858 | 95.0% | 0 | 518 | 557 | 1869 |
+| all | 470 | 82.1% | 7 | 1152 | 1631 | 1931 | 82.1% | 7 | 1156 | 1622 | 1929 |
+| command | 314 | 78.7% | 0 | 1098 | 1165 | 1926 | 78.7% | 0 | 1104 | 1176 | 1924 |
+| stop | 18 | 72.2% | 0 | 556 | 602 | 1850 | 72.2% | 0 | 534 | 562 | 1840 |
+| dictation | 30 | 83.3% | 0 | 1196 | 1752 | 1987 | 83.3% | 0 | 1196 | 1730 | 1973 |
+| model | 40 | 100.0% | 0 | 1252 | 1792 | 1920 | 100.0% | 0 | 1252 | 1787 | 1916 |
+| nothing | 68 | 89.7% | 7 | 1204 | 1741 | 1891 | 89.7% | 7 | 1204 | 1728 | 1888 |
+| family: overlay | 14 | 92.9% | 0 | 524 | 555 | 2663 | 92.9% | 0 | 480 | 509 | 2658 |
+| family: mode | 8 | 75.0% | 0 | 856 | 1141 | 1802 | 75.0% | 0 | 1180 | 1487 | 1795 |
+| family: scroll and find | 12 | 91.7% | 0 | 548 | 582 | 1351 | 91.7% | 0 | 510 | 540 | 1348 |
+| family: app and window | 20 | 70.0% | 0 | 516 | 549 | 1880 | 70.0% | 0 | 552 | 580 | 1877 |
+| family: text edit | 20 | 95.0% | 0 | 456 | 489 | 1858 | 95.0% | 0 | 518 | 547 | 1857 |
 
 No file's verdict changed across the 470 files. Accuracy and false accepts are the same as on `main`.
 
@@ -108,15 +110,15 @@ No file's verdict changed across the 470 files. Accuracy and false accepts are t
   - "delete that": 549 → 1284
 
   These account for the mode, app-and-window and text-edit rises in the table above.
-- **Dictation commands close at `middle`.** Before, they waited `long` in command mode. Examples:
-  - "command mode": 1224 → 446
-  - "stop dictating": 1393 → 621
-  - "delete word": 1138 → 370
-  - "scratch that": 1257 → 491
-- **Fast stop (task running):** p50 108 ms and p95 892 ms after the end of speech, on 14 of the 18 stop files. On
+- **Dictation escapes close at `middle`.** Before, they waited `long`. Examples:
+  - "command mode": 1224 → 444
+  - "stop dictating": 1393 → 620
+
+  "delete word" and "scratch that" wait `long`, as on `main`.
+- **Fast stop (task running):** p50 108 ms and p95 893 ms after the end of speech, on 14 of the 18 stop files. On
   the other four, no partial was a stop phrase. With `--partials off` there is no instant stop, and the stop files'
-  p50 is 565 ms through the normal path.
-- **Recognizer:** with partials on, the real-time factor is 0.104, because each clip is decoded several times. With
-  partials off it is 0.015. The recognizer p50 per final pass is 30 to 36 ms either way.
+  p50 is 565 ms through the normal path (run at 1bbe037).
+- **Recognizer:** with partials on, the real-time factor is 0.089, because each clip is decoded several times. With
+  partials off it is 0.015. The recognizer p50 per final pass is 29 to 30 ms either way.
 - An earlier run against `main` at c9486db, before NH-191, gave the same picture: 80.6% accuracy and 6/68 false
   accepts on both builds, and the short-command set's to-action p50 went from 573 to 474 ms.
