@@ -102,22 +102,24 @@ extension TaskRunner {
     /// Runs the task as one conversation with tools (NH-206). Each turn's tool calls run as they arrive, through the
     /// same guards as the classic loop (`act`); each turn ends with one result per call and the fresh screen. A request
     /// the API calls malformed, or a stream that breaks after an action ran, hands the task back with the steps used
-    /// and the current screen.
+    /// and the current screen. `startStep` is the steps a replayed route already used (NH-213); its first turn
+    /// carries the History so far.
     func runConversation(_ transport: any ConversationTransport, goal: String, mode: Mode, earlier: EarlierTask?,
                          maxSteps: Int, playbackGoal: String, observation first: ScreenObservation,
-                         labels firstLabels: [Int: UIElementInfo], settled firstSettle: Duration) async -> ConversationEnd {
+                         labels firstLabels: [Int: UIElementInfo], settled firstSettle: Duration,
+                         startStep: Int = 0) async -> ConversationEnd {
         var observation = first, labels = firstLabels, settled = firstSettle
         let builder = ConversationRequestBuilder(model: config.intentModel, effort: config.intentEffort, harness: taskHarness)
         var convo = Conversation()
         var picture = await conversationPicture(observation)
         if isCancelled { return .ended(await finish(.stopped)) }
-        var pending = PendingTurn(request: StepRequest(goal: goal, step: 1, maxSteps: maxSteps, history: [], observation: observation,
+        var pending = PendingTurn(request: StepRequest(goal: goal, step: startStep + 1, maxSteps: maxSteps, history: history, observation: observation,
                                                        vision: picture, earlier: earlier, pastRoute: lastMatched))
         var repeats = RepeatDetector(limit: 3)
         var badReplies = 0
         var askedAgainForMedia = false
         var claimed: Claim?
-        var n = 0
+        var n = startStep
         while true {
             n += 1
             // A `done` claimed on the last step still gets its one confirm turn.
