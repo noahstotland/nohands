@@ -22,4 +22,24 @@ public struct WalkPolicy: Equatable, Sendable {
         guard isBrowser else { return d }
         return WalkPolicy(budget: max(d.budget, browser.budget), maxNodes: max(d.maxNodes, browser.maxNodes), pageFirst: true)
     }
+
+    /// Chromium browsers that have always been asked for their page tree.
+    public static let knownChromiumBrowsers: Set<String> = [
+        "com.google.Chrome", "com.google.Chrome.canary", "com.brave.Browser",
+        "com.microsoft.edgemac", "com.vivaldi.Vivaldi", "company.thebrowser.Browser",
+    ]
+    /// Framework names that mark a Chromium or Electron app, matched whole or after a space (`Google Chrome Framework`).
+    static let webFrameworks = [
+        "Electron Framework", "Chromium Embedded Framework", "Chrome Framework", "Chromium Framework",
+        "Edge Framework", "Brave Browser Framework", "Vivaldi Framework", "Opera Framework",
+    ]
+
+    /// Whether an app builds its web accessibility tree only when asked (`AXManualAccessibility`): a known Chromium
+    /// browser, or any app whose `Contents/Frameworks` folder (`frameworks`, its entry names) holds Electron or Chromium.
+    public static func exposesWebContent(bundleID: String?, frameworks: [String]) -> Bool {
+        if let bundleID, knownChromiumBrowsers.contains(bundleID) { return true }
+        return frameworks.contains { name in
+            webFrameworks.contains { name == $0 + ".framework" || name.hasSuffix(" " + $0 + ".framework") }
+        }
+    }
 }

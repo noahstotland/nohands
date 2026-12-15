@@ -28,7 +28,7 @@ extension AXQuery {
               frontmostBrowserPID() == app.processIdentifier else { return nil }
         let appEl = AXUIElementCreateApplication(app.processIdentifier)
         AXUIElementSetMessagingTimeout(appEl, 0.1)
-        exposeChromiumTree(app, appEl)
+        exposeWebContent(app, appEl)
         let focused = Self.element(appEl, kAXFocusedWindowAttribute)
         let overall = ContinuousClock.now.advanced(by: Self.tabTotalBudget)
         var deadline = overall
@@ -135,7 +135,8 @@ extension AXQuery {
     }
 
     private static func press(_ el: AXUIElement) -> BrowserActionResult {
-        switch AXUIElementPerformAction(el, kAXPressAction as CFString) {
+        AXUIElementSetMessagingTimeout(el, pressTimeout)
+        return switch AXUIElementPerformAction(el, kAXPressAction as CFString) {
         case .success: .done
         case .invalidUIElement: .gone
         default: .failed("couldn't press it")

@@ -60,9 +60,10 @@ public struct MacSystemControl: SystemControlling {
             for app in NSRunningApplication.runningApplications(withBundleIdentifier: id) {
                 let host = AXUIElementCreateApplication(app.processIdentifier)
                 AXUIElementSetMessagingTimeout(host, 0.3)
-                guard let bar = AXQuery.element(host, "AXExtrasMenuBar") else { continue }
-                for item in AXQuery.elements(bar, kAXChildrenAttribute)
+                guard let bar = AXQuery.element(host, "AXExtrasMenuBar", timeout: 0.3) else { continue }
+                for item in AXQuery.elements(bar, kAXChildrenAttribute, timeout: 0.3)
                 where AXQuery.string(item, "AXIdentifier") == Self.clockID {
+                    AXUIElementSetMessagingTimeout(item, AXQuery.pressTimeout)
                     return AXUIElementPerformAction(item, kAXPressAction as CFString) == .success
                 }
             }
