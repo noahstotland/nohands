@@ -94,6 +94,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var lastWarm: ContinuousClock.Instant?
     private var warming = false
     private var packsObserver: (any NSObjectProtocol)?
+    /// Installs a registry pack for an app with no pack when it comes to the front (NH-244); nil when `autoPacks` is off.
+    private var autoPacks: AutoPackInstaller?
+    private var activationObserver: (any NSObjectProtocol)?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         overlay.statusBarPosition = StatusBarPosition.stored(UserDefaults.standard.string(forKey: Self.statusBarDefaultsKey))
@@ -552,6 +555,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let item = NSMenuItem(title: entry.pack.map { "\($0.name) \($0.version)" } ?? entry.id, action: nil, keyEquivalent: "")
             item.submenu = submenu
             packsMenu.addItem(item)
+        }
+    }
+
+    /// Watches app activations and hands each to the auto pack installer, which looks the app up only when no pack
+    /// covers it. Runs beside the voice pipeline: a slow or failed fetch never touches a command.
+    private func startAutoPacks() {
+        autoPacks = AutoPackInstaller.live(config: config, store: packStore)
+        guard autoPacks != nil, activationObserver == nil else { return }
+        activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            let bundleID = app?.bundleIdentifier, name = app?.localizedName
+            MainActor.assumeIsolated { self?.appActivated(bundleID: bundleID, name: name) }
+        }
+        let front = NSWorkspace.shared.frontmostApplication
+        appActivated(bundleID: front?.bundleIdentifier, name: front?.localizedName)
+    }
+
+    private func appActivated(bundleID: String?, name: String?) {
+        guard let installer = autoPacks else { return }
+        Task { @MainActor [weak self] in
+            guard case .installed = await installer.appCameToFront(bundleID) else { return }
+            self?.reloadPacks()
+            self?.overlay.showHUD("Added \(PackSummary.printable(name ?? "app")) commands", duration: .seconds(3))
         }
     }
 
@@ -1069,6 +1096,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func bootstrap() async {
         loadConfig()
         commandLog.isRecording = config.commandLog
+        startAutoPacks()
         let defaults = UserDefaults.standard
         // A copy that the assistant just moved into Applications carries on from the page it stopped at.
         let resume = defaults.string(forKey: SetupDefaults.resumeStep).flatMap(SetupStep.init(rawValue:))

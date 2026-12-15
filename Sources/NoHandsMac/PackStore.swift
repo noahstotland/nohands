@@ -33,6 +33,11 @@ public struct PackStore: Sendable {
     public let root: URL
     private let postsChanges: Bool
 
+    /// `auto-packs.json` beside the packs folder: what NoHands looked for by itself and which packs the user removed (NH-244).
+    public var ledger: AutoPackLedgerFile {
+        AutoPackLedgerFile(path: root.deletingLastPathComponent().appendingPathComponent("auto-packs.json"))
+    }
+
     public init(root: URL = PackStore.defaultRoot, postsChanges: Bool = true) {
         self.root = root
         self.postsChanges = postsChanges
@@ -94,10 +99,14 @@ public struct PackStore: Sendable {
         announce()
     }
 
-    /// Deletes `packs/<id>/` and nothing else, after the id pattern check; a symlinked folder is refused.
+    /// Deletes `packs/<id>/` and nothing else, after the id pattern check; a symlinked folder is refused. The id is
+    /// noted in the ledger so NoHands never installs it again by itself.
     public func remove(_ id: String) throws {
         let folder = try existingFolder(id)
         try FileManager.default.removeItem(atPath: folder)
+        do { try ledger.noteRemoved(id) } catch {
+            PipelineLog.warning("couldn't note the removed pack", detail: "\(error)")
+        }
         announce()
     }
 

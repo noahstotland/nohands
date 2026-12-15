@@ -113,6 +113,9 @@ public struct AppConfig: Codable, Equatable, Sendable {
     /// Remember the last few commands and the tabs they opened, in memory only (NH-235): model requests are told what
     /// was just done, and "that tab" and "the new tab" find the tab that opened last. Off, nothing is kept or sent.
     public var recentMemory: Bool = true
+    /// Install a registry pack, with no question, when an app with no pack comes to the front (NH-244). `false`: packs
+    /// are only fetched from Packs > Browse… and the CLI, after a yes.
+    public var autoPacks: Bool = true
     /// Replay a saved route that matches the goal without asking the model, checking each step (NH-213). Off, routes are
     /// still saved and hinted. Needs `routeMemory`.
     public var routeReplay: Bool = true
@@ -160,7 +163,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         case maxTaskSteps, maxMediaTaskSteps, llmDeadlineMs, settleMs, settleQuietMs, maxObservedElements
         case localLlmDeadlineMs, localMaxObservedElements
         case desktopHarness, agentDesktopPath, agentDesktopTimeoutMs, agentDesktopSnapshotMs, agentDesktopHeadedFallback, agentDesktopTrace
-        case echoCancellation, speakFeedback, attentionWord, visionFallback, vocabulary, macros, followUpWindowMs, routeMemory, routeReplay, commandLog, recentMemory
+        case echoCancellation, speakFeedback, attentionWord, visionFallback, vocabulary, macros, followUpWindowMs, routeMemory, routeReplay, commandLog, recentMemory, autoPacks
         case confirmDone, taskLoop, taskScreenshots
         case packRegistryURL, packRegistryKey
         case partialTranscripts, shortPauseMs, endOfTurnModel
@@ -219,6 +222,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         d.routeMemory = (try? c.decodeIfPresent(Bool.self, forKey: .routeMemory)) ?? d.routeMemory
         d.routeReplay = (try? c.decodeIfPresent(Bool.self, forKey: .routeReplay)) ?? d.routeReplay
         d.recentMemory = (try? c.decodeIfPresent(Bool.self, forKey: .recentMemory)) ?? d.recentMemory
+        d.autoPacks = (try? c.decodeIfPresent(Bool.self, forKey: .autoPacks)) ?? d.autoPacks
         d.commandLog = (try? c.decodeIfPresent(Bool.self, forKey: .commandLog)) ?? d.commandLog
         d.confirmDone = (try? c.decodeIfPresent(Bool.self, forKey: .confirmDone)) ?? d.confirmDone
         d.partialTranscripts = (try? c.decodeIfPresent(Bool.self, forKey: .partialTranscripts)) ?? d.partialTranscripts

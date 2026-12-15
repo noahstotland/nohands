@@ -234,7 +234,7 @@ import Foundation
 }
 
 @Test func routeMemoryAndReplayAreOnUnlessTheConfigSaysFalse() throws {
-    let keys: [(String, KeyPath<AppConfig, Bool>)] = [("routeMemory", \.routeMemory), ("routeReplay", \.routeReplay), ("recentMemory", \.recentMemory)]
+    let keys: [(String, KeyPath<AppConfig, Bool>)] = [("routeMemory", \.routeMemory), ("routeReplay", \.routeReplay), ("recentMemory", \.recentMemory), ("autoPacks", \.autoPacks)]
     for (key, path) in keys {
         let table: [(String?, Bool)] = [(nil, true), ("{}", true), (#"{"\#(key)":false}"#, false), (#"{"\#(key)":true}"#, true),
                                         (#"{"\#(key)":"no"}"#, true), (#"{"\#(key)":0}"#, true), (#"{"\#(key)":null}"#, true)]
