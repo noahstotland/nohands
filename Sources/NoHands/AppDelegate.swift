@@ -576,9 +576,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func appActivated(bundleID: String?, name: String?) {
         guard let installer = autoPacks else { return }
         Task { @MainActor [weak self] in
-            guard case .installed = await installer.appCameToFront(bundleID) else { return }
+            let verb: String
+            switch await installer.appCameToFront(bundleID) {
+            case .installed: verb = "Added"
+            case .made: verb = "Made"
+            case .skipped, .nothingFound, .failed: return
+            }
             self?.reloadPacks()
-            self?.overlay.showHUD("Added \(PackSummary.printable(name ?? "app")) commands", duration: .seconds(3))
+            self?.overlay.showHUD("\(verb) \(PackSummary.printable(name ?? "app")) commands", duration: .seconds(3))
         }
     }
 
