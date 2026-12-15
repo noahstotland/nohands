@@ -1,5 +1,6 @@
 import Foundation
 import CoreGraphics
+import os
 import NoHandsCore
 
 /// Builds a `ScreenObservation` of the frontmost app. Only collects; titles/URLs are untrusted and
@@ -10,12 +11,17 @@ public struct ScreenObserver: Sendable {
     private let harness: (any DesktopHarness)?
     private let snapshotTimeoutMs: Int
     private let audio: any AudioOutputProbing
+    /// The app's Accessibility notices (NH-200); nil keeps every read a fresh walk.
+    public let watcher: (any ScreenWatching)?
+    /// The last native walk, shared by copies of this observer; served again only on request (`reuse`).
+    private let kept = OSAllocatedUnfairLock<KeptWalk?>(initialState: nil)
     /// Overlay surfaces agent-desktop can snapshot; while one is open the window behind it is the wrong target.
     static let overlaySurfaces: [String: DesktopSurface] = ["menu": .menu, "sheet": .sheet, "alert": .alert, "popover": .popover]
 
     public init(ax: any ElementProviding, maxElements: Int, harness: (any DesktopHarness)? = nil, snapshotTimeoutMs: Int = 3000,
-                audio: any AudioOutputProbing = AudioOutputProbe()) {
+                audio: any AudioOutputProbing = AudioOutputProbe(), watcher: (any ScreenWatching)? = nil) {
         self.ax = ax
+        self.watcher = watcher
         self.maxElements = maxElements
         self.harness = harness
         self.snapshotTimeoutMs = snapshotTimeoutMs
@@ -36,13 +42,13 @@ public struct ScreenObserver: Sendable {
     /// `menuBarLast` (the task loop) numbers the menu bar after the page's elements; badges already showing keep the
     /// numbers the user can see.
     private func observeNative(mode: Mode, overlay: OverlayState, screens: [CGRect]?, menuBarLast: Bool = false,
-                               limit: Int? = nil)
+                               limit: Int? = nil, reuse: Bool = false)
         -> (observation: ScreenObservation, labels: [Int: UIElementInfo], all: [UIElementInfo]) {
         let cap = limit ?? maxElements
-        let app = ax.frontmostAppName() ?? "", window = ax.focusedWindowTitle() ?? "", url = ax.webURL()
         var r: (observation: ScreenObservation, labels: [Int: UIElementInfo])
         let all: [UIElementInfo]
         if case .labels(let badges) = overlay {
+            let app = ax.frontmostAppName() ?? "", window = ax.focusedWindowTitle() ?? "", url = ax.webURL()
             all = badges.keys.sorted().compactMap { badges[$0] }
             let kept = badges.filter { Self.keeps($0.value) }
             let listed = kept.keys.sorted().prefix(cap)
@@ -52,20 +58,53 @@ public struct ScreenObserver: Sendable {
             o.leftOut = kept.count - labels.count
             r = (o, labels)
         } else {
-            let walked: (elements: [UIElementInfo], complete: Bool)
-            if let reporting = ax as? any WalkReporting {
-                let w = reporting.walk(screens: screens ?? ax.screenRectsCG())
-                walked = (w.elements, w.report.complete)
-            } else {
-                walked = (screens.map { ax.actionableElements(screens: $0) } ?? ax.actionableElements(), true)
-            }
+            let walked = walkNative(screens: screens, reuse: reuse)
             all = LabelAssigner.ordered(walked.elements)
-            r = Self.listNative(all, complete: walked.complete, app: app, windowTitle: window, url: url, mode: mode,
-                                overlay: overlay, limit: cap, menuBarLast: menuBarLast)
+            r = Self.listNative(all, complete: walked.complete, app: walked.app, windowTitle: walked.window, url: walked.url,
+                                mode: mode, overlay: overlay, limit: cap, menuBarLast: menuBarLast)
         }
         r.observation.menuBarTitles = all.filter { LabelAssigner.isMenuBarItem($0) && !$0.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
             .map(\.title)
         return (r.observation, r.labels, all)
+    }
+
+    /// A native walk and the app, window and URL it was read under (NH-200 keeps the last one).
+    struct KeptWalk: Sendable {
+        var app: String
+        var window: String
+        var url: String?
+        var elements: [UIElementInfo]
+        var complete: Bool
+        var stamp: KeptStamp?
+        var screens: [CGRect]?
+    }
+
+    /// Walks the frontmost app, or returns the kept walk when `reuse` is asked, it was walked for the same `screens`,
+    /// and the watcher says nothing was notified since in the same app (`NoticeLog.mayReuse`). A fresh walk is kept,
+    /// stamped with the log as it was before the walk began, so a notice during the walk leaves it stale.
+    private func walkNative(screens: [CGRect]?, reuse: Bool) -> KeptWalk {
+        if reuse, let watcher, let screens, let k = kept.withLock({ $0 }), let stamp = k.stamp, k.screens == screens,
+           watcher.log().mayReuse(stamp, frontmost: watcher.frontmostPID(), nowMs: watcher.nowMs()) {
+            return k
+        }
+        var stamp: KeptStamp?
+        if let watcher, screens != nil {
+            let log = watcher.log(), at = watcher.nowMs()
+            // A walk of another app than the one followed must never be kept under the followed app's pid.
+            if let pid = log.pid, watcher.frontmostPID() == pid { stamp = KeptStamp(pid: pid, generation: log.generation, atMs: at) }
+        }
+        let app = ax.frontmostAppName() ?? "", window = ax.focusedWindowTitle() ?? "", url = ax.webURL()
+        let walked: (elements: [UIElementInfo], complete: Bool)
+        if let reporting = ax as? any WalkReporting {
+            let w = reporting.walk(screens: screens ?? ax.screenRectsCG())
+            walked = (w.elements, w.report.complete)
+        } else {
+            walked = (screens.map { ax.actionableElements(screens: $0) } ?? ax.actionableElements(), true)
+        }
+        let fresh = KeptWalk(app: app, window: window, url: url, elements: walked.elements, complete: walked.complete,
+                             stamp: stamp, screens: screens)
+        if watcher != nil { kept.withLock { $0 = fresh } }
+        return fresh
     }
 
     /// The native observation of a walk's elements in listing order (`LabelAssigner.ordered`): those
@@ -106,9 +145,11 @@ public struct ScreenObserver: Sendable {
     /// `limit` replaces the usual element cap for this observation (a running plan reads more than the model is sent).
     /// `found` is the element a find just scrolled to: it is listed first, as number 1 (see `PageFind.pinFirst`),
     /// unless number badges are showing, whose numbers the user can see.
+    /// `reuse` lets the native walk be the kept one when the watcher heard nothing since (see `walkNative`); only the
+    /// task loop's settle asks for it.
     public func observe(mode: Mode, overlay: OverlayState, screens: [CGRect]? = nil, harnessKind: HarnessKind,
                         readings: [String] = [], surfaces: [String]? = nil, limit: Int? = nil,
-                        found: UIElementInfo? = nil) async -> (observation: ScreenObservation, labels: [Int: UIElementInfo], fromHarness: Bool) {
+                        found: UIElementInfo? = nil, reuse: Bool = false) async -> (observation: ScreenObservation, labels: [Int: UIElementInfo], fromHarness: Bool) {
         var result: (observation: ScreenObservation, labels: [Int: UIElementInfo])
         var every: [UIElementInfo]
         var fromHarness = false
@@ -133,11 +174,11 @@ public struct ScreenObserver: Sendable {
                 every = snap.elements
                 fromHarness = true
             } else {
-                let native = observeNative(mode: mode, overlay: overlay, screens: screens, menuBarLast: true, limit: limit)
+                let native = observeNative(mode: mode, overlay: overlay, screens: screens, menuBarLast: true, limit: limit, reuse: reuse)
                 (result, every) = ((native.observation, native.labels), native.all)
             }
         } else {
-            let native = observeNative(mode: mode, overlay: overlay, screens: screens, menuBarLast: true, limit: limit)
+            let native = observeNative(mode: mode, overlay: overlay, screens: screens, menuBarLast: true, limit: limit, reuse: reuse)
             (result, every) = ((native.observation, native.labels), native.all)
         }
         if let found, overlay.kindName != "labels" { result = Self.pinned(result, found: found, limit: limit ?? maxElements) }
