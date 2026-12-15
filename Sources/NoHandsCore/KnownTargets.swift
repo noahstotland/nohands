@@ -68,6 +68,18 @@ public struct KnownTargets: Sendable, Equatable {
         }
     }
 
+    /// True when `actions` open a site in the default browser and the words after "open" or "go to" are one whole known
+    /// site name (`WebAddress.knownSites`) that no other known site name starts with (NH-228): "open youtube" is done,
+    /// "open google" may still become "open google maps". The site list is always at hand.
+    public static func closesSite(_ phrase: String, actions: [Action]) -> Bool {
+        guard actions.count == 1, case .openURL(_, app: nil) = actions[0] else { return false }
+        let (words, dropped) = PhraseLead.strip(CommandGrammar.normalize(phrase))
+        guard dropped != .none, !words.isEmpty else { return false }
+        let key = words.joined(separator: " ")
+        guard WebAddress.knownSites[key] != nil else { return false }
+        return !WebAddress.knownSites.keys.contains { $0.hasPrefix(key + " ") }
+    }
+
     /// True when `actions` name one thing that is one whole known name: its family's set is at hand, the name's key is
     /// in it and no other key starts with the name's key and a space (a tab: `TabMatch` finds an open tab), and the name
     /// is not one a near miss may never reach (`LabelAssigner.nearRefused`: a hard word such as close, quit, delete, send,

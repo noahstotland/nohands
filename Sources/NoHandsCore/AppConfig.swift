@@ -83,6 +83,11 @@ public struct AppConfig: Codable, Equatable, Sendable {
     /// The pause (ms) after which a complete, easy-to-undo command (scroll, move the pointer, show numbers, switch mode)
     /// acts. 0 turns it off. Measured in 16 ms steps from the audio level; ignored when `partialTranscripts` is false.
     public var shortPauseMs: Int = 200
+    /// Let FluidAudio's end-of-utterance model (Parakeet EOU 120M, downloaded on first use) close a complete command or
+    /// a task request at the short pause or the early close when it hears the speaker finish (NH-228). Never a
+    /// destructive command, never in dictation. Ignored when `partialTranscripts` is false; if the model can't load,
+    /// the waits are as without it.
+    public var endOfTurnModel: Bool = true
     /// Speaker verification (NH-220), used only once a voice is enrolled: the score against the voice print (cosine,
     /// 0 to 1) an utterance needs to act. `speakerShortThreshold` is the lower bar for under a second of speech, where
     /// scores are lower; `speakerConfidentThreshold` the bar for commands that close, delete, send, lock or ask first.
@@ -155,7 +160,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         case echoCancellation, speakFeedback, attentionWord, visionFallback, vocabulary, macros, followUpWindowMs, routeMemory, routeReplay, commandLog
         case confirmDone, taskLoop, taskScreenshots
         case packRegistryURL, packRegistryKey
-        case partialTranscripts, shortPauseMs
+        case partialTranscripts, shortPauseMs, endOfTurnModel
         case speakerThreshold, speakerShortThreshold, speakerConfidentThreshold
         case acousticScoring, acousticMargin, acousticRunnerUpMargin
     }
@@ -214,6 +219,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         d.confirmDone = (try? c.decodeIfPresent(Bool.self, forKey: .confirmDone)) ?? d.confirmDone
         d.partialTranscripts = (try? c.decodeIfPresent(Bool.self, forKey: .partialTranscripts)) ?? d.partialTranscripts
         d.shortPauseMs = (try? c.decodeIfPresent(Int.self, forKey: .shortPauseMs)) ?? d.shortPauseMs
+        d.endOfTurnModel = (try? c.decodeIfPresent(Bool.self, forKey: .endOfTurnModel)) ?? d.endOfTurnModel
         d.speakerThreshold = (try? c.decodeIfPresent(Double.self, forKey: .speakerThreshold)) ?? d.speakerThreshold
         d.speakerShortThreshold = (try? c.decodeIfPresent(Double.self, forKey: .speakerShortThreshold)) ?? d.speakerShortThreshold
         d.speakerConfidentThreshold = (try? c.decodeIfPresent(Double.self, forKey: .speakerConfidentThreshold)) ?? d.speakerConfidentThreshold

@@ -19,10 +19,17 @@ actor MergeBuffer {
     private let wait: @Sendable (String, Mode) -> EndpointWait
     /// `EndpointPolicy.isHeldForSafety`: a complete command that waits long only because it is destructive or asks first.
     private let heldForSafety: @Sendable (String, Mode) -> Bool
+    /// `EndpointPolicy.takesOptionalContinuation`: a whole command only an optional number or argument could follow
+    /// ("volume up", "right click"). Closed early, it is held for the merger's `completeWindowMs` so a continuation joins it.
+    private let optional: @Sendable (String, Mode) -> Bool
+    /// `EndpointPolicy.closesOnEndOfTurn`: words the end-of-utterance model may close sooner than the wait says.
+    private let endOfTurn: @Sendable (String, Mode) -> Bool
     private let emit: @Sendable (String, LatencyTrace) -> Void
     private let onHold: @Sendable (String) -> Void
     private var pending: Pending?
     private var speechActive = false
+    /// The audio stage hears voice in the open VAD segment now (its pause tracker; false when that is not usable).
+    private var voiceOn = false
     private var mode: Mode = .command
     /// A task runs or NoHands speaks: a near miss of a stop phrase counts as a stop (NH-214, NH-227).
     private var busy = false
@@ -38,6 +45,8 @@ actor MergeBuffer {
          isComplete: @escaping @Sendable (String, Mode) -> Bool,
          wait: @escaping @Sendable (String, Mode) -> EndpointWait = { _, _ in .long },
          heldForSafety: @escaping @Sendable (String, Mode) -> Bool = { _, _ in false },
+         optional: @escaping @Sendable (String, Mode) -> Bool = { _, _ in false },
+         endOfTurn: @escaping @Sendable (String, Mode) -> Bool = { _, _ in false },
          onHold: @escaping @Sendable (String) -> Void,
          emit: @escaping @Sendable (String, LatencyTrace) -> Void) {
         self.merger = merger
@@ -45,6 +54,8 @@ actor MergeBuffer {
         self.isComplete = isComplete
         self.wait = wait
         self.heldForSafety = heldForSafety
+        self.optional = optional
+        self.endOfTurn = endOfTurn
         self.onHold = onHold
         self.emit = emit
     }
@@ -62,25 +73,35 @@ actor MergeBuffer {
 
     /// Text from the early pass, heard after the VAD's early silence while the utterance is still open. Accepted
     /// (released through `transcript`) when it can be acted on now: a stop phrase in command mode, or, with nothing
-    /// pending, words the policy lets close at the middle wait or sooner. Anything else returns false and the full
-    /// pass decides.
-    func earlyTranscript(_ text: String, trace: LatencyTrace) -> Bool {
-        accept(text, trace: trace, upTo: .middle)
+    /// pending, words the policy lets close at the middle wait or sooner. `endOfTurn`: the end-of-utterance model heard
+    /// the speaker finish, so words its rule allows are accepted whatever the wait, unless a task runs (NH-228). Anything
+    /// else returns false and the full pass decides.
+    func earlyTranscript(_ text: String, trace: LatencyTrace, endOfTurn: Bool = false) -> Bool {
+        accept(text, trace: trace, upTo: .middle, endOfTurn: endOfTurn)
     }
 
-    /// Text decoded at the short pause. Accepted only for a stop phrase or words the policy lets close at the short
-    /// wait (command mode, nothing pending); released at once, with no merge hold.
-    func pauseTranscript(_ text: String, trace: LatencyTrace) -> Bool {
+    /// Text decoded at the short pause. Accepted only for a stop phrase, words the policy lets close at the short wait,
+    /// or, with `endOfTurn`, words the end-of-utterance rule allows (command mode, nothing pending, no task); released at once
+    /// unless they take an optional continuation.
+    func pauseTranscript(_ text: String, trace: LatencyTrace, endOfTurn: Bool = false) -> Bool {
         guard mode == .command else { return false }
-        return accept(text, trace: trace, upTo: .short)
+        return accept(text, trace: trace, upTo: .short, endOfTurn: endOfTurn)
     }
 
-    private func accept(_ text: String, trace: LatencyTrace, upTo limit: EndpointWait) -> Bool {
+    private func accept(_ text: String, trace: LatencyTrace, upTo limit: EndpointWait, endOfTurn ended: Bool) -> Bool {
         guard mode != .sleep else { return false }
+        var heldOpen = false
         if !(mode == .command && gate.isStop(text, busy: busy)) {
-            guard pending == nil, wait(text, mode) <= limit else { return false }
+            let wait = wait(text, mode)
+            // Never while a task runs: it may be waiting for these words as its answer or its yes.
+            guard pending == nil, wait <= limit || (ended && !busy && endOfTurn(text, mode)) else { return false }
+            // Closed on the model alone, a command that would have waited the full silence keeps a hold, so speech
+            // that goes on can still join it ("type hello … world"); a request for the model has its merge window.
+            heldOpen = wait == .long && isComplete(text, mode)
         }
-        transcript(text, trace: trace)
+        transcript(text, trace: trace, early: true, heldOpen: heldOpen)
+        // The speaker already went on while this pass was decoded: anything it left pending waits for the words.
+        if voiceOn { speakerWentOn() }
         return true
     }
 
@@ -89,17 +110,36 @@ actor MergeBuffer {
     /// Words are waiting for more speech to join them.
     var isHolding: Bool { pending != nil }
 
+    /// The audio stage's pause tracker hears voice (true) or quiet (false) in the open VAD segment.
+    func voiceHeard(_ on: Bool) {
+        voiceOn = on
+        if on { speakerWentOn() }
+    }
+
+    /// Voice again inside the open VAD segment, which reports no new start (the pause tracker, or a partial's words):
+    /// anything pending waits for the words, as after `speechStarted` (NH-228: "volume up … five" runs once). The full
+    /// pass, or speech that comes to nothing, settles the wait.
+    private func speakerWentOn() {
+        guard mode != .sleep, pending != nil, !speechActive else { return }
+        speechActive = true
+        schedule(after: Self.safetyTimeout)
+    }
+
     /// Words heard so far of speech still going on: shown on the listening row after anything pending. Stray speech
     /// with the attention word on is shown nowhere, as in `transcript`.
     func partial(_ text: String) {
         guard mode != .sleep, !text.isEmpty else { return }
+        speakerWentOn()
         let display = pending.map { UtteranceMerger.merge($0.transcript, text) } ?? text
         if gated && gate.check(display) == .notAddressed { return }
         partialShown = true
         onHold(display)
     }
 
-    func transcript(_ text: String, trace: LatencyTrace) {
+    /// `early`: closed at a pause or the early close rather than the full silence (the hold of an optional
+    /// continuation then covers the silence the speaker no longer gets).
+    /// `heldOpen`: closed on the end-of-utterance model alone; held at least `completeWindowMs`.
+    func transcript(_ text: String, trace: LatencyTrace, early: Bool = false, heldOpen: Bool = false) {
         speechActive = false
         partialShown = false   // the words take over the row: released, or held and shown below
         // A stop phrase or a dictation command is never merged: it must reach the pipeline on its own, at once.
@@ -127,7 +167,8 @@ actor MergeBuffer {
         var next = Pending(transcript: text, trace: trace)
         if let p = pending { next.transcript = UtteranceMerger.merge(p.transcript, text) }
         pending = next
-        let hold = holdDuration(for: next.transcript)
+        var hold = holdDuration(for: next.transcript, early: early)
+        if heldOpen { hold = max(hold, .milliseconds(merger.completeWindowMs)) }
         if hold == .zero { flush(); return }
         // Stray speech is held (it may still be the start of "computer …") but shown nowhere.
         if !(gated && gate.check(next.transcript) == .notAddressed) { onHold(next.transcript) }
@@ -154,6 +195,7 @@ actor MergeBuffer {
     }
 
     func reset() {
+        voiceOn = false
         discardPending()
         partialShown = false
     }
@@ -161,7 +203,7 @@ actor MergeBuffer {
     /// Command mode with the attention word on.
     private var gated: Bool { gate.isOn && mode == .command }
 
-    private func holdDuration(for transcript: String) -> Duration {
+    private func holdDuration(for transcript: String, early: Bool = false) -> Duration {
         // The word alone waits like a dangling word, so "computer … go back" said in two breaths is one command.
         // The merger's rules (dangling last word, a leading "spell") apply to what follows the word.
         var phrase = transcript
@@ -172,7 +214,12 @@ actor MergeBuffer {
             case .notAddressed, .off: break
             }
         }
-        return merger.hold(for: phrase, isComplete: isComplete(transcript, mode))
+        let hold = merger.hold(for: phrase, isComplete: isComplete(transcript, mode))
+        // An optional continuation closed early waits the complete window for its number or argument; at the full
+        // silence it never waits longer than that ("zoom in" is whole, though it ends on "in").
+        guard optional(transcript, mode) else { return hold }
+        let window = Duration.milliseconds(merger.completeWindowMs)
+        return early ? window : min(hold, window)
     }
 
     private func discardPending() {

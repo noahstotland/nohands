@@ -112,6 +112,16 @@ import Testing
     #expect(byVoice.map(\.key) == ["A", "B"])
     #expect(byVoice.map(\.tally.files) == [3, 3] && byVoice.map(\.tally.correct) == [1, 1])
     #expect(SpeechTally([]).accuracy == nil && SpeechTally([]).totalP50Ms == nil)
+    // NH-228: cut-offs and slow commands (correct, endpoint 1000 ms or more), and the end-of-turn rows.
+    var slow = r(.command, .correct, total: 1200), cut = r(.command, .missed, total: 1500), early = r(.model, .correct, total: 1400)
+    cut.cutOff = true
+    slow.endOfTurnMs = 150
+    early.endOfTurnMs = -40
+    let more = SpeechTally(results + [slow, cut])
+    #expect(more.cutOffs == 1 && more.slowCommands == 1)
+    let rows = EndOfTurnRow.grouped([slow, cut, early], by: { $0.expect.rawValue }, floorMs: 200)
+    #expect(rows == [EndOfTurnRow(key: "command", files: 2, marked: 1, early: 0, savedP50Ms: 1000, savedP95Ms: 1000),
+                     EndOfTurnRow(key: "model", files: 1, marked: 1, early: 1, savedP50Ms: nil, savedP95Ms: nil)])
     let report = SpeechBenchReport(settings: .init(asrModel: "v2", silenceMs: 1, earlySilenceMs: 1, mergeWindowMs: 1,
                                                    mergeWindowUnfinishedMs: 1, realTime: false, userConfig: false),
                                    results: results)

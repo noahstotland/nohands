@@ -169,6 +169,12 @@ import Foundation
     }
 }
 
+@Test func endOfTurnModelIsOnUnlessSetToFalse() throws {
+    for (json, on) in [(nil, true), (#"{"endOfTurnModel":false}"#, false), (#"{"endOfTurnModel":"no"}"#, true)] {
+        #expect(try AppConfig.load(from: json.map { Data($0.utf8) }, environment: [:]).endOfTurnModel == on, "\(json ?? "nil")")
+    }
+}
+
 @Test func keySourceFollowsWhereTheKeyCameFrom() throws {
     let table: [(String?, [String: String], KeySource?)] = [
         (nil, [:], nil),

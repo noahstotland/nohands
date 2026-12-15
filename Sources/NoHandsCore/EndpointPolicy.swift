@@ -13,6 +13,9 @@ public struct EndpointPolicy: Sendable {
     private let grammar: CommandGrammar
     private let attention: AttentionGate
     private let macros: Macros
+    /// False when nothing hears speech resume inside an open utterance (partial transcripts off): a command an optional
+    /// argument could follow then waits as before NH-228, since its hold could not tell the argument was coming.
+    public var optionalContinuations = true
 
     public init(grammar: CommandGrammar, attention: AttentionGate = .off, macros: Macros = Macros()) {
         self.grammar = grammar
@@ -67,30 +70,147 @@ public struct EndpointPolicy: Sendable {
         case .command: break
         }
         if attention.isStop(transcript) { return .short }
-        var phrase = transcript
-        switch attention.check(transcript) {
-        case .off: break
-        case .addressed(let rest): phrase = rest
-        case .wordOnly, .notAddressed: return .long
+        guard let phrase = addressed(transcript) else { return .long }
+        let hit = match(phrase, frontmost: frontmost, textFocused: textFocused)
+        if UtteranceMerger.isUnfinished(phrase) {
+            // A whole command that only an optional number or argument could follow ("right click", "zoom in") closes
+            // at the middle wait; the merge buffer then holds it so a continuation said in time joins it (NH-228).
+            guard let hit, takesOptionalContinuation(phrase, hit: hit, frontmost: frontmost) else { return .long }
+            return .middle
         }
-        if UtteranceMerger.isUnfinished(phrase) { return .long }
-        let plain = grammar.match(phrase, frontmost: frontmost)
-        let ifFocused = grammar.match(phrase, frontmost: frontmost, textFocused: true)
-        let hit = plain == ifFocused || !textFocused() ? plain : ifFocused
         guard let hit else { return macros.match(phrase) != nil ? .middle : .long }
         let actions = hit.actions
-        var nearMiss = false
-        if case .approximate = hit.kind { nearMiss = true }
-        // A name that is one whole known name is finished: nothing longer can follow it (NH-218). Never for a near miss,
-        // a phrase that asks first or a destructive one.
-        if hit.confirm == nil, !actions.contains(where: Self.isDestructive), !nearMiss,
-           known.closes(actions) { return .middle }
-        if actions.carriesSpokenText || CommandGrammar.opensRewrite(phrase) { return .long }
-        if hit.confirm != nil || actions.contains(where: Self.isDestructive) { return .held }
+        let nearMiss = Self.isNear(hit)
+        let destructive = actions.contains { isDestructive($0, frontmost: frontmost) }
+        // A name that is one whole known name is finished: nothing longer can follow it (NH-218); so is a known site
+        // name (NH-228). Never for a near miss, a phrase that asks first or a destructive one.
+        if hit.confirm == nil, !destructive, !nearMiss,
+           known.closes(actions) || KnownTargets.closesSite(phrase, actions: actions) { return .middle }
+        if hit.confirm == nil, !destructive, takesOptionalContinuation(phrase, hit: hit, frontmost: frontmost) {
+            return .middle
+        }
+        if Self.spoken(actions, fromPack: hit.bundleID != nil) || CommandGrammar.opensRewrite(phrase) { return .long }
+        if hit.confirm != nil || destructive { return .held }
         // A near miss ("hide grit") never closes on the short pause: more audio may still correct the word.
         if nearMiss { return .middle }
         if actions.allSatisfy(Self.isEasyToUndo), !extends(phrase, frontmost: frontmost) { return .short }
         return .middle
+    }
+
+    /// The words after the attention word, or the whole transcript with the word off; nil for stray speech or the word
+    /// alone.
+    private func addressed(_ transcript: String) -> String? {
+        switch attention.check(transcript) {
+        case .off: return transcript
+        case .addressed(let rest): return rest
+        case .wordOnly, .notAddressed: return nil
+        }
+    }
+
+    private func match(_ phrase: String, frontmost: String?, textFocused: () -> Bool) -> GrammarMatch? {
+        let plain = grammar.match(phrase, frontmost: frontmost)
+        let ifFocused = grammar.match(phrase, frontmost: frontmost, textFocused: true)
+        return plain == ifFocused || !textFocused() ? plain : ifFocused
+    }
+
+    private static func isNear(_ hit: GrammarMatch) -> Bool {
+        if case .approximate = hit.kind { return true }
+        return false
+    }
+
+    /// Words the speaker may still be saying. A pack's menu step presses a fixed title, so it carries none (NH-228); a
+    /// typing lead ("jump to general") is not a pack hit and still carries its name.
+    private static func spoken(_ actions: [Action], fromPack: Bool) -> Bool {
+        actions.contains { action in
+            if fromPack, case .menuItem = action { return false }
+            return action.carriesSpokenText
+        }
+    }
+
+    /// True for a whole command whose only continuation is an optional number or argument, and which is neither
+    /// destructive nor asks first: it ends on a command word and names nothing ("click", "right click", "hide"), it is a
+    /// whole table phrase that ends on a function word ("zoom in"), or its only payload is a volume step or level, play,
+    /// or a skip. Never a near miss, a "spell" or "rewrite" phrase. The merge buffer holds such a command for
+    /// `mergeWindowCompleteMs` after an early close, so "volume up … five" runs once, as "volume up five" (NH-228).
+    public func takesOptionalContinuation(_ transcript: String, mode: Mode, frontmost: String? = nil,
+                                          textFocused: () -> Bool = { false }) -> Bool {
+        guard mode == .command, !attention.isStop(transcript), let phrase = addressed(transcript),
+              let hit = match(phrase, frontmost: frontmost, textFocused: textFocused) else { return false }
+        return takesOptionalContinuation(phrase, hit: hit, frontmost: frontmost)
+    }
+
+    private func takesOptionalContinuation(_ phrase: String, hit: GrammarMatch, frontmost: String?) -> Bool {
+        let words = CommandGrammar.normalize(phrase)
+        guard optionalContinuations, let last = words.last, hit.confirm == nil, !Self.isNear(hit), words.first != "spell",
+              !CommandGrammar.opensRewrite(phrase), !hit.actions.isEmpty,
+              !hit.actions.contains(where: { isDestructive($0, frontmost: frontmost) }) else { return false }
+        let actions = hit.actions
+        if UtteranceMerger.commandWords.contains(last) { return !Self.spoken(actions, fromPack: hit.bundleID != nil) }
+        if UtteranceMerger.functionWords.contains(last) {
+            let key = words.joined(separator: " ")
+            let pack = frontmost.flatMap(grammar.packs.phrases(for:))
+            return (CommandGrammar.exact[key] != nil || pack?[key] != nil) && !Self.spoken(actions, fromPack: hit.bundleID != nil)
+        }
+        guard actions.count == 1 else { return false }
+        switch actions[0] {
+        case .volume(let change):
+            if case .mute = change { return false }
+            return true
+        case .media(.play), .media(.skip): return true
+        default: return false
+        }
+    }
+
+    /// Every word that lets a task step past a guard: a guarded verb's forms ("sent", "order", "deleted") and the close
+    /// and quit words ("exit", "shut").
+    private static let allowingWords = IrreversibleGuard.goalForms.union(ShortcutGuard.allowWords.values.flatMap { $0 })
+
+    /// True when the end-of-utterance model may close `transcript` at the short pause or the early close although the
+    /// wait is longer (NH-228): command mode only; never a stop (already short), stray speech with the attention word
+    /// on, a phrase ending on a function word or starting with "spell", a near miss, a destructive or asking-first
+    /// command, anything the speaker check guards (a Return, a send chord, emptying the Trash), or words that name a
+    /// guarded verb or a hard word, parsed or not ("click send", "send bob a message …", "quit slack"), also in a
+    /// macro's steps, or a spoken yes ("yes", "do it"): what they lead to cannot be taken back. Every other grammar
+    /// command, a macro name, and a phrase the grammar does not parse (a task request) may close. The merge buffer also
+    /// refuses it while a task runs, which may be waiting for these words.
+    public func closesOnEndOfTurn(_ transcript: String, mode: Mode, frontmost: String? = nil,
+                                  textFocused: () -> Bool = { false }) -> Bool {
+        guard mode == .command, !attention.isStop(transcript), let phrase = addressed(transcript) else { return false }
+        let words = CommandGrammar.normalize(phrase)
+        guard let last = words.last, words.first != "spell", !UtteranceMerger.functionWords.contains(last) else { return false }
+        func guarded(_ phrase: String) -> Bool {
+            let words = CommandGrammar.normalize(phrase)
+            // Split as the guards split a goal ("Send…", "check out"), every form, negated or not: stricter than they are.
+            let tokens = CommandGrammar.normalize(String(phrase.map { $0.isLetter || $0.isNumber ? $0 : " " }))
+            let joined = zip(tokens, tokens.dropFirst()).map { $0 + $1 }
+            return !CommandGrammar.hardWords.isDisjoint(with: words) || IrreversibleGuard.namesVerb(words)
+                || !Self.allowingWords.isDisjoint(with: tokens + joined)
+                || SpeakerRule.commandClass(phrase, mode: .command, grammar: grammar, macros: macros, frontmost: frontmost) == .guarded
+        }
+        if guarded(phrase) || macros.match(phrase).map({ $0.steps.contains(where: guarded) }) == true { return false }
+        // A spoken yes may be the answer that lets a held send, payment or order go ahead: it keeps the full wait.
+        if ConfirmAnswer.isYes(phrase) { return false }
+        guard let hit = match(phrase, frontmost: frontmost, textFocused: textFocused) else { return true }
+        return hit.confirm == nil && !Self.isNear(hit)
+            && !hit.actions.contains { isDestructive($0, frontmost: frontmost) }
+    }
+
+    /// `isDestructive(_:)`, plus what NH-210's guard and the irreversible guard say about the front app: a chord the
+    /// shortcut guard holds there (sends, deletes, empties the Trash; built-in and pack rows), a plain Return where it
+    /// sends a message, and a menu item whose title closes or quits, names a guarded verb or the word "trash", or is a
+    /// guarded chord's menu form ("Move to Trash"). An unknown front app gets every chord row.
+    public func isDestructive(_ action: Action, frontmost: String?) -> Bool {
+        if Self.isDestructive(action) { return true }
+        switch action {
+        case .pressKey(let chord):
+            if chord.key == .return, chord.modifiers.isEmpty, let frontmost { return ShortcutGuard.returnSendsApps.contains(frontmost) }
+        case .menuItem(let title, _):
+            let leaf = MenuMatch.leaf(of: title) ?? title
+            if ShortcutGuard.blocked([action], goal: "") != nil
+                || IrreversibleGuard.namesVerb(leaf.split(separator: " ").map(String.init)) { return true }
+        default: break
+        }
+        return ShortcutGuard.heldVerb(action, goalWords: [], app: frontmost, packs: grammar.packs) != nil
     }
 
     /// Scrolling, moving the pointer by a step or to a number, showing or hiding numbers and the grid, switching mode:

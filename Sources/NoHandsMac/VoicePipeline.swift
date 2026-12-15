@@ -106,6 +106,9 @@ import NoHandsCore
     private var stopped = false
     private var starting = false
     private var warmedUp = false
+    /// The end-of-utterance model (NH-228): loaded once, in the background, the first time `start` wants it; nil inside
+    /// until loaded, and for good if it can't load.
+    private var endOfTurnSlot: OSAllocatedUnfairLock<BoundedDetector?>?
     private var llmOffShown = false
     private var lastTranscript = ""
     private var merge: MergeBuffer?
@@ -505,6 +508,8 @@ import NoHandsCore
         var at: ContinuousClock.Instant
         /// When the last voiced chunk arrived.
         var voiceEnd: ContinuousClock.Instant?
+        /// A `pause` or `early` pass: the end-of-utterance model heard the speaker finish by this point (NH-228).
+        var endOfTurn = false
     }
 
     /// Acoustic scoring of a closed utterance (NH-219): the words, the audio, and when the voice ended.
@@ -555,8 +560,8 @@ import NoHandsCore
                 // Record only an accepted close; a rejected one leaves the whole segment to the later passes.
                 let accepted: Bool
                 switch job.kind {
-                case .pause: accepted = await merge.pauseTranscript(text, trace: trace)
-                case .early: accepted = await merge.earlyTranscript(text, trace: trace)
+                case .pause: accepted = await merge.pauseTranscript(text, trace: trace, endOfTurn: job.endOfTurn)
+                case .early: accepted = await merge.earlyTranscript(text, trace: trace, endOfTurn: job.endOfTurn)
                 default: accepted = false
                 }
                 if accepted { ledger.recordEarlyClose(job.segment) } else if partials { await merge.partial(text) }
@@ -649,6 +654,13 @@ import NoHandsCore
         let attention = self.attention
         let vocabulary = config.vocabulary
         let macros = config.macros
+        // A command an optional argument could follow is held for it only while something hears speech resume (NH-228).
+        let resumes = config.partialTranscripts
+        let policy: @Sendable () -> EndpointPolicy = {
+            var policy = EndpointPolicy(grammar: mergeGrammar.withLock { $0 }, attention: attention, macros: macros)
+            policy.optionalContinuations = resumes
+            return policy
+        }
         let front = FrontmostApp.shared   // a pack phrase closes the merge window early, like a global one
         let ax = self.ax   // asked only for a text edit that names words in the field
         let known = knownTargets
@@ -660,11 +672,15 @@ import NoHandsCore
             gate: attention,
             isComplete: { Self.isComplete($0, mode: $1, grammar: mergeGrammar.withLock { $0 }, macros: macros, attention: attention, frontmost: front.bundleID,
                                           textFocused: { ax.isTextFocused() }) },
-            wait: { EndpointPolicy(grammar: mergeGrammar.withLock { $0 }, attention: attention, macros: macros)
+            wait: { policy()
                         .wait(for: $0, mode: $1, frontmost: front.bundleID, textFocused: { ax.isTextFocused() },
                               known: known.current()) },
-            heldForSafety: { EndpointPolicy(grammar: mergeGrammar.withLock { $0 }, attention: attention, macros: macros)
+            heldForSafety: { policy()
                                  .isHeldForSafety($0, mode: $1, frontmost: front.bundleID, textFocused: { ax.isTextFocused() }) },
+            optional: { policy()
+                            .takesOptionalContinuation($0, mode: $1, frontmost: front.bundleID, textFocused: { ax.isTextFocused() }) },
+            endOfTurn: { policy()
+                             .closesOnEndOfTurn($0, mode: $1, frontmost: front.bundleID, textFocused: { ax.isTextFocused() }) },
             onHold: { [weak self] text in
                 Task { @MainActor in self?.listening(text) }
             },
@@ -713,22 +729,36 @@ import NoHandsCore
         let shortPauseMs = config.shortPauseMs
         let speakerTap = self.speakerTap
         let cadence = OSAllocatedUnfairLock(initialState: PartialCadence())
+        let endOfTurn = partials && config.endOfTurnModel ? endOfTurnModel() : nil
+        let silenceMs = config.silenceMs
         let vadTask = Task.detached {
             var front = SpeechFrontEnd(vad: vad, merge: merge, partials: partials, shortPauseMs: shortPauseMs, cadence: cadence)
-            for await piece in chunks {
-                for job in await front.feed(piece).jobs {
-                    if job.kind != .abandoned { speakerTap.record(job) }   // no audio, no transcript
-                    let dropped = utterances.push(job, Self.queuePriority(job.kind))
-                    guard !dropped.isEmpty else { continue }
-                    // As if the speech came to nothing: a pending merge resumes its window, a partial's row clears.
-                    await Self.recognizerDropped(dropped, merge: merge)
-                    if dropped.contains(where: { $0.kind == .full }) {
-                        PipelineLog.warning("asr backlog: dropped a closed utterance (the recognizer is too far behind)")
-                        Task { @MainActor [weak self] in self?.overlay.showHUD(PipelineText.skippedBusy) }
-                    } else if dropped.contains(where: { $0.kind == .early || $0.kind == .pause }) {
-                        PipelineLog.warning("asr backlog: skipped an early pass (the full pass still runs)")
-                    }
+            var turns = EndOfTurnFeed(detector: nil)
+            func send(_ job: ASRJob) async {
+                if job.kind != .abandoned { speakerTap.record(job) }   // no audio, no transcript
+                let dropped = utterances.push(job, Self.queuePriority(job.kind))
+                guard !dropped.isEmpty else { return }
+                // As if the speech came to nothing: a pending merge resumes its window, a partial's row clears.
+                await Self.recognizerDropped(dropped, merge: merge)
+                if dropped.contains(where: { $0.kind == .full }) {
+                    PipelineLog.warning("asr backlog: dropped a closed utterance (the recognizer is too far behind)")
+                    Task { @MainActor [weak self] in self?.overlay.showHUD(PipelineText.skippedBusy) }
+                } else if dropped.contains(where: { $0.kind == .early || $0.kind == .pause }) {
+                    PipelineLog.warning("asr backlog: skipped an early pass (the full pass still runs)")
                 }
+            }
+            for await piece in chunks {
+                // The end-of-utterance model is used once it has loaded (NH-228); until then, or if it can't load, the
+                // waits are by silence only.
+                if turns.detector == nil, let model = endOfTurn?.withLock({ $0 }) {
+                    turns = EndOfTurnFeed(detector: model, silenceMs: silenceMs, wantsPass: { await merge.wantsPausePass })
+                }
+                let jobs = await front.feed(piece).jobs
+                // A piece that only asks for a partial needs no tag: queued before the model hears the piece, so its
+                // time never delays the partial (the stop fast path).
+                let sent = jobs.allSatisfy { $0.kind == .partial } ? jobs : []
+                for job in sent { await send(job) }
+                for job in await turns.step(jobs, piece: piece) where sent.isEmpty || job.kind != .partial { await send(job) }
             }
             utterances.finish()
         }
@@ -791,6 +821,27 @@ import NoHandsCore
     public func resume() async throws { try await start() }
 
     // MARK: - private
+
+    /// The slot the end-of-utterance model is loaded into, behind its one `BoundedDetector` (every session's calls go
+    /// through it, so a late call from a stopped session never interleaves with the next); starts the load (first use
+    /// downloads the model) once.
+    private func endOfTurnModel() -> OSAllocatedUnfairLock<BoundedDetector?> {
+        if let slot = endOfTurnSlot { return slot }
+        let slot = OSAllocatedUnfairLock<BoundedDetector?>(initialState: nil)
+        endOfTurnSlot = slot
+        Task.detached {
+            let t0 = ContinuousClock.now
+            do {
+                let model = try await EndOfTurnModel.load()
+                let bounded = BoundedDetector(model)
+                slot.withLock { $0 = bounded }
+                PipelineLog.info("[eou] end-of-utterance model loaded in \(Int(t0.duration(to: .now) / .milliseconds(1))) ms")
+            } catch {
+                PipelineLog.error("[eou] can't load the end-of-utterance model; waits by silence only", detail: "\(error)")
+            }
+        }
+        return slot
+    }
 
     /// Returns true when the warm-up transcription succeeded.
     private func warmUp() async -> Bool {
