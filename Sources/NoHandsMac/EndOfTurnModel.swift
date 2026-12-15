@@ -41,9 +41,9 @@ public actor EndOfTurnModel: EndOfTurnDetecting {
                 samples.withUnsafeBufferPointer { channel.update(from: $0.baseAddress!, count: samples.count) }
                 _ = try await manager.process(audioBuffer: buffer)
             } catch {
-                // A cancelled caller is not a model failure. The next utterance starts from a reset.
+                // A cancelled call is not a model failure. The next utterance starts from a reset.
                 if error is CancellationError || Task.isCancelled { return false }
-                // One failure turns the signal off for the session: the waits are as without the model.
+                // One failure turns the signal off until the app is relaunched: the waits are as without the model.
                 failed = true
                 PipelineLog.error("[eou] end-of-utterance model failed; waits by silence only", detail: "\(error)")
                 return false

@@ -170,7 +170,7 @@ public struct EndpointPolicy: Sendable {
     /// on, a phrase ending on a function word or starting with "spell", a near miss, a destructive or asking-first
     /// command, anything the speaker check guards (a Return, a send chord, emptying the Trash), or words that name a
     /// guarded verb or a hard word, parsed or not ("click send", "send bob a message …", "quit slack"), also in a
-    /// macro's steps: what they lead to cannot be taken back. Every other grammar command, a macro name, and a phrase
+    /// macro's steps, or a spoken yes ("yes", "do it"): what they lead to cannot be taken back. Every other grammar command, a macro name, and a phrase
     /// the grammar does not parse (a task request) may close.
     public func closesOnEndOfTurn(_ transcript: String, mode: Mode, frontmost: String? = nil,
                                   textFocused: () -> Bool = { false }) -> Bool {
@@ -187,6 +187,8 @@ public struct EndpointPolicy: Sendable {
                 || SpeakerRule.commandClass(phrase, mode: .command, grammar: grammar, macros: macros, frontmost: frontmost) == .guarded
         }
         if guarded(phrase) || macros.match(phrase).map({ $0.steps.contains(where: guarded) }) == true { return false }
+        // A spoken yes may be the answer that lets a held send, payment or order go ahead: it keeps the full wait.
+        if ConfirmAnswer.isYes(phrase) { return false }
         guard let hit = match(phrase, frontmost: frontmost, textFocused: textFocused) else { return true }
         return hit.confirm == nil && !Self.isNear(hit)
             && !hit.actions.contains { isDestructive($0, frontmost: frontmost) }

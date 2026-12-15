@@ -26,8 +26,8 @@
   a full second (code review pass 1); the count above cost 2 slow commands and about 100 ms at the task-request
   median on the bench, against 0 changed verdicts.
 - **The model hears at most the first 4 seconds of an utterance** (the early limit: no pause or early pass closes
-  after that), each utterance starts from a reset, a pipeline stop that cancels a feed does not turn the model off,
-  and a piece that only asks for a partial queues it before the model hears the piece, so the model's time never
+  after that), each utterance starts from a reset, a cancelled call does not turn the model off (only a model error
+  does, until relaunch), and a piece that only asks for a partial queues it before the model hears the piece, so the model's time never
   delays a partial. Its time on the audio loop, from the bench (`model time on the audio loop`): p50 7 ms, p95 9 ms,
   max 14 ms per 64 ms piece; p50 28 ms, max 148 ms for an utterance's first call (its audio so far).
 - **Voice heard again keeps an optional continuation waiting** (code review pass 3). The spec relied on the VAD's
@@ -42,7 +42,8 @@
   "send bob a message …" or "quit slack" (the guards allow a verb the goal names) could close on the model. Now
   `closesOnEndOfTurn` refuses any phrase that names a hard word, a guarded verb or any word form that lets a task step
   past a guard ("order", "deleted", "exit", "shut"; security review pass 2), parsed or not, anything the speaker check
-  guards (a Return, a send chord, emptying the Trash), and a macro with such a step. On the bench "delete the
+  guards (a Return, a send chord, emptying the Trash), a macro with such a step, and a spoken yes ("yes", "do it":
+  it may be the answer that lets a held send go ahead; security review pass 3). On the bench "delete the
   old files" and "send a message to the team saying I'm running late" went back to the full wait (one more slow
   command, 46 → 47).
 - **The audio loop waits at most 300 ms for the model** (`BoundedDetector`, security review passes 1 and 2, code
@@ -75,7 +76,9 @@
 noise), then `nohands-cli speech-bench` (fast mode) with the default config on the same corpus: `main` at a21d4f7, this
 branch at 4ebe42f with `--end-of-turn off` (the silence rule only) and `--end-of-turn on` (the shipped default),
 and the head after the reviews. `main` has since gained NH-219 (acoustic scoring, off by default) and NH-231; merged
-in, they changed no file's result on this branch, so `main`'s numbers are from a21d4f7. Other agents' builds ran on this Mac during the runs, so wall-clock parts
+in, they changed no file's result on this branch (the runs just before and after the merge, at bd9e16b and ef72bc0,
+agree on every file's verdict and within 100 ms on every file's time to action), so `main`'s numbers are from
+a21d4f7. Other agents' builds ran on this Mac during the runs, so wall-clock parts
 (recognizer, hold) are noisy; the endpoint is audio time. `main`'s bench prints neither count: its slow commands are
 counted from its JSON (`endpointMs` ≥ 1000 on correct commands); it has no cut-off rule, so its cut-offs are not
 known.

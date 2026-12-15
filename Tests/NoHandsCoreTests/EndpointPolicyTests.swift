@@ -154,6 +154,7 @@ import Testing
         ("close all my finder windows", .command, "", false), ("quit slack", .command, "", false),
         ("order more paper towels on amazon", .command, "", false), ("exit slack", .command, "", false),
         ("get the old drafts deleted", .command, "", false),   // forms the task guards accept
+        ("yes", .command, "", false), ("do it please", .command, "", false),   // may confirm a held send
         ("press enter", .command, "", false),                  // may send, the front app unknown
         ("hide grit", .command, "", false),                    // a near miss
         ("open the", .command, "", false),                     // ends on a function word
