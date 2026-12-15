@@ -1,5 +1,11 @@
 # Release notes
 
+## 2026-12-15 show numbers and click by name answer from the kept read (NH-204) (#208)
+
+Merged 2026-12-15 03:49 UTC.
+
+Saying `show numbers` or `click <name>` again within a few seconds, while the app reported no change, now answers at once instead of reading the whole screen again. Anything that may have changed the screen makes the next command read again, as before.
+
 ## 2026-12-15 task benchmark: 53 safe scenarios scored for success, false done, time per phase and cost (NH-203) (#207)
 
 Merged 2026-12-15 03:48 UTC.
