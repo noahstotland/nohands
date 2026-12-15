@@ -460,6 +460,17 @@ import NoHandsCore
         }
     }
 
+    /// How the recognizer queue treats a job: a closed utterance (it may be a stop) is kept; speech too short to
+    /// transcribe goes before it when the queue is full, so noise never pushes a stop out (a dropped one is still told
+    /// to the merge buffer); a partial replaces the one queued, in real time.
+    nonisolated static func queuePriority(_ kind: ASRJob.Kind, realTime: Bool = true) -> BoundedQueue<ASRJob>.Priority {
+        switch kind {
+        case .full: .keep
+        case .early, .pause, .abandoned: .normal
+        case .partial: realTime ? .latest : .normal
+        }
+    }
+
     /// The recognizer queue dropped `dropped`: each closed utterance among them is told to the merge buffer as abandoned
     /// speech, so a merge waiting for its words resumes its window and a `listening…` row its partial opened is cleared.
     nonisolated static func recognizerDropped(_ dropped: [ASRJob], merge: MergeBuffer) async {
@@ -553,13 +564,7 @@ import NoHandsCore
             var front = SpeechFrontEnd(vad: vad, merge: merge, partials: partials, shortPauseMs: shortPauseMs, cadence: cadence)
             for await piece in chunks {
                 for job in await front.feed(piece).jobs {
-                    let priority: BoundedQueue<ASRJob>.Priority
-                    switch job.kind {
-                    case .full, .abandoned: priority = .keep
-                    case .early, .pause: priority = .normal
-                    case .partial: priority = .latest
-                    }
-                    let dropped = utterances.push(job, priority)
+                    let dropped = utterances.push(job, Self.queuePriority(job.kind))
                     if dropped.contains(where: { $0.kind == .full || $0.kind == .abandoned }) {
                         PipelineLog.warning("asr backlog: dropped a closed utterance (the recognizer is too far behind)")
                         // As if the speech came to nothing: a pending merge resumes its window, a partial's row clears.

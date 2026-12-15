@@ -151,3 +151,12 @@ private func drive(_ jobs: [VoicePipeline.ASRJob], replies: [Result<String, Erro
     for await text in out { emitted.append(text) }
     #expect(emitted == ["click the"])
 }
+
+@Test func speechTooShortToTranscribeNeverPushesAClosedUtteranceOutOfTheRecognizerQueue() {
+    var queue = BoundedQueue<VoicePipeline.ASRJob>(capacity: 4, hardLimit: 8)   // the pipeline's
+    _ = queue.push(job(.full, chunks: 2, voiced: 2), VoicePipeline.queuePriority(.full))   // say, a stop
+    var dropped: [VoicePipeline.ASRJob] = []
+    for id in 2...12 { dropped += queue.push(job(.abandoned, chunks: 0, voiced: 0, id: id), VoicePipeline.queuePriority(.abandoned)) }
+    #expect(queue.popFirst()?.kind == .full)
+    #expect(dropped.count == 8 && dropped.allSatisfy { $0.kind == .abandoned })
+}

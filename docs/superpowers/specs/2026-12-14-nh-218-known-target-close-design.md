@@ -96,10 +96,12 @@ This change:
      stops (NH-205).
    - A closed utterance the recognizer queue drops (past 8 waiting) tells the merge buffer the speech was abandoned,
      so a pending merge resumes its window and a `listening…` row a partial opened is cleared (NH-205).
-   - `ASRJob.Kind` gains `abandoned`: `SpeechFrontEnd` queues it (never dropped) when the VAD ends speech too short to
-     transcribe, instead of calling `merge.speechAbandoned()` directly. The recognizer loop handles it in order, after
-     any partial still queued for that speech, so a queued partial can no longer reopen a `listening…` row after the
-     abandon (NH-205).
+   - `ASRJob.Kind` gains `abandoned`: `SpeechFrontEnd` queues it when the VAD ends speech too short to transcribe,
+     instead of calling `merge.speechAbandoned()` directly. The recognizer loop handles it in order, after any partial
+     still queued for that speech, so a queued partial can no longer reopen a `listening…` row after the abandon
+     (NH-205). It is queued `normal`, not `keep` (`VoicePipeline.queuePriority`): when the queue is full it goes before
+     a closed utterance, so noise never pushes a stop out, and a dropped one is still told to the merge buffer (a
+     partial is always dropped first, so none is left to reopen the row).
    - In a macro, a model step the user took over ends the macro as `you took over`, not `stopped at step n of m`
      (NH-195): `runTask` notes a takeover from the `stop` closure `watchingForTakeover` calls only then.
 6. **`EndpointReplay.run(..., known:)`**: `known: KnownTargets = .none` goes to the policy; the `abandoned` kind is

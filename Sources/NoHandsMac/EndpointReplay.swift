@@ -137,12 +137,7 @@ public enum EndpointReplay {
                 if job.kind != .full, job.kind != .abandoned {
                     openPasses.append((job.kind, job.segment.id, job.segment.samples.count, chunkEnd))
                 }
-                let priority: BoundedQueue<VoicePipeline.ASRJob>.Priority = switch job.kind {
-                case .full, .abandoned: .keep
-                case .early, .pause: .normal
-                case .partial: realTime ? .latest : .normal
-                }
-                jobs.push(job, priority)
+                jobs.push(job, VoicePipeline.queuePriority(job.kind, realTime: realTime))
             }
             i += piece
         }
