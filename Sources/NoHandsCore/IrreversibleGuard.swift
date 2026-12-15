@@ -160,10 +160,12 @@ public enum IrreversibleGuard {
             }
             var candidates = alsoPressed.map { [words($0)] } ?? []
             if let name = pressed {
-                // The executor finds a named target by exact title, else a partial match ("order" finds "Place order"), in
-                // a live walk that may differ from `labels`, so every label it could pick is checked too.
+                // The executor finds a named target with the click's own lookup (`TargetResolver.lookup`), so the label
+                // it means is checked too, and every label an ambiguous name could mean.
                 candidates.append(words(name))
-                if isNamed(action) { candidates += tier(of: name, in: Array(labels.values)).map { words($0.title) } }
+                if isNamed(action) { candidates += named(name, in: labels).candidates.map { words($0.title) } }
+                // agent-desktop finds an element action's target itself, by exact title then contains.
+                if isElementAction(action) { candidates += containing(name, in: labels).map { words($0.title) } }
             }
             for nameWords in candidates {
                 for verb in verbs where contains(nameWords, words(verb.name)) && !asked.contains(verb.name) {
@@ -183,6 +185,36 @@ public enum IrreversibleGuard {
         return verbs.first { verb in
             contains(titleWords, words(verb.name)) && !press.confirmed.contains(verb.name) && !allows(verb, goalWords)
         }?.name
+    }
+
+    /// The screen points `actions` press at that are not a label (NH-217): a click at a point, at the cursor (where a
+    /// move in the step, or `cursor`, the real pointer, left it), on a grid cell, a mouse press or release, and a drag's end at a
+    /// point, an offset or a grid cell. The point-click rule hit-tests each before the step runs. A press whose point is
+    /// unknown (the pointer is) is left to the press-time check.
+    public static func pressPoints(_ actions: [Action], labels: [Int: UIElementInfo], overlay: OverlayState = .none,
+                                   cursor: CGPoint?) -> [CGPoint] {
+        var walk = Walk(labels: labels, overlay: overlay, pointer: cursor)
+        var grid = false
+        if case .grid = overlay { grid = true }
+        var points: [CGPoint] = []
+        for action in actions {
+            var at: CGPoint?
+            switch action {
+            case .click(.point(let p), _, _): at = p
+            case .click(.cursor, _, _), .pressMouse, .releaseMouse: at = walk.pointer
+            case .click(.numbered(let n), _, _) where grid: at = walk.point(.numbered(n))
+            case .drag(_, let to):
+                switch to {
+                case .point, .relative: at = walk.point(to)
+                case .numbered where grid: at = walk.point(to)
+                default: break
+                }
+            default: break
+            }
+            if let at { points.append(at) }
+            _ = walk.step(action)
+        }
+        return points
     }
 
     /// The smallest observed element whose frame holds `point`; nil when none does.
@@ -387,7 +419,7 @@ public enum IrreversibleGuard {
                 if case .grid(let g) = overlay { return g.center(of: n) }
                 return centre(numbered(n))
             case .label(let n): return centre(labels[n])
-            case .element(let name): return centre(tier(of: name, in: Array(labels.values)).first)
+            case .element(let name): return centre(named(name, in: labels).element)
             case .screenCenter: return nil
             }
         }
@@ -408,7 +440,7 @@ public enum IrreversibleGuard {
                 clicked(e)
                 return e?.title
             case .click(.element(let name), _, _):
-                focusIfField(tier(of: name, in: Array(labels.values)).first)
+                focusIfField(named(name, in: labels).element)
                 return name
             case .clickIn(_, let name): return name
             // A line break in typed text is a Return key press (`TextSegmenter`).
@@ -425,8 +457,8 @@ public enum IrreversibleGuard {
                 if breaksLine(text) { focusIfField(labels[n]); returnPress = returnTarget() }
                 return labels[n]?.title
             case .typeInto(.named(let name), let text), .setValue(.named(let name), let text):
-                if case .typeInto = action { focusIfField(tier(of: name, in: Array(labels.values)).first) }
-                if breaksLine(text) { focusIfField(tier(of: name, in: Array(labels.values)).first); returnPress = returnTarget() }
+                if case .typeInto = action { focusIfField(named(name, in: labels).element) }
+                if breaksLine(text) { focusIfField(named(name, in: labels).element); returnPress = returnTarget() }
                 return name
             case .selectOption(.named(let name), _), .setChecked(.named(let name), _): return name
             // Moving the cursor or focus onto the button is the first half of pressing it (click at the cursor, Return, Space).
@@ -443,7 +475,7 @@ public enum IrreversibleGuard {
                 focusedByStep = true
                 switch target {
                 case .label(let n): focus = labels[n]; return labels[n]?.title
-                case .named(let name): focus = tier(of: name, in: Array(labels.values)).first; return name
+                case .named(let name): focus = named(name, in: labels).element; return name
                 }
             // A drag released on a button presses it.
             case .drag(_, let to):
@@ -507,14 +539,24 @@ public enum IrreversibleGuard {
         return out
     }
 
-    /// The elements a name may press: those with exactly that title, else every one whose title contains it. Both
-    /// the native lookup (exact, prefix, contains) and agent-desktop's (exact, contains) land inside this set.
-    private static func tier(of name: String, in elements: [UIElementInfo]) -> [UIElementInfo] {
+    /// What a name means among the labels, in number order: the click's own lookup (NH-217), so the guard and the click
+    /// cannot disagree about the element.
+    static func named(_ name: String, in labels: [Int: UIElementInfo]) -> NameLookup {
+        TargetResolver.lookup(name, in: labels.keys.sorted().compactMap { labels[$0] }, labels: labels)
+    }
+
+    /// An action on an element by name that agent-desktop resolves with its own find (exact title, then contains).
+    private static func isElementAction(_ action: Action) -> Bool {
+        switch action {
+        case .focusElement(.named), .setValue(.named, _), .selectOption(.named, _), .typeInto(.named, _), .setChecked(.named, _): return true
+        default: return false
+        }
+    }
+
+    /// The labels whose title holds `name` (any case): what agent-desktop's contains step may pick.
+    private static func containing(_ name: String, in labels: [Int: UIElementInfo]) -> [UIElementInfo] {
         let q = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !q.isEmpty else { return [] }
-        let titled = elements.map { ($0, $0.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()) }
-        let exact = titled.filter { $0.1 == q }
-        return (exact.isEmpty ? titled.filter { $0.1.contains(q) } : exact).map(\.0)
+        return q.isEmpty ? [] : labels.values.filter { $0.title.lowercased().contains(q) }
     }
 
     private static func isNamed(_ action: Action) -> Bool {

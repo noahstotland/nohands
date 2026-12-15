@@ -182,7 +182,7 @@ public struct TabListing: Equatable, Sendable {
 
     /// Titles are untrusted: one line, cut short, and no double quotes to fake the list's own structure.
     static func clean(_ title: String) -> String {
-        ClaudeRequestBuilder.sanitize(title, limit: titleLimit).replacingOccurrences(of: "\"", with: "'")
+        ClaudeRequestBuilder.screenText(title, limit: titleLimit)
     }
 
     /// The `Tabs:` block of the request, without a trailing newline.
@@ -191,7 +191,7 @@ public struct TabListing: Equatable, Sendable {
             let on = f.filter(\.0).map(\.1)
             return on.isEmpty ? "" : " (" + on.joined(separator: ", ") + ")"
         }
-        var s = "Tabs (\(ClaudeRequestBuilder.sanitize(app))):"
+        var s = "Tabs (\(ClaudeRequestBuilder.screenText(app))):"
         for w in windows {
             s += "\n  window \(w.number)" + flags([(w.front, "front"), (w.new, "new"), (w.new && w.task, "task")])
                 + " \"\(w.title)\""

@@ -63,6 +63,8 @@ public struct ReplayResolver: IntentResolving {
 
 /// The recorded screen. Every element sits on one 1440 × 900 screen, so a click on it is a point on that screen.
 public struct ReplayScreen: ElementProviding {
+    /// A replayed screen has no live element under a point: judged by its (absent) title, as before NH-217.
+    public func hitTest(at point: CGPoint) -> [PointHit] { [.element(HitElement(role: ""))] }
     static let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
     let state: ReplayState
     public init(state: ReplayState) { self.state = state }

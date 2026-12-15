@@ -12,11 +12,21 @@ public enum TypedAddressGuard {
     ]
 
     public static func rewrite(_ actions: [Action], goal: String) -> [Action] {
-        guard textEntryWords.isDisjoint(with: Set(CommandGrammar.normalize(goal))) else { return actions }
-        var result: [Action] = []
+        var batch = Batch()
+        return actions.flatMap { batch.rewrite($0, goal: goal) }
+    }
+
+    /// The guard's state across one step, fed an action at a time (NH-217): the conversation loop runs each tool call
+    /// as it arrives, and a call must see what the turn's earlier calls set up, as an action sees the step's.
+    public struct Batch: Sendable {
         var setUp = false
         var justConverted = false
-        for action in actions {
+
+        public init() {}
+
+        /// The action as it runs: itself, an `open_url` for a typed address, or nothing for the bare Return after one.
+        public mutating func rewrite(_ action: Action, goal: String) -> [Action] {
+            guard textEntryWords.isDisjoint(with: Set(CommandGrammar.normalize(goal))) else { return [action] }
             let afterConversion = justConverted
             justConverted = false
             switch action {
@@ -24,18 +34,16 @@ public enum TypedAddressGuard {
                 setUp = true
             case .pressKey(let chord):
                 if chord.key == .l, chord.modifiers == [.command] { setUp = true }
-                if afterConversion, chord.key == .return, chord.modifiers.isEmpty { continue }
+                if afterConversion, chord.key == .return, chord.modifiers.isEmpty { return [] }
             case .typeText(let text):
                 if !setUp, let url = WebAddress.typedAddress(text) {
-                    result.append(.openURL(url, app: nil))
                     justConverted = true
-                    continue
+                    return [.openURL(url, app: nil)]
                 }
             default:
                 break
             }
-            result.append(action)
+            return [action]
         }
-        return result
     }
 }
