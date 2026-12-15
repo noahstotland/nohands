@@ -57,13 +57,17 @@ public enum IrreversibleGuard {
     /// "trash", as whole words once punctuation splits them ("send-it" is "send it"). Used to force the spoken yes on
     /// a pack phrase.
     static func namesVerb(_ phraseWords: [String]) -> Bool {
+        words(phraseWords.joined(separator: " ")).contains("trash") || verbNamed(phraseWords) != nil
+    }
+
+    /// The guarded verb the words of a spoken phrase name ("send", "place order"), else nil; `namesVerb` without "trash".
+    static func verbNamed(_ phraseWords: [String]) -> String? {
         let tokens = words(phraseWords.joined(separator: " "))
-        if tokens.contains("trash") { return true }
-        return verbs.contains { verb in
+        return verbs.first { verb in
             let name = mergeCheckOut(verb.name.split(separator: " ").map(String.init))
             // Past forms ("sent", "deleted") name something already done, and "posts" is a noun: neither is a command.
             return name.count == 1 ? tokens.contains { verb.allowedBy[0].contains($0) && !isPast($0) } : contains(tokens, name)
-        }
+        }?.name
     }
 
     /// Forms that are not a command: past ("sent"), and third person or plural ("posts", "purchases" are nouns too).
@@ -114,16 +118,35 @@ public enum IrreversibleGuard {
     /// when the step may run. One yes then covers exactly the verbs it was asked about. A press is checked by every
     /// route that reaches a button, in order: its name, its label, a grid cell or label badge, the cursor (where a
     /// move in this step or `cursor`, the real pointer, left it), a point, a drag's end, and Return or Space on the
-    /// focused button.
+    /// focused button. A key chord that sends or deletes (`ShortcutGuard.guardedChords`, plus the rows `packs` add) is
+    /// asked about like its button, in `app` (nil: the front app is unknown, so every row applies), and a plain Return
+    /// in a compose field presses the field's send button.
     public static func held(_ actions: [Action], labels: [Int: UIElementInfo], goal: String,
-                            overlay: OverlayState = .none, cursor: CGPoint? = nil) -> String? {
+                            overlay: OverlayState = .none, cursor: CGPoint? = nil,
+                            app: String? = nil, packs: PackSet = .builtIns) -> String? {
+        held(actions, labels: labels, goal: goal, overlay: overlay, cursor: cursor, shortcuts: ShortcutContext(app: app, packs: packs))
+    }
+
+    /// The front app and packs the chord check reads.
+    struct ShortcutContext {
+        let app: String?
+        let packs: PackSet
+    }
+
+    /// `held`, with the chord check left out when `shortcuts` is nil (a pack phrase the user says is judged as before).
+    static func held(_ actions: [Action], labels: [Int: UIElementInfo], goal: String, overlay: OverlayState = .none,
+                     cursor: CGPoint? = nil, shortcuts: ShortcutContext?) -> String? {
         let goalWords = goalVerbs(goal)
         var asked: [String] = []
-        var walk = Walk(labels: labels, overlay: overlay, pointer: cursor)
+        var walk = Walk(labels: labels, overlay: overlay, pointer: cursor, app: shortcuts?.app)
         for action in actions {
             if case .menuItem(let path, _) = action, MenuMatch.leaf(of: path) == nil {
                 if !asked.contains(unnamedMenuItem) { asked.append(unnamedMenuItem) }
                 continue
+            }
+            if let shortcuts, let verb = ShortcutGuard.heldVerb(action, goalWords: goalWords, app: shortcuts.app, packs: shortcuts.packs),
+               !asked.contains(verb) {
+                asked.append(verb)
             }
             guard let name = walk.step(action) else { continue }
             // The executor finds a named target by exact title, else a partial match ("order" finds "Place order"), in a
@@ -162,8 +185,47 @@ public enum IrreversibleGuard {
         let labels: [Int: UIElementInfo]
         let overlay: OverlayState
         var pointer: CGPoint?
+        /// The front app's bundle ID, nil when unknown.
+        let app: String?
         var focusedByStep = false
         var focus: UIElementInfo?
+
+        init(labels: [Int: UIElementInfo], overlay: OverlayState, pointer: CGPoint?, app: String? = nil) {
+            self.labels = labels
+            self.overlay = overlay
+            self.pointer = pointer
+            self.app = app
+        }
+
+        /// A click or typing into a text field moves focus there, as `focus` does.
+        mutating func focusIfField(_ e: UIElementInfo?) {
+            guard let e, Walk.isField(e) else { return }
+            focusedByStep = true
+            focus = e
+        }
+
+        /// A text field or text area (native `AXTextField`, agent-desktop `textfield`), not a search field.
+        static func isField(_ e: UIElementInfo) -> Bool {
+            var role = e.role.lowercased()
+            if role.hasPrefix("ax") { role.removeFirst(2) }
+            return ["textfield", "textarea"].contains(role) && !words(e.title).contains("search")
+        }
+
+        /// What a plain Return in a compose field presses: Send in an app whose message field sends on Return, else
+        /// the first guarded button within 80 points of the field on both axes. Nil when neither.
+        func composeTarget(_ field: UIElementInfo) -> String? {
+            if let app, ShortcutGuard.returnSendsApps.contains(app) { return "send" }
+            let reach: CGFloat = 80
+            func near(_ b: CGRect) -> Bool {
+                let a = field.frame
+                guard a != .zero, b != .zero else { return false }
+                return max(0, b.minX - a.maxX, a.minX - b.maxX) <= reach && max(0, b.minY - a.maxY, a.minY - b.maxY) <= reach
+            }
+            return labels.keys.sorted().compactMap { labels[$0] }.first { e in
+                e.role.lowercased().contains("button") && near(e.frame)
+                    && verbs.contains { IrreversibleGuard.contains(words(e.title), words($0.name)) }
+            }?.title
+        }
 
         func under(_ p: CGPoint?) -> UIElementInfo? { p.flatMap { elementUnder($0, in: Array(labels.values)) } }
 
@@ -208,18 +270,22 @@ public enum IrreversibleGuard {
         /// pointer and focus as the action would.
         mutating func step(_ action: Action) -> String? {
             switch action {
-            case .click(.label(let n), _, _): pointer = centre(labels[n]) ?? pointer; return labels[n]?.title
+            case .click(.label(let n), _, _): pointer = centre(labels[n]) ?? pointer; focusIfField(labels[n]); return labels[n]?.title
             case .click(.numbered(let n), _, _):
                 let e = numbered(n)
                 pointer = point(.numbered(n)) ?? pointer
                 return e?.title
-            case .click(.element(let name), _, _), .clickIn(_, let name): return name
+            case .click(.element(let name), _, _):
+                focusIfField(tier(of: name, in: Array(labels.values)).first)
+                return name
+            case .clickIn(_, let name): return name
+            case .typeInto(.label(let n), _): focusIfField(labels[n]); return labels[n]?.title
             case .click(.cursor, _, _), .releaseMouse: return under(pointer)?.title
             case .click(.point(let p), _, _): pointer = p; return under(p)?.title
             case .menuItem(let path, _): return MenuMatch.leaf(of: path)
             case .setValue(.label(let n), _): return labels[n]?.title
-            case .setValue(.named(let name), _), .selectOption(.named(let name), _), .typeInto(.named(let name), _),
-                 .setChecked(.named(let name), _): return name
+            case .typeInto(.named(let name), _): focusIfField(tier(of: name, in: Array(labels.values)).first); return name
+            case .setValue(.named(let name), _), .selectOption(.named(let name), _), .setChecked(.named(let name), _): return name
             // Moving the cursor or focus onto the button is the first half of pressing it (click at the cursor, Return, Space).
             case .moveCursor(let target):
                 let name: String?
@@ -243,9 +309,16 @@ public enum IrreversibleGuard {
                 pointer = point(to)
                 return name
             case .pressKey(let chord) where chord.key == .return || (chord.key == .space && chord.modifiers.isEmpty):
-                if focusedByStep { return focus?.title }
-                return labels.keys.sorted().compactMap { labels[$0] }
-                    .first { $0.states.contains("focused") && $0.role.lowercased().contains("button") }?.title
+                // A plain Return in a compose field presses its send button (a chat app's field sends on Return).
+                let plainReturn = chord.key == .return && chord.modifiers.subtracting([.function]).isEmpty
+                let listed = labels.keys.sorted().compactMap { labels[$0] }.filter { $0.states.contains("focused") }
+                if focusedByStep {
+                    if plainReturn, let focus, Walk.isField(focus), let target = composeTarget(focus) { return target }
+                    return focus?.title
+                }
+                if let button = listed.first(where: { $0.role.lowercased().contains("button") }) { return button.title }
+                guard plainReturn, let field = listed.first(where: Walk.isField) else { return nil }
+                return composeTarget(field)
             default: return nil
             }
         }
@@ -253,6 +326,11 @@ public enum IrreversibleGuard {
 
     private static func allows(_ verb: Verb, _ goalWords: Set<String>) -> Bool {
         verb.allowedBy.allSatisfy { !$0.isDisjoint(with: goalWords) }
+    }
+
+    /// Whether the goal's words allow the verb called `name`; a name that is not a guarded verb allows nothing.
+    static func allows(verbNamed name: String, goalWords: Set<String>) -> Bool {
+        verbs.first { $0.name == name }.map { allows($0, goalWords) } ?? false
     }
 
     /// What a menu title with no name in it ("", ">", " > ") is called when it is held: the executor has nothing to

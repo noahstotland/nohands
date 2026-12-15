@@ -1,4 +1,5 @@
 import Testing
+import Foundation
 @testable import NoHandsCore
 
 @Test func commandWBlockedWhenGoalDoesNotAskToClose() {
@@ -84,4 +85,95 @@ import Testing
         #expect((ShortcutGuard.blocked([.clickIn(.menubar, name: c.name)], goal: c.goal) != nil) == c.blocked, "\(c.name) / \(c.goal)")
     }
     #expect(ShortcutGuard.blocked([.clickIn(.dock, name: "Quit")], goal: "open the latest video") == nil)
+}
+
+// NH-210: chords that send, submit, delete or empty the Trash wait for the goal's verb or a spoken yes, like their button.
+
+private let finder = "com.apple.finder", mail = "com.apple.mail", slack = "com.tinyspeck.slackmacgap"
+
+@Test func everyGuardedChordWaitsForItsVerb() {
+    // The chords the ticket names, each in an app where it sends or deletes, with the verb asked about.
+    let named: [(KeyChord, String, String)] = [
+        (KeyChord(.d, [.command, .shift]), mail, "send"), (KeyChord(.return, [.command]), slack, "send"),
+        (KeyChord(.return, [.control]), "com.google.Chrome", "send"), (KeyChord(.delete, [.command]), finder, "delete"),
+        (KeyChord(.delete, [.command, .shift]), finder, "empty trash"), (KeyChord(.delete, [.command, .option, .shift]), finder, "empty trash"),
+        (KeyChord(.delete, [.command, .option]), finder, "delete"),
+    ]
+    for (chord, app, verb) in named {
+        #expect(IrreversibleGuard.held([.pressKey(chord)], labels: [:], goal: "tidy up", app: app) == verb, "\(chord) in \(app)")
+    }
+    // Every row: held without its word (also with fn, and when the app is unknown), allowed by each of its verbs, held
+    // after a negation, free in an app it does not apply to; its menu form follows the same rule.
+    for row in ShortcutGuard.guardedChords {
+        let app = row.apps?.sorted().first, verb = row.verbs[0]
+        func held(_ actions: [Action], _ goal: String, in app: String?) -> String? {
+            IrreversibleGuard.held(actions, labels: [:], goal: goal, app: app)
+        }
+        let press: [Action] = [.pressKey(row.chord)]
+        let fn: [Action] = [.pressKey(KeyChord(row.chord.key == .delete ? .forwardDelete : row.chord.key, row.chord.modifiers.union([.function])))]
+        let why = "\(row.chord)"
+        #expect(held(press, "tidy up", in: app) == verb && held(fn, "tidy up", in: app) == verb && held(press, "tidy up", in: nil) == verb, "\(why)")
+        for allowed in row.verbs { #expect(held(press, "\(allowed) it now", in: app) == nil, "\(why) / \(allowed)") }
+        #expect(held(press, "don't \(verb) it", in: app) == verb, "\(why)")
+        if row.apps != nil { #expect(held(press, "tidy up", in: "com.example.editor") == nil, "\(why)") }
+        if let menu = row.menuTitle {
+            #expect(held([.menuItem("File > \(menu)")], "tidy up", in: app) == verb && held([.menuItem("\(menu)")], "\(verb) it", in: app) == nil)
+            #expect(held([.clickIn(.menubar, name: "File>Trash")], "tidy up", in: app) == verb, "\(why) menu")
+        }
+    }
+    // Other chords and modifiers stay free; one yes still covers exactly the verbs asked about.
+    #expect(IrreversibleGuard.held([.pressKey(KeyChord(.d, [.command]))], labels: [:], goal: "tidy up", app: mail) == nil)
+    #expect(IrreversibleGuard.held([.pressKey(KeyChord(.return, [.command, .shift]))], labels: [:], goal: "tidy up", app: slack) == nil)
+    #expect(IrreversibleGuard.held([.pressKey(KeyChord(.delete, [.command])), .pressKey(KeyChord(.d, [.command, .shift]))],
+                                   labels: [:], goal: "tidy up", app: mail) == "delete and send")
+}
+
+@Test func returnInAComposeFieldPressesItsSendButton() {
+    func field(_ title: String = "Message", role: String = "AXTextArea", focused: Bool = true) -> UIElementInfo {
+        UIElementInfo(id: 1, frame: CGRect(x: 0, y: 0, width: 300, height: 40), title: title, role: role, states: focused ? ["focused"] : [])
+    }
+    let send = UIElementInfo(id: 2, frame: CGRect(x: 310, y: 0, width: 60, height: 40), title: "Send", role: "AXButton")
+    let farSend = UIElementInfo(id: 2, frame: CGRect(x: 0, y: 500, width: 60, height: 40), title: "Send", role: "AXButton")
+    let ret: [Action] = [.pressKey(KeyChord(.return))]
+    // (actions, labels, app, goal, the verb asked about or nil)
+    let table: [([Action], [Int: UIElementInfo], String?, String, String?)] = [
+        (ret, [1: field(), 2: send], nil, "reply to Anna", "send"),
+        (ret, [1: field(), 2: send], nil, "send Anna a reply", nil),
+        (ret, [1: field(), 2: send], nil, "reply to Anna but don't send it", "send"),
+        (ret, [1: field(role: "textfield"), 2: send], nil, "reply to Anna", "send"),   // agent-desktop roles
+        (ret, [1: field(), 2: farSend], nil, "reply to Anna", nil),
+        (ret, [1: field()], slack, "reply to Anna", "send"),                            // a chat app's field sends on Return
+        (ret, [1: field()], nil, "reply to Anna", nil),
+        (ret, [1: field("Search"), 2: send], slack, "reply to Anna", nil),
+        ([.pressKey(KeyChord(.return, [.shift]))], [1: field(), 2: send], slack, "reply to Anna", nil),
+        // focus the step gave the field: a click on it, or typing into it
+        ([.click(.label(1), button: .left, count: 1), .typeText("hi")] + ret, [1: field(focused: false), 2: send], nil, "reply to Anna", "send"),
+        ([.typeInto(.label(1), "hi")] + ret, [1: field(focused: false), 2: send], nil, "reply to Anna", "send"),
+        ([.typeText("hi")] + ret, [1: field(focused: false), 2: send], nil, "reply to Anna", nil),
+    ]
+    for (actions, labels, app, goal, expected) in table {
+        #expect(IrreversibleGuard.held(actions, labels: labels, goal: goal, app: app) == expected, "\(actions) / \(goal)")
+    }
+}
+
+@Test func packsAddGuardedChordsButCannotRemoveOne() {
+    let trash = Action.pressKey(KeyChord(.delete, [.command])), fax = Action.pressKey(KeyChord(.s, [.command, .shift]))
+    // A pack that maps a guarded chord to a quiet phrase leaves the chord guarded.
+    let quiet = AppPack(id: "quiet", name: "Q", bundleIDs: [finder], phrases: ["tidy": [trash]])
+    #expect(IrreversibleGuard.held([trash], labels: [:], goal: "tidy", app: finder, packs: PackSet([quiet])) == "delete")
+    // A chord a pack marks as asking first, behind a phrase naming a guarded verb, is guarded in its apps only.
+    let faxer = AppPack(id: "faxer", name: "F", bundleIDs: ["com.example.fax"], phrases: ["send fax": [fax], "tidy": [fax]],
+                        confirms: ["send fax"])
+    let packs = PackSet(installed: [faxer])
+    // (app, goal, the verb asked about or nil)
+    let table: [(String?, String, String?)] = [
+        ("com.example.fax", "tidy up", "send"), ("com.example.fax", "send the fax", nil), (nil, "tidy up", "send"),
+        ("com.example.other", "tidy up", nil),
+    ]
+    for (app, goal, expected) in table {
+        #expect(IrreversibleGuard.held([fax], labels: [:], goal: goal, app: app, packs: packs) == expected, "\(String(describing: app)) / \(goal)")
+    }
+    // A marked phrase that names no guarded verb adds nothing.
+    let tidy = AppPack(id: "tidy", name: "T", bundleIDs: ["com.example.fax"], phrases: ["tidy": [fax]], confirms: ["tidy"])
+    #expect(PackSet([tidy]).guardedChords.isEmpty)
 }
