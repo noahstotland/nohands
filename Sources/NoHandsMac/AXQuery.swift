@@ -4,15 +4,22 @@ import ApplicationServices
 import CoreGraphics
 import NoHandsCore
 
+/// A walk that also says how it went (`AXQuery` conforms); `ScreenObserver` uses it to report a cut list.
+public protocol WalkReporting: Sendable {
+    func walk(screens: [CGRect]) -> (elements: [UIElementInfo], report: WalkReport)
+}
+
 /// Queries the frontmost app's accessibility tree.
 /// Closed menu items are intentionally not collected (menu bar items are): "click edit" then
 /// "click copy" works once the menu is open.
 /// Threading contract: all mutable state (`elements`) is guarded by `lock`; every method may be called
 /// from any thread. Returned ids are only valid until the next `actionableElements()` call.
-public final class AXQuery: @unchecked Sendable {
+public final class AXQuery: WalkReporting, @unchecked Sendable {
     private let lock = NSLock()
     private var elements: [Int: AXUIElement] = [:]
     private var exposedPids: Set<pid_t> = []
+    /// Whether each app bundle (by path) builds its web tree only when asked; read from disk once. Guarded by `lock`.
+    private var webContentBundles: [String: Bool] = [:]
     /// Set when a pid is first exposed; cleared by `didJustExpose()`.
     private var justExposed = false
     /// Browser windows and tabs handed to the task loop as opaque ids, matched by `CFEqual` so one element keeps one
@@ -27,16 +34,7 @@ public final class AXQuery: @unchecked Sendable {
     public static let defaultBudget: Duration = .milliseconds(150)
     private let maxNodes: Int
     private let budget: Duration
-    static let actionableRoles: Set<String> = [
-        "AXButton", "AXLink", "AXTextField", "AXTextArea", "AXCheckBox", "AXRadioButton",
-        "AXPopUpButton", "AXMenuItem", "AXMenuBarItem", "AXTab", "AXSlider", "AXComboBox",
-        "AXCell", "AXRow", "AXDisclosureTriangle", "AXIncrementor", "AXDecrementor",
-    ]
-
-    static let chromiumBundleIDs: Set<String> = [
-        "com.google.Chrome", "com.google.Chrome.canary", "com.brave.Browser",
-        "com.microsoft.edgemac", "com.vivaldi.Vivaldi", "company.thebrowser.Browser",
-    ]
+    static let chromiumBundleIDs = WalkPolicy.knownChromiumBrowsers
 
     /// The defaults keep voice commands snappy; the task loop's observations can afford a larger walk
     /// (web pages hold ~1000 nodes behind a busy browser toolbar).
@@ -45,24 +43,39 @@ public final class AXQuery: @unchecked Sendable {
         self.maxNodes = maxNodes
     }
 
-    /// Chromium builds the page's accessibility tree lazily; flag it once per pid.
+    /// Whether `app` builds its web accessibility tree only when asked: a known Chromium browser, or any app with
+    /// Electron or Chromium in its `Contents/Frameworks` folder (`WalkPolicy.exposesWebContent`), read once per bundle.
+    func exposesWebContent(_ app: NSRunningApplication) -> Bool {
+        if let id = app.bundleIdentifier, Self.chromiumBundleIDs.contains(id) { return true }
+        guard let bundle = app.bundleURL?.path else { return false }
+        if let known = lock.withLock({ webContentBundles[bundle] }) { return known }
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: bundle + "/Contents/Frameworks")) ?? []
+        let exposes = WalkPolicy.exposesWebContent(bundleID: app.bundleIdentifier, frameworks: names)
+        lock.withLock { webContentBundles[bundle] = exposes }
+        return exposes
+    }
+
+    /// Chromium and Electron build the page's accessibility tree lazily; flag it once per pid. Returns whether the app
+    /// is one (exposed now or earlier).
     /// The page tree appears ~0.5 s AFTER exposure and this never waits, so the first walk of a freshly exposed
-    /// browser is thin. Callers that need page content check `didJustExpose()` and re-observe (the task loop
-    /// settles then); the voice path accepts a thin first walk.
-    func exposeChromiumTree(_ app: NSRunningApplication, _ appEl: AXUIElement) {
-        guard let id = app.bundleIdentifier, Self.chromiumBundleIDs.contains(id) else { return }
+    /// app is thin. Callers that need page content check `didJustExpose()` and re-observe (the task loop
+    /// settles then); the voice path accepts a thin first walk. `AXEnhancedUserInterface` is never set: both honour
+    /// `AXManualAccessibility`, and the other breaks window moves and animations.
+    @discardableResult
+    func exposeWebContent(_ app: NSRunningApplication, _ appEl: AXUIElement) -> Bool {
+        guard exposesWebContent(app) else { return false }
         let pid = app.processIdentifier
         let first = lock.withLock {
             let inserted = exposedPids.insert(pid).inserted
             if inserted { justExposed = true }
             return inserted
         }
-        guard first else { return }
         // Chrome answers with an error code but does start building the tree.
-        AXUIElementSetAttributeValue(appEl, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+        if first { AXUIElementSetAttributeValue(appEl, "AXManualAccessibility" as CFString, kCFBooleanTrue) }
+        return true
     }
 
-    /// True once after a walk first exposed a Chromium app (see `exposeChromiumTree`); reading clears it.
+    /// True once after a walk first exposed a Chromium or Electron app (see `exposeWebContent`); reading clears it.
     public func didJustExpose() -> Bool {
         lock.withLock {
             defer { justExposed = false }
@@ -86,7 +99,7 @@ public final class AXQuery: @unchecked Sendable {
     /// URL of the first web area in the focused window, else the window's AXDocument.
     public func webURL() -> String? {
         guard let f = focusedWindow() else { return nil }
-        exposeChromiumTree(f.app, f.appEl)
+        exposeWebContent(f.app, f.appEl)
         var visited = 0
         let deadline = ContinuousClock.now.advanced(by: budget)
         func find(_ el: AXUIElement, depth: Int) -> String? {
@@ -121,10 +134,10 @@ public final class AXQuery: @unchecked Sendable {
     /// player's letter key would be typed into it.
     public func focusedElementIsTextInput() -> Bool {
         guard let f = focusedWindow() else { return false }
-        exposeChromiumTree(f.app, f.appEl)
+        exposeWebContent(f.app, f.appEl)
         // Chromium may not have built the page tree yet: an unreadable focus there could be the search box.
         guard let element = Self.element(f.appEl, kAXFocusedUIElementAttribute) else {
-            return f.app.bundleIdentifier.map(Self.chromiumBundleIDs.contains) ?? false
+            return exposesWebContent(f.app)
         }
         AXUIElementSetMessagingTimeout(element, 0.05)
         return ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"].contains(Self.string(element, kAXRoleAttribute))
@@ -136,28 +149,52 @@ public final class AXQuery: @unchecked Sendable {
 
     private static let pressRoles: Set<String> = ["AXButton", "AXPopUpButton", "AXMenuButton", "AXLink", "AXMenuItem", "AXCheckBox", "AXRadioButton"]
 
+    /// Hit-tests the app that owns the window under `point` (`HitOwner`, from the window server's list), and the
+    /// frontmost app when that hit test fails (the menu bar belongs to the window server). Never the system-wide
+    /// element: a timeout set there changes the default for every element.
     public func elementTitle(at point: CGPoint) -> String? {
-        let system = AXUIElementCreateSystemWide()
-        AXUIElementSetMessagingTimeout(system, 0.05)
+        guard let front = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return nil }
+        let owner = HitOwner.pid(at: point, windows: Self.onScreenWindows(), own: getpid(), frontmost: front)
+        for pid in owner == front ? [front] : [owner, front] {
+            if let hit = Self.title(at: point, inApp: pid) { return hit }
+        }
+        return nil
+    }
+
+    /// On-screen windows front to back, as the window server lists them (owner and bounds need no permission).
+    static func onScreenWindows() -> [WindowEntry] {
+        let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        return info.compactMap { w in
+            guard let pid = (w[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value,
+                  let b = w[kCGWindowBounds as String] as? NSDictionary,
+                  let bounds = CGRect(dictionaryRepresentation: b as CFDictionary) else { return nil }
+            return WindowEntry(pid: pid, bounds: bounds, alpha: (w[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1)
+        }
+    }
+
+    /// The press title at `point` in app `pid`: nil when the hit test failed, `.some(nil)` when it hit nothing titled.
+    private static func title(at point: CGPoint, inApp pid: pid_t) -> String?? {
+        let appEl = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(appEl, readTimeout)
         var hit: AXUIElement?
-        guard AXUIElementCopyElementAtPosition(system, Float(point.x), Float(point.y), &hit) == .success, var element = hit else { return nil }
+        guard AXUIElementCopyElementAtPosition(appEl, Float(point.x), Float(point.y), &hit) == .success, var element = hit else { return nil }
         // The first title seen is kept as a fallback; a button, link or menu item above it names the press better
         // (an icon or label inside "Send" must not hide it).
         var first: String?
         for _ in 0..<4 {
             AXUIElementSetMessagingTimeout(element, 0.05)
-            let role = Self.string(element, kAXRoleAttribute) ?? ""
-            if Self.containerRoles.contains(role) { break }
-            let title = Self.string(element, kAXTitleAttribute) ?? Self.string(element, kAXDescriptionAttribute)
-                ?? (role == "AXStaticText" ? Self.string(element, kAXValueAttribute) : nil)
+            let role = string(element, kAXRoleAttribute) ?? ""
+            if containerRoles.contains(role) { break }
+            let title = string(element, kAXTitleAttribute) ?? string(element, kAXDescriptionAttribute)
+                ?? (role == "AXStaticText" ? string(element, kAXValueAttribute) : nil)
             if let title {
-                if Self.pressRoles.contains(role) { return title }
+                if pressRoles.contains(role) { return .some(title) }
                 first = first ?? title
             }
-            guard let parent = Self.element(element, kAXParentAttribute) else { break }
+            guard let parent = self.element(element, kAXParentAttribute) else { break }
             element = parent
         }
-        return first
+        return .some(first)
     }
 
     public func focusedElementTitle() -> String? {
@@ -194,7 +231,7 @@ public final class AXQuery: @unchecked Sendable {
     /// search field, or a text field named "search"). Menus and the address bar are never candidates.
     public func searchFieldFrame() -> CGRect? {
         guard let f = focusedWindow() else { return nil }
-        exposeChromiumTree(f.app, f.appEl)
+        exposeWebContent(f.app, f.appEl)
         let screens = Self.screenRectsCG()
         var visited = 0
         let deadline = ContinuousClock.now.advanced(by: Self.searchBudget)
@@ -251,7 +288,7 @@ public final class AXQuery: @unchecked Sendable {
         lock.withLock { foundElement = nil }
         var matcher = PageFind.Matcher(words: words)
         guard let f = focusedWindow() else { return nil }
-        exposeChromiumTree(f.app, f.appEl)
+        exposeWebContent(f.app, f.appEl)
         var visited = 0
         var nextID = 0
         var bestElement: AXUIElement?
@@ -363,7 +400,7 @@ public final class AXQuery: @unchecked Sendable {
     /// when the calling task is cancelled.
     public func pageText() -> [String] {
         guard let f = focusedWindow() else { return [] }
-        exposeChromiumTree(f.app, f.appEl)
+        exposeWebContent(f.app, f.appEl)
         let screens = Self.screenRectsCG()
         let deadline = ContinuousClock.now.advanced(by: Self.pageTextBudget)
         var visited = 0
@@ -412,14 +449,14 @@ public final class AXQuery: @unchecked Sendable {
 
     public func resetBrowserTokens() { lock.withLock { browserTokens = [] } }
 
-    /// The first `AXWebArea` under `el` (depth-first), within the node limit and deadline.
+    /// The first `AXWebArea` under `el` (depth-first), within the node limit and deadline; one call per node visited.
     static func firstWebArea(_ el: AXUIElement, depth: Int, visited: inout Int, limit: Int,
                              deadline: ContinuousClock.Instant) -> AXUIElement? {
         guard depth <= maxDepth, visited < limit, ContinuousClock.now < deadline else { return nil }
         visited += 1
-        AXUIElementSetMessagingTimeout(el, 0.05)
-        if string(el, kAXRoleAttribute) == "AXWebArea" { return el }
-        for c in elements(el, kAXChildrenAttribute) {
+        let v = batch(el, [kAXRoleAttribute, kAXChildrenAttribute])
+        if str(v[0]) == "AXWebArea" { return el }
+        for c in axElements(v[1]) {
             if let w = firstWebArea(c, depth: depth + 1, visited: &visited, limit: limit, deadline: deadline) { return w }
         }
         return nil
@@ -433,42 +470,76 @@ public final class AXQuery: @unchecked Sendable {
 
     /// `screens` (CG rects, see `screenRectsCG()`) is read by the caller on the main actor, so this walk can run
     /// on any thread without touching NSScreen.
-    public func actionableElements(screens: [CGRect]) -> [UIElementInfo] {
+    public func actionableElements(screens: [CGRect]) -> [UIElementInfo] { walk(screens: screens).elements }
+
+    /// The frontmost app's actionable elements and how the walk went. Menu bar first (cheap, always present), then,
+    /// in a browser or Electron app, the focused window's page, then every window, then the app's other children
+    /// (an open menu). Each element carries its surface, states and value, and its frame clipped to what shows.
+    public func walk(screens: [CGRect]) -> (elements: [UIElementInfo], report: WalkReport) {
         guard let app = NSWorkspace.shared.frontmostApplication else {
             lock.withLock { elements = [:] }
-            return []
+            return ([], WalkReport())
+        }
+        var phases: [WalkPhase] = []
+        var mark = ContinuousClock.now
+        var marked = 0
+        func phase(_ name: String, _ nodes: Int) {
+            let now = ContinuousClock.now
+            phases.append(WalkPhase(name: name, ms: Int(mark.duration(to: now) / .milliseconds(1)), nodes: nodes - marked))
+            (mark, marked) = (now, nodes)
         }
         let appEl = AXUIElementCreateApplication(app.processIdentifier)
-        AXUIElementSetMessagingTimeout(appEl, 0.05)
-        exposeChromiumTree(app, appEl)   // may block briefly; must precede the walk deadline
-        let policy = WalkPolicy.pick(isBrowser: frontmostIsBrowser(),
+        AXUIElementSetMessagingTimeout(appEl, Self.readTimeout)
+        let web = exposeWebContent(app, appEl)   // may block briefly; must precede the walk deadline
+        phase("expose", 0)
+        let policy = WalkPolicy.pick(isBrowser: frontmostIsBrowser() || web,
                                      default: WalkPolicy(budget: budget, maxNodes: maxNodes, pageFirst: false))
         let deadline = ContinuousClock.now.advanced(by: policy.budget)
         var walker = Walker(screens: screens, maxNodes: policy.maxNodes, deadline: deadline)
+        let v = Self.batch(appEl, [kAXMenuBarAttribute, kAXFocusedWindowAttribute, kAXWindowsAttribute, kAXChildrenAttribute])
+        walker.calls += 2 + (web ? 1 : 0)
+        let focused = Self.axElement(v[1])
+        var focusedFrame: CGRect?
+        if let focused {
+            let f = Self.batch(focused, [kAXPositionAttribute, kAXSizeAttribute])
+            walker.calls += 1
+            focusedFrame = Self.frame(position: f[0], size: f[1])
+        }
+        walker.cover = focusedFrame.map { [$0] } ?? []
 
-        // Menu bar first (cheap, always present), then windows (sheets/popovers), then plain children.
-        if let bar = Self.element(appEl, kAXMenuBarAttribute) {
-            walker.visit(bar, depth: 1, descend: true, stopAtMenuBarItems: true)
+        if let bar = Self.axElement(v[0]) {
+            walker.visit(bar, Walker.Context(surface: .focusedWindow, stopAtMenuBarItems: true))
         }
-        if policy.pageFirst, let window = Self.element(appEl, kAXFocusedWindowAttribute) {
+        phase("menu bar", walker.visited)
+        if policy.pageFirst, let focused {
             var seen = 0
-            if let web = Self.firstWebArea(window, depth: 1, visited: &seen, limit: policy.maxNodes, deadline: deadline) {
-                walker.tracksText = true
-                walker.visit(web, depth: 1, descend: true)
-                walker.tracksText = false
+            if let page = Self.firstWebArea(focused, depth: 1, visited: &seen, limit: policy.maxNodes, deadline: deadline) {
+                walker.visit(page, Walker.Context(clip: focusedFrame, surface: .focusedWindow))
             }
+            walker.calls += seen
         }
-        for w in Self.elements(appEl, kAXWindowsAttribute) { walker.visit(w, depth: 1, descend: true) }
-        for c in Self.elements(appEl, kAXChildrenAttribute) { walker.visit(c, depth: 1, descend: true) }
+        phase("page", walker.visited)
+        for w in Self.axElements(v[2]) {
+            walker.lastText = nil
+            let front = focused.map { CFEqual($0, w) } ?? false
+            walker.visit(w, Walker.Context(surface: front ? .focusedWindow : .otherWindow))
+        }
+        for c in Self.axElements(v[3]) {
+            walker.lastText = nil
+            walker.visit(c, Walker.Context(surface: .otherWindow))
+        }
+        phase("windows", walker.visited)
 
         var infos: [UIElementInfo] = []
         var map: [Int: AXUIElement] = [:]
         for (i, found) in walker.found.enumerated() {
-            infos.append(UIElementInfo(id: i, frame: found.frame, title: found.title, role: found.role, near: found.near))
+            infos.append(UIElementInfo(id: i, frame: found.frame, title: found.title, role: found.role, value: found.value,
+                                       states: found.states, near: found.near, surface: found.surface))
             map[i] = found.element
         }
         lock.withLock { elements = map }
-        return infos
+        let report = WalkReport(nodes: walker.visited, calls: walker.calls, found: infos.count, complete: !walker.cut, phases: phases)
+        return (infos, report)
     }
 
     // MARK: activation
@@ -601,42 +672,116 @@ public final class AXQuery: @unchecked Sendable {
         return v
     }
 
-    static func element(_ el: AXUIElement, _ name: String) -> AXUIElement? {
-        guard let v = attr(el, name), CFGetTypeID(v) == AXUIElementGetTypeID() else { return nil }
-        return (v as! AXUIElement)
+    /// The messaging timeout every element the helpers return gets, so no element NoHands calls waits on the
+    /// 6 s default. A press sets `pressTimeout` on its element first.
+    static let readTimeout: Float = 0.05
+    static let pressTimeout: Float = 0.5
+
+    static func element(_ el: AXUIElement, _ name: String, timeout: Float = readTimeout) -> AXUIElement? {
+        axElement(attr(el, name), timeout: timeout)
     }
 
-    static func elements(_ el: AXUIElement, _ name: String) -> [AXUIElement] {
-        (attr(el, name) as? [AXUIElement]) ?? []
+    static func elements(_ el: AXUIElement, _ name: String, timeout: Float = readTimeout) -> [AXUIElement] {
+        axElements(attr(el, name), timeout: timeout)
     }
 
     static func string(_ el: AXUIElement, _ name: String, limit: Int = 120) -> String? {
-        guard let s = attr(el, name) as? String else { return nil }
+        str(attr(el, name), limit: limit)
+    }
+
+    static func frame(_ el: AXUIElement) -> CGRect? {
+        let v = batch(el, [kAXPositionAttribute, kAXSizeAttribute])
+        return frame(position: v[0], size: v[1])
+    }
+
+    /// Several attributes in one `AXUIElementCopyMultipleAttributeValues` call, in `names` order; a slot the element
+    /// does not support (an error value or null) is nil, and every slot is nil when the call fails.
+    static func batch(_ el: AXUIElement, _ names: [String]) -> [CFTypeRef?] {
+        var out: CFArray?
+        guard AXUIElementCopyMultipleAttributeValues(el, names as CFArray, AXCopyMultipleAttributeOptions(rawValue: 0), &out) == .success,
+              let values = out as? [CFTypeRef], values.count == names.count else { return Array(repeating: nil, count: names.count) }
+        return values.map { v in
+            if CFGetTypeID(v) == CFNullGetTypeID() { return nil }
+            if CFGetTypeID(v) == AXValueGetTypeID(), AXValueGetType(v as! AXValue) == .axError { return nil }
+            return v
+        }
+    }
+
+    static func axElement(_ v: CFTypeRef?, timeout: Float = readTimeout) -> AXUIElement? {
+        guard let v, CFGetTypeID(v) == AXUIElementGetTypeID() else { return nil }
+        let el = v as! AXUIElement
+        AXUIElementSetMessagingTimeout(el, timeout)
+        return el
+    }
+
+    static func axElements(_ v: CFTypeRef?, timeout: Float = readTimeout) -> [AXUIElement] {
+        let list = (v as? [AXUIElement]) ?? []
+        for el in list { AXUIElementSetMessagingTimeout(el, timeout) }
+        return list
+    }
+
+    static func str(_ v: CFTypeRef?, limit: Int = 120) -> String? {
+        guard let s = v as? String else { return nil }
         let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
         return t.isEmpty ? nil : String(t.prefix(limit))
     }
 
-    static func frame(_ el: AXUIElement) -> CGRect? {
-        guard let p = attr(el, kAXPositionAttribute), CFGetTypeID(p) == AXValueGetTypeID(),
-              let s = attr(el, kAXSizeAttribute), CFGetTypeID(s) == AXValueGetTypeID() else { return nil }
+    static func bool(_ v: CFTypeRef?) -> Bool? { (v as? NSNumber)?.boolValue }
+
+    static func rawValue(_ v: CFTypeRef?) -> RawValue? {
+        if let s = str(v) { return .text(s) }
+        if let v, CFGetTypeID(v) == CFNumberGetTypeID() || CFGetTypeID(v) == CFBooleanGetTypeID(), let n = v as? NSNumber {
+            return .number(n.doubleValue)
+        }
+        return nil
+    }
+
+    static func frame(position p: CFTypeRef?, size s: CFTypeRef?) -> CGRect? {
+        guard let p, CFGetTypeID(p) == AXValueGetTypeID(), let s, CFGetTypeID(s) == AXValueGetTypeID() else { return nil }
         var pt = CGPoint.zero, sz = CGSize.zero
         guard AXValueGetValue(p as! AXValue, .cgPoint, &pt), AXValueGetValue(s as! AXValue, .cgSize, &sz) else { return nil }
         return CGRect(origin: pt, size: sz)
     }
 
-    struct Found { var element: AXUIElement; var frame: CGRect; var title: String; var role: String; var near: String? = nil }
+    struct Found {
+        var element: AXUIElement; var frame: CGRect; var title: String; var role: String; var near: String? = nil
+        var value: String? = nil; var states: [String] = []; var surface: ElementSurface = .focusedWindow
+    }
 
     struct Walker {
+        /// Read from every node in one call.
+        static let nodeAttributes = [kAXRoleAttribute, kAXSubroleAttribute, kAXTitleAttribute, kAXDescriptionAttribute,
+                                     kAXPositionAttribute, kAXSizeAttribute, kAXChildrenAttribute, kAXEnabledAttribute,
+                                     kAXFocusedAttribute, kAXSelectedAttribute]
+        /// Read from a listed element in a second call; the value only where `ElementRules.readsValue` allows.
+        static let detailAttributes = [kAXHelpAttribute, "AXPlaceholderValue", "AXExpanded"]
+
+        /// What a node inherits from the walk above it.
+        struct Context {
+            var depth = 1
+            /// The visible area: its window, scroll areas and web area intersected; nil for no clip (the menu bar).
+            var clip: CGRect? = nil
+            var surface: ElementSurface
+            var stopAtMenuBarItems = false
+            var inField = false
+            var insidePressable = false
+        }
+
         let screens: [CGRect]
         let maxNodes: Int
         let deadline: ContinuousClock.Instant
         var found: [Found] = []
         var visited = 0
+        /// Accessibility calls made, for `WalkReport`.
+        var calls = 0
+        /// Set when the budget stopped the walk before it finished.
+        var cut = false
+        /// Frames in front of other windows (the focused window): an other window's element wholly behind one is dropped.
+        var cover: [CGRect] = []
         var seen: [CFHashCode: [AXUIElement]] = [:]
-        /// Set while the walk is inside a browser's first web area: the latest static text or heading passed, so a
-        /// generic link or button can say what it sits next to (`PageText.near`). Nil keeps the walker as it was.
+        /// The latest visible static text or heading passed in this window, so an untitled control or a generic link
+        /// or button can say what it sits next to (`PageText.near`).
         var lastText: String?
-        var tracksText = false
 
         init(screens: [CGRect], maxNodes: Int, deadline: ContinuousClock.Instant) {
             self.screens = screens
@@ -653,46 +798,82 @@ public final class AXQuery: @unchecked Sendable {
             return true
         }
 
-        mutating func visit(_ el: AXUIElement, depth: Int, descend: Bool, stopAtMenuBarItems: Bool = false, inField: Bool = false) {
-            guard depth <= AXQuery.maxDepth, !exhausted, firstVisit(el) else { return }
+        /// The visible part of `frame` under `clip`, on a screen.
+        func visible(_ frame: CGRect?, _ clip: CGRect?) -> CGRect? {
+            guard let frame, let r = VisibleArea.clip(frame, to: clip), VisibleArea.onScreen(r, screens: screens) else { return nil }
+            return r
+        }
+
+        mutating func visit(_ el: AXUIElement, _ context: Context) {
+            guard context.depth <= AXQuery.maxDepth, firstVisit(el) else { return }
+            if exhausted { cut = true; return }
             visited += 1
-            AXUIElementSetMessagingTimeout(el, 0.05)
-            let role = AXQuery.string(el, kAXRoleAttribute) ?? ""
-            if AXQuery.actionableRoles.contains(role), let f = AXQuery.frame(el), isVisible(f) {
-                let subrole = AXQuery.string(el, kAXSubroleAttribute)
-                let secure = subrole == "AXSecureTextField"
-                var title = AXQuery.string(el, kAXTitleAttribute) ?? AXQuery.string(el, kAXDescriptionAttribute)
-                if title == nil, !secure, !TitleSource.allowsValueFallback(role: role, subrole: subrole) {
-                    title = AXQuery.string(el, "AXPlaceholderValue")
+            calls += 1
+            var ctx = context
+            let v = AXQuery.batch(el, Self.nodeAttributes)
+            let role = AXQuery.str(v[0]) ?? ""
+            let subrole = AXQuery.str(v[1])
+            let frame = AXQuery.frame(position: v[4], size: v[5])
+            switch role {
+            case "AXSheet", "AXPopover", "AXMenu":
+                // Drawn over the window (a menu or popover can reach past it): its own frame is the clip.
+                ctx.surface = .overlay
+                ctx.clip = frame.flatMap { VisibleArea.usable($0) ? $0 : nil }
+            case "AXWindow", "AXScrollArea", "AXWebArea":
+                ctx.clip = VisibleArea.narrow(ctx.clip, by: frame)
+            default: break
+            }
+            let probes = ElementRules.probesPress(role: role, insidePressable: ctx.insidePressable)
+            let candidate = ElementRules.actionableRoles.contains(role) || probes
+            let shown = candidate || (!ctx.inField && AXQuery.pageTextRoles.contains(role)) ? visible(frame, ctx.clip) : nil
+            var pressable = false
+            if probes, shown != nil {
+                calls += 1
+                var names: CFArray?
+                pressable = AXUIElementCopyActionNames(el, &names) == .success
+                    && ((names as? [String]) ?? []).contains(kAXPressAction as String)
+            }
+            if let shown, ElementRules.isActionable(role: role, pressable: pressable, insidePressable: ctx.insidePressable) {
+                if ctx.surface != .otherWindow || !VisibleArea.covered(shown, by: cover) {
+                    add(el, role: role, subrole: subrole, frame: shown, node: v, surface: ctx.surface)
                 }
-                if title == nil, TitleSource.allowsValueFallback(role: role, subrole: subrole) {
-                    title = AXQuery.string(el, kAXValueAttribute)
+                ctx.insidePressable = true
+            } else if shown != nil, AXQuery.pageTextRoles.contains(role) {
+                calls += 1
+                if let t = AXQuery.string(el, kAXValueAttribute, limit: AXQuery.pageTextRunLimit) ?? AXQuery.str(v[2], limit: AXQuery.pageTextRunLimit) {
+                    lastText = t
                 }
-                if title == nil, secure { title = TitleSource.secureFieldTitle }
-                let finalTitle = title ?? ""
-                // Only a link or button reads the hint, and only a generic one (an unnamed link is the worst case).
-                let near = tracksText && AXQuery.findContainerRoles.contains(role) && PageText.isGeneric(finalTitle)
-                    ? lastText.flatMap(PageText.near) : nil
-                found.append(Found(element: el, frame: f, title: finalTitle, role: role, near: near))
-            } else if tracksText, !inField, AXQuery.pageTextRoles.contains(role),
-                      let t = AXQuery.string(el, kAXValueAttribute, limit: 400) ?? AXQuery.string(el, kAXTitleAttribute, limit: 400) {
-                lastText = t
             }
             // Menu bar items open menus whose contents are not on screen; do not descend into them.
-            if stopAtMenuBarItems && role == "AXMenuBarItem" { return }
+            if ctx.stopAtMenuBarItems && role == "AXMenuBarItem" { return }
             if role == "AXMenuItem" { return }
+            // A container wholly outside its clip shows nothing inside it.
+            if ctx.clip == .zero { return }
             // Under a field its children are the user's own text (a contenteditable draft): never a `near:` source.
-            let nowInField = inField || AXQuery.textEntryRoles.contains(role)
-            for c in AXQuery.elements(el, kAXChildrenAttribute) {
-                if exhausted { return }
-                visit(c, depth: depth + 1, descend: true, stopAtMenuBarItems: stopAtMenuBarItems, inField: nowInField)
+            ctx.inField = ctx.inField || AXQuery.textEntryRoles.contains(role)
+            ctx.depth += 1
+            for c in AXQuery.axElements(v[6]) {
+                if exhausted { cut = true; return }
+                visit(c, ctx)
             }
         }
 
-        func isVisible(_ f: CGRect) -> Bool {
-            guard f.origin.x.isFinite, f.origin.y.isFinite, f.width.isFinite, f.height.isFinite,
-                  f.width > 0, f.height > 0 else { return false }
-            return screens.contains { $0.intersects(f) }
+        /// Reads the element's details (one more call) and lists it with its name, value, states and hint.
+        private mutating func add(_ el: AXUIElement, role: String, subrole: String?, frame: CGRect, node v: [CFTypeRef?],
+                                  surface: ElementSurface) {
+            let value = ElementRules.readsValue(role: role, subrole: subrole)
+            calls += 1
+            let d = AXQuery.batch(el, Self.detailAttributes + (value ? [kAXValueAttribute] : []))
+            let raw = RawElement(role: role, subrole: subrole, title: AXQuery.str(v[2]), description: AXQuery.str(v[3]),
+                                 help: AXQuery.str(d[0]), placeholder: AXQuery.str(d[1]), value: value ? AXQuery.rawValue(d[3]) : nil,
+                                 enabled: AXQuery.bool(v[7]), focused: AXQuery.bool(v[8]), selected: AXQuery.bool(v[9]),
+                                 expanded: AXQuery.bool(d[2]))
+            let shown = ElementRules.describe(raw)
+            // An untitled element, or a generic link or button ("Read more"), says what it sits next to.
+            let generic = AXQuery.findContainerRoles.contains(role) && PageText.isGeneric(shown.title)
+            let near = shown.title.isEmpty || generic ? lastText.flatMap(PageText.near) : nil
+            found.append(Found(element: el, frame: frame, title: shown.title, role: role, near: near, value: shown.value,
+                               states: shown.states, surface: surface))
         }
     }
 }
