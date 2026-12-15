@@ -484,7 +484,11 @@ private func step(_ intent: String, _ status: StepStatus, _ actions: [Action] = 
         r.pipeline.partialHeard(PartialTranscript(text: "abort", stable: ""), trace: trace())   // not stable yet: nothing
         #expect(r.pipeline.isTaskActive)
         r.pipeline.partialHeard(PartialTranscript(text: "abort", stable: "abort"), trace: trace())
-        if early { await r.pipeline.handle(transcript: final, trace: trace()) }         // the stop utterance itself
+        let words = trace()
+        if early {                                                                     // the stop utterance itself,
+            await r.pipeline.handle(transcript: final, trace: words)
+            r.pipeline.stopReleased(final, trace: words)                               // also handed to the stop lane
+        }
         release.open()
         await r.pipeline.waitForTask()
         if !early {

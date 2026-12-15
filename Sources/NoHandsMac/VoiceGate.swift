@@ -83,6 +83,8 @@ final class SpeakerTap: Sendable {
     /// found or embedded is accepted.
     func verdict(for trace: LatencyTrace, kind: SpeakerCommandClass, speaker: (any FeedbackSpeaking)?) async -> SpeakerVerdict {
         let clip = tap.take(at: trace.speechEnd)
+        // Before any await: the pipeline relies on a stop never suspending here, so the stop lane cannot open a second
+        // `stopping` row while the consumer holds the stop's row (NH-231).
         if kind == .stop { return .stop }
         guard let clip else {
             PipelineLog.warning("speaker check: no audio for the utterance; accepted")

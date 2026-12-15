@@ -44,7 +44,7 @@ Traced on `main`, that order does not happen: `stopReleased` acts only while a t
 
 The two rows do happen through the partial fast path. A stable stop partial ("abort") stops the task and marks its row `stopping`; the stop utterance's final words then arrive and are absorbed only if they are an exact stop phrase (`attention.isStop(text)`). A final pass that hears a near miss ("Aboard.") is not absorbed: while the task unwinds it goes to `busy(_:)`, which takes near misses as stops and marks a second row `stopping`; once the task has ended it runs as a new request.
 
-`handle`: the fast-stop absorb check reads `attention.isStop(text, busy: true)`. A task was running when the partial stopped it, so a near miss of a stop phrase is that same stop. Test: `stopPartialCancelsATaskWithoutAQueuedUtterance` becomes a table over the final words ("stop", "Aboard.") and whether they arrive before or after the task unwinds; each shows one `stopping` row and makes no new request.
+`handle`: the fast-stop absorb check reads `attention.isStop(text, busy: true)`. A task was running when the partial stopped it, so a near miss of a stop phrase is that same stop. It also sets `handledStop` to the words' `speechEnd`, so when the merge window handed the same words to the stop lane and the consumer got there first, `stopReleased` does nothing (it would otherwise open a second `stopping` row once the fast-stop window had been cleared). Test: `stopPartialCancelsATaskWithoutAQueuedUtterance` becomes a table over the final words ("stop", "Aboard.") and whether they arrive before or after the task unwinds (the early ones also handed to `stopReleased`); each shows one `stopping` row and makes no new request.
 
 ### 5. The model's `window` action follows the window-button rule
 

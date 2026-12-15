@@ -880,7 +880,8 @@ import NoHandsCore
             // is that same stop too: never a second `stopping` row, or a request once the task has ended (NH-231).
             if at.duration(to: .now) < Self.fastStopWindow, attention.isStop(text, busy: true) {
                 // The stop a partial already acted on (task cancelled, held job dropped, row shown): it only lets go
-                // of a held mouse button.
+                // of a held mouse button. The stop lane, if the merge window also handed it these words, does nothing.
+                handledStop = trace.speechEnd
                 executor.releaseHeldButton()
                 PipelineLog.utterance(trace: trace, transcript: text, outcome: "stop (already stopped)", detail: "stop (already stopped)")
                 return
