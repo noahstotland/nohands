@@ -84,6 +84,18 @@ public enum ClickCheck {
 }
 
 extension ClickCheck {
+    /// The walk keeps only the part of a frame that shows (clipped to its window, scroll areas and web area): a full
+    /// frame that holds the walked one is the same element, not moved.
+    public static func isUnmoved(walked: CGRect, full: CGRect) -> Bool {
+        full.insetBy(dx: -1, dy: -1).contains(walked)
+    }
+
+    /// Where to aim on an element re-read now: the walked (visible) part while it has not moved, else its new frame
+    /// clipped to its window; nil when nothing of it shows there.
+    public static func visibleFrame(walked: CGRect, full: CGRect, window: CGRect?) -> CGRect? {
+        isUnmoved(walked: walked, full: full) ? walked : VisibleArea.clip(full, to: window)
+    }
+
     /// Whether a recheck may take an element whose frame changed as the same one, matched by role and title: only
     /// when no other element the step saw has that role and title (a list of "Reply" buttons needs the exact frame).
     public static func mayFollowMove(_ element: UIElementInfo, among seen: [UIElementInfo]) -> Bool {

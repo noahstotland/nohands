@@ -20,36 +20,41 @@ extension AXQuery {
     /// click point, and whether it has a press action. Nil when it cannot be told apart from a different element: an
     /// agent-desktop element, an id this instance never handed out, or one a later walk gave to something else.
     public func recheck(_ info: UIElementInfo, screens: [CGRect], allowMoved: Bool) -> ElementRecheck? {
-        guard let el = verified(info, allowMoved: allowMoved) else { return nil }
-        guard let live = Self.frame(el), live.width > 0, live.height > 0 else {
-            return ElementRecheck(live: nil, hit: .unknown, pressable: false)
+        guard let (el, full) = verified(info, allowMoved: allowMoved) else { return nil }
+        guard let full, full.width > 0, full.height > 0 else { return ElementRecheck(live: nil, hit: .unknown, pressable: false) }
+        var pid: pid_t = 0
+        let front = AXUIElementGetPid(el, &pid) == .success && pid == NSWorkspace.shared.frontmostApplication?.processIdentifier
+        let title = Self.string(el, kAXTitleAttribute) ?? Self.string(el, kAXDescriptionAttribute)
+        let window = Self.element(el, kAXWindowAttribute).flatMap { Self.frame($0) }
+        // Nothing of it shows in its window any more: covered, as far as a click is concerned.
+        guard let live = ClickCheck.visibleFrame(walked: info.frame, full: full, window: window) else {
+            return ElementRecheck(live: full, hit: .other, pressable: Self.hasPress(el), title: title, inFrontApp: front)
         }
         var shown = info
         shown.frame = live
         let point = shown.clickPoint(screens: screens)
-        var pid: pid_t = 0
-        let front = AXUIElementGetPid(el, &pid) == .success && pid == NSWorkspace.shared.frontmostApplication?.processIdentifier
-        return ElementRecheck(live: live, hit: hit(at: point, target: el), pressable: Self.hasPress(el),
-                              title: Self.string(el, kAXTitleAttribute) ?? Self.string(el, kAXDescriptionAttribute),
+        return ElementRecheck(live: live, hit: hit(at: point, target: el), pressable: Self.hasPress(el), title: title,
                               inFrontApp: front)
     }
 
     /// Presses the element with its own action; false when it has none, it is gone, or the app refused.
     public func pressElement(_ info: UIElementInfo, allowMoved: Bool) -> Bool {
-        guard let el = verified(info, allowMoved: allowMoved), Self.hasPress(el) else { return false }
+        guard let el = verified(info, allowMoved: allowMoved)?.element, Self.hasPress(el) else { return false }
         AXUIElementSetMessagingTimeout(el, 0.5)
         return AXUIElementPerformAction(el, kAXPressAction as CFString) == .success
     }
 
-    /// The handle behind `info.id`, only when its role still matches and its frame too, or (with `allowMoved`) its title.
-    private func verified(_ info: UIElementInfo, allowMoved: Bool) -> AXUIElement? {
+    /// The handle behind `info.id` and its full frame now, only when its role still matches and it has not moved
+    /// (`ClickCheck.isUnmoved`), or (with `allowMoved`) its title still matches.
+    private func verified(_ info: UIElementInfo, allowMoved: Bool) -> (element: AXUIElement, frame: CGRect?)? {
         guard info.ref == nil, let el = element(for: info.id) else { return nil }
         AXUIElementSetMessagingTimeout(el, 0.1)
         guard Self.string(el, kAXRoleAttribute) == info.role else { return nil }
-        if Self.frame(el) == info.frame { return el }
+        let full = Self.frame(el)
+        if let full, ClickCheck.isUnmoved(walked: info.frame, full: full) { return (el, full) }
         guard allowMoved else { return nil }
         let title = Self.string(el, kAXTitleAttribute) ?? Self.string(el, kAXDescriptionAttribute)
-        return title != nil && title == info.title ? el : nil
+        return title != nil && title == info.title ? (el, full) : nil
     }
 
     private func hit(at point: CGPoint, target: AXUIElement) -> ElementRecheck.Hit {

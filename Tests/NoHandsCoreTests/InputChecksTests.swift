@@ -73,3 +73,17 @@ import Testing
     ]
     for (element, seen, expected) in table { #expect(ClickCheck.mayFollowMove(element, among: seen) == expected, "\(element.title)") }
 }
+
+@Test func aRecheckedElementIsAimedAtWhereItShows() {
+    let window = CGRect(x: 0, y: 100, width: 800, height: 600)
+    let walked = CGRect(x: 10, y: 100, width: 100, height: 20)   // the walk kept the part below the toolbar
+    let table: [(name: String, full: CGRect, expected: CGRect?)] = [
+        ("partly scrolled out, not moved", CGRect(x: 10, y: 80, width: 100, height: 40), walked),
+        ("same frame", walked, walked),
+        ("moved, partly outside its window", CGRect(x: 10, y: 690, width: 100, height: 20), CGRect(x: 10, y: 690, width: 100, height: 10)),
+        ("moved out of its window", CGRect(x: 10, y: 900, width: 100, height: 20), nil),
+    ]
+    for row in table {
+        #expect(ClickCheck.visibleFrame(walked: walked, full: row.full, window: window) == row.expected, "\(row.name)")
+    }
+}
