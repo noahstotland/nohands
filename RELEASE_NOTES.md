@@ -1,5 +1,11 @@
 # Release notes
 
+## 2026-12-15 Close complete commands sooner: pack commands, optional arguments, an end-of-utterance model (NH-228) (#230)
+
+Merged 2026-12-15 10:43 UTC.
+
+NoHands acts sooner on many commands: an app's own commands ("reply all", "new folder", "command palette"), "open youtube", and commands a number may follow ("volume up", "right click", "zoom in") no longer wait a full second of silence, and "volume up … five" still runs once with the number. A new end-of-utterance model (about 215 MB, downloaded on first launch) hears when you have finished a request and sends it sooner; set `endOfTurnModel` to `false` to wait by silence only.
+
 ## 2026-12-15 Fix the flaky pipeline test and the review leftovers (NH-231) (#232)
 
 Merged 2026-12-15 09:16 UTC.
