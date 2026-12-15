@@ -93,6 +93,10 @@ public struct PackSet: Sendable, ExpressibleByArrayLiteral {
 
     public let packs: [AppPack]
     public let shadowed: [Shadowed]
+    /// Chords the packs add to the shortcut guard (`ShortcutGuard.guardedChords` is checked whatever they say): a phrase
+    /// that asks first, whose actions are one key chord with command or control and whose words name a guarded verb,
+    /// guards that chord with that verb in the pack's apps.
+    public let guardedChords: [GuardedChord]
     private let byApp: [String: [String: [Action]]]
     private let confirmsByApp: [String: Set<String>]
     private let leadsByApp: [String: [String: [Action]]]
@@ -119,6 +123,15 @@ public struct PackSet: Sendable, ExpressibleByArrayLiteral {
             }
         }
         self.packs = packs
+        guardedChords = packs.reduce(into: []) { rows, pack in
+            for phrase in pack.confirms.sorted() {
+                guard let actions = pack.phrases[phrase], actions.count == 1, case .pressKey(let chord) = actions[0],
+                      !chord.modifiers.isDisjoint(with: [.command, .control]),
+                      let verb = IrreversibleGuard.verbNamed(phrase.split(separator: " ").map(String.init)) else { continue }
+                let row = GuardedChord(chord, verbs: [verb], apps: pack.bundleIDs)
+                if !rows.contains(row) { rows.append(row) }
+            }
+        }
         shadowed = lost
         byApp = merged
         confirmsByApp = asks
