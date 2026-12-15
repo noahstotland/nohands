@@ -130,6 +130,9 @@ import CoreGraphics
         (label, UIElementInfo(id: 1, frame: .zero, title: "Load more", role: "button", ref: "@s:e1"), [.unreadable], "reply to Anna", .run),
         (label, UIElementInfo(id: 1, frame: .zero, title: "close button", role: "button", ref: "@s:e1"), [.unreadable], "reply to Anna",
          .refuse(PointClickGuard.Kind.windowClose.reason)),
+        // a close box off screen whose tab nobody reported (a tab as a radio button) counts as a tab's close box
+        (label, UIElementInfo(id: 1, frame: frame, title: "×", role: "button", ref: "@s:e1", states: ["offscreen"]), [.unreadable],
+         "reply to Anna", .refuse(PointClickGuard.Kind.tabClose.reason)),
         (fallback, box, [.unreadable], "reply to Anna", .run),   // only a button can be a window's button
         ([.typeInto(.label(1), "hi")], composer, [.unreadable], "reply to Anna", .run),   // a field's title presses nothing
         (label, send, [.unreadable], "reply to Anna", .ask("send")),

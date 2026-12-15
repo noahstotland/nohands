@@ -141,7 +141,11 @@ public enum PointClickGuard {
         let name = (e.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if name == "close tab" || name.hasPrefix("close tab ") { return .tabClose }
         if !e.subroleKnown, let kind = windowButtonNames[name] { return kind == .windowClose && e.inTab ? .tabClose : kind }
-        return e.inTab && ["close", "×", "x", "✕"].contains(name) ? .tabClose : nil
+        // A close box no hit test can read and whose tab is not known (agent-desktop may report a tab as a radio button)
+        // counts as a tab's close box: refused unless the request has a close word.
+        let closeNames: Set<String> = ["close", "×", "x", "✕"]
+        if !e.subroleKnown, !e.canHitTest, closeNames.contains(name) { return .tabClose }
+        return e.inTab && closeNames.contains(name) ? .tabClose : nil
     }
 
     /// Roles a click only focuses: their title names no press (a composer titled "Send a message" is not Send).

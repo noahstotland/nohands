@@ -634,7 +634,7 @@ public enum IrreversibleGuard {
     /// The labels whose title holds `name` (any case): what agent-desktop's contains step may pick.
     private static func containing(_ name: String, in labels: [Int: UIElementInfo]) -> [UIElementInfo] {
         let q = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return q.isEmpty ? [] : labels.values.filter { $0.title.lowercased().contains(q) }
+        return q.isEmpty ? [] : labels.keys.sorted().compactMap { labels[$0] }.filter { $0.title.lowercased().contains(q) }
     }
 
     private static func isNamed(_ action: Action) -> Bool {

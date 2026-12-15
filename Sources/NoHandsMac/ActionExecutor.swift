@@ -490,6 +490,13 @@ extension OverlayController: OverlayPresenting {
         }
     }
 
+    /// A pointer move while a button is held is a drag: any release (a stop, `releaseAll`) lands at `point`, so it gets
+    /// the press check there first (NH-222). nil when no button is held.
+    func heldMoveRefusal(_ known: UIElementInfo?, at point: CGPoint, pointLike: Bool) -> String? {
+        guard pressGuard != nil, !pressed.isEmpty || input.isHoldingButton() else { return nil }
+        return pressRefusal(known, at: point, pointLike: pointLike)
+    }
+
     /// The listed element a click or move by label, badge number or name means, for the press check; nil for a point.
     func knownElement(_ target: MoveTarget, named: [UIElementInfo]?) -> UIElementInfo? {
         switch target {
@@ -604,10 +611,8 @@ extension OverlayController: OverlayPresenting {
                 switch resolveMove(target, elements: named) {
                 case .failure(let m): return m
                 case .point(let p):
-                    // A move with a button held is a drag: any release (a stop, `releaseAll`) lands here (NH-222).
-                    if pressGuard != nil, !pressed.isEmpty || input.isHoldingButton(),
-                       let refusal = pressRefusal(knownElement(target, named: named), at: p,
-                                                  pointLike: Self.isPointLike(target, overlay: overlay.state)) { return refusal }
+                    if let refusal = heldMoveRefusal(knownElement(target, named: named), at: p,
+                                                     pointLike: Self.isPointLike(target, overlay: overlay.state)) { return refusal }
                     try await input.glide(to: p, durationMs: config.pointerGlideMs)
                 }
             case .scroll(let direction, let amount):

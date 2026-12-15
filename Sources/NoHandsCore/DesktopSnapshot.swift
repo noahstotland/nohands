@@ -61,14 +61,9 @@ public struct DesktopSnapshot: Equatable, Sendable {
                                complete: data["complete"] as? Bool ?? true, elements: elements)
     }
 
-    /// A node's subrole: its text, `""` for null (it has none), nil when the node does not report one (unknown, NH-222).
-    static func subrole(_ node: [String: Any]) -> String? {
-        switch node["subrole"] {
-        case let s as String: return s
-        case is NSNull: return ""
-        default: return nil
-        }
-    }
+    /// A node's subrole as reported; nil when the node reports none or null, which the press check treats as unknown
+    /// (NH-222): agent-desktop could write null for a subrole it failed to read.
+    static func subrole(_ node: [String: Any]) -> String? { node["subrole"] as? String }
 
     private static func frame(_ v: Any?) -> CGRect {
         guard let b = v as? [String: Any], let x = b["x"] as? Double, let y = b["y"] as? Double,

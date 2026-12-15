@@ -142,6 +142,7 @@ extension ActionExecutor {
             guard (1...100).contains(amount) else { return "bad scroll amount" }
             let r = try await element(t)
             return try await act(.scroll(ref: r.ref ?? "", direction, amount: amount), on: r) { p in
+                if let why = heldMoveRefusal(r.info, at: p, pointLike: false) { throw PressRefused(reason: why) }
                 try input.moveMouse(to: p); try input.scroll(direction, lines: amount)
             }
         case .drag(let from, let to):
@@ -295,6 +296,10 @@ extension ActionExecutor {
         guard case .point(let p2) = resolveMove(to) else { return "can't resolve drag end" }
         // Checked before the button goes down: a release on a guarded button presses it.
         if let refusal = pressRefusal(knownElement(to, named: nil), at: p2, pointLike: Self.isPointLike(to, overlay: overlayState)) { return refusal }
+        // A button already held is carried to the drag's start: checked there too.
+        if let refusal = heldMoveRefusal(knownElement(from, named: nil), at: p1, pointLike: Self.isPointLike(from, overlay: overlayState)) {
+            return refusal
+        }
         // Finder and most apps ignore a drag that arrives in one jump: press, wait, move in steps, wait, release.
         try input.moveMouse(to: p1)
         dragInFlight = true

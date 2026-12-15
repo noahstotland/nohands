@@ -136,17 +136,17 @@ public enum RouteCompiler {
         }
     }
 
-    /// Whether an opened address is on the host the task started on, a known search site, or a host the goal names by
-    /// a word outside the slots (`fixed`; NH-222). Hosts are compared whole, in canonical form (`canonicalHost`). By name
-    /// only `<word>.<top-level>` counts: Foundation has no public-suffix list, so `youtube.attacker.com`,
-    /// `youtube.com.evil.net` and `music.youtube.com` are not trusted by name, and neither is a look-alike (not ASCII,
-    /// or punycode). When in doubt the host is not trusted, which only costs a model call.
+    /// Whether an opened address is on the host the task started on, a known search site, or the known site a goal word
+    /// outside the slots names (`fixed`, through `WebAddress.knownSites`: "github" names `github.com`, never
+    /// `github.xyz`; NH-222). Hosts are compared whole, in canonical form (`canonicalHost`), so a subdomain, a longer
+    /// host and a look-alike (not ASCII) are not trusted. When in doubt the host is not trusted, which only costs a
+    /// model call.
     static func trustedHost(_ action: Action, start: ScreenObservation, fixed: Set<String>) -> Bool {
         guard case .openURL(let url, _) = action, let host = canonicalHost(url.host) else { return false }
         if host == canonicalHost(RouteMemory.host(of: start.url)) || SiteSearch.siteNames.contains(host) { return true }
-        let labels = host.split(separator: ".").map(String.init)
-        guard labels.count == 2, labels[0].count >= 3, !labels.contains(where: { $0.hasPrefix("xn--") }) else { return false }
-        return fixed.contains(labels[0])
+        return fixed.contains { word in
+            WebAddress.knownSites[word].flatMap { canonicalHost(URL(string: $0)?.host) } == host
+        }
     }
 
     /// A host lowercased, with compatibility forms folded (NFKC, so full-width letters become ASCII as IDNA maps them),
