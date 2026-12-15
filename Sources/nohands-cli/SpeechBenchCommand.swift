@@ -60,14 +60,14 @@ func speechBench(_ args: [String]) async -> Int32 {
         var replayFailed = false
         var report: EndpointReplay.Report?
         do {
-            // A manifest names files inside its own folder only: no paths, no hidden or parent entries.
+            // A manifest names files by plain name in its own folder: no paths, no hidden or parent entries.
             guard !entry.file.contains("/"), !entry.file.hasPrefix(".") else { throw NotInFolder() }
             let samples = try loadSamples16k(path: path)
             report = try await EndpointReplay.run(samples: samples, config: config, transcriber: asr, mode: mode,
                                                   realTime: realTime, trueEnd: entry.speechEnd)
             heard = report?.emitted ?? []
         } catch {
-            print("\(sanitized(entry.file)): can't replay (\(error.localizedDescription)); not scored")
+            print("\(sanitized(entry.file)): can't replay (\(sanitized(error.localizedDescription))); not scored")
             replayFailed = true
         }
         let got = outcomes(heard)
@@ -136,7 +136,7 @@ private func printTable(_ title: String, rows: [(key: String, tally: SpeechTally
     for (key, t) in rows {
         let falseAccepts = t.distractors == 0 ? "-" : "\(t.falseAccepts)/\(t.distractors)"
         let toModel = t.commands == 0 ? "-" : pct(t.modelShare)
-        print("   " + cell(key, width) + cell("\(t.files)", 7) + cell(pct(t.accuracy), 10) + cell(falseAccepts, 11)
+        print("   " + cell(sanitized(key), width) + cell("\(t.files)", 7) + cell(pct(t.accuracy), 10) + cell(falseAccepts, 11)
               + cell(toModel, 10) + cell(pct(t.wordErrorRate), 8) + cell(LatencyStats.format(t.totalP50Ms), 8)
               + LatencyStats.format(t.totalP95Ms))
     }
