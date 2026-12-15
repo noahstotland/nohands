@@ -34,7 +34,7 @@ import CoreGraphics
         ("don't", "Don't Save", .prefix, true),
         ("carp", nil, .near, false),                    // Cart and Card both: no pick
         ("sand", nil, nil, false),                      // "Send" is never a near miss
-        ("alow", nil, nil, false),                      // nor "Allow" (grants a permission)
+        ("alow", nil, nil, false), ("dont safe", nil, nil, false),   // nor "Allow" or "Don't Save"
         ("a", nil, nil, false),                         // too short for prefix or contains
     ]
     for (name, title, tier, unique) in table {

@@ -74,7 +74,7 @@ Dictation never reaches it: `ModeMachine` only calls `match` in command mode, an
 `LabelAssigner.match(named:in:) -> NameMatch?` ranks visible elements by title (lowercased, diacritics folded, punctuation and a trailing `…` dropped):
 
 1. exact title (first in walk order wins, as today);
-2. near: `NearMatch` over the titles, same thresholds but `p <= 1` and `e <= 1` up to 8 letters (`sign in` never reaches `Sign up`); several elements with the same title count as one name. A title that names an irreversible verb or a word of the grammar's hard-word list (close, quit, delete, clear, …: `Send`, `Delete`, `Quit`), or a button hard to take back that the guards don't list (`Replace`, `Overwrite`, `Reset`, `Leave`, `Block`, `Allow`, `Discard`, `Revert`, `Sign Out`, `Log Out`, `Don't Save`), is never a near candidate;
+2. near: `NearMatch` over the titles, same thresholds but `p <= 1` and `e <= 1` up to 8 letters (`sign in` never reaches `Sign up`); several elements with the same title count as one name. A title that names an irreversible verb or a word of the grammar's hard-word list (close, quit, delete, clear, …: `Send`, `Delete`, `Quit`), or a button hard to take back that the guards don't list (`Replace`, `Overwrite`, `Reset`, `Leave`, `Block`, `Allow`, `Discard`, `Revert`, `Restart`, `Shut Down`, `Uninstall`, `Merge`, `Sign Out`, `Log Out`, `Don't Save`), is never a near candidate;
 3. prefix, then contains, only for a name of 3 or more characters (`click a` no longer clicks the first title with an `a`).
 
 If the name ends in a role word (`button`, `link`, `field`, `checkbox`, `icon`) and nothing matched, it is tried again without it (`click the send button` finds `Send`).
