@@ -29,8 +29,11 @@ scripts/bundle.sh --no-local-model >/dev/null
 # 2. Sign: hardened runtime with the entitlements it needs; a timestamp only with a real identity.
 sign_args=(--force --options runtime --entitlements Resources/NoHands.entitlements --sign "${DEVELOPER_ID:--}")
 if [ -n "${DEVELOPER_ID:-}" ]; then sign_args+=(--timestamp); fi
+# The command-line tool inside is signed first, the same way (its enroll and bench commands use the microphone):
+# notarization refuses an app with an unsigned executable inside (NH-256).
+codesign "${sign_args[@]}" "$APP/Contents/MacOS/nohands-cli"
 codesign "${sign_args[@]}" "$APP"
-codesign --verify --strict "$APP"
+codesign --verify --strict --deep "$APP"
 
 # 3. The window background, 1x and 2x in one TIFF.
 rm -rf "$WORK"
