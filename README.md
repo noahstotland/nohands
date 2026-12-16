@@ -18,7 +18,7 @@ mic → Silero VAD → Parakeet speech recognition (on-device)
     → executor: keyboard/mouse events, accessibility lookups, grid and label overlays
 ```
 
-A deterministic grammar matches common commands in under a millisecond. With Claude, anything it does not understand runs as a task: the model looks at the frontmost app, picks a step, and repeats until done. With the local model it is one request: the model picks a skill (send a message, read a thread, add an event, open a site…) and code runs it, or it says it can't ([Tasks](docs/tasks.md)). Saying "stop" always halts the task. "show numbers" labels clickable elements and "grid" overlays a numbered grid, so you can click anything by number.
+It also takes typed requests: ⌃⌥⌘Space opens a one-line command bar, and what you type runs exactly as the same words spoken. A deterministic grammar matches common commands in under a millisecond. With Claude, anything it does not understand runs as a task: the model looks at the frontmost app, picks a step, and repeats until done. With the local model it is one request: the model picks a skill (send a message, read a thread, add an event, open a site…) and code runs it, or it says it can't ([Tasks](docs/tasks.md)). Saying "stop" always halts the task. "show numbers" labels clickable elements and "grid" overlays a numbered grid, so you can click anything by number.
 
 ## Download
 
