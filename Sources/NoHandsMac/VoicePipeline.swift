@@ -1529,6 +1529,15 @@ import NoHandsCore
                 overlay.report(job.id, text: text, status: .done(step.line))
             }
         case .resolveWithLLM(let phrase):
+            var said = text
+            if case .addressed(let rest) = attention.check(text) { said = rest }
+            if let line = Arithmetic.answer(said) {
+                // Spoken arithmetic (NH-397): answered here, with no model, and spoken as an answer is.
+                overlay.report(job.id, text: text, status: .done(line))
+                _ = speak(line, kind: "answer", always: config.speakAnswers)
+                outcome = "arithmetic"; detail = "arithmetic"
+                break
+            }
             overlay.report(job.id, text: text, status: .heard)
             if runner == nil {
                 let hint = noResolverHint()
