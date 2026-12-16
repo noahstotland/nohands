@@ -197,3 +197,8 @@ private func screen(_ elements: [ObservedElement], surface: String? = nil, title
     ]
     for (say, want) in table { #expect(ShortTaskGate.mayTry(say) == want, "\(say)") }
 }
+
+@Test func shortTasksAreOnUnlessTheConfigTurnsThemOff() throws {
+    let rows: [(String, Bool)] = [(#"{}"#, true), (#"{"shortTasks":false}"#, false), (#"{"shortTasks":"no"}"#, true)]
+    for (json, on) in rows { #expect(try AppConfig.load(from: Data(json.utf8), environment: [:]).shortTasks == on, "\(json)") }
+}

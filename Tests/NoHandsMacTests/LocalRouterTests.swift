@@ -39,7 +39,7 @@ private struct FakeRouterModel: PromptRunning {
     let input = FakeInput(), ax = FakeElements(), overlay = FakeOverlay()
     let skills = [StubSkill("app.open"), StubSkill("messages.send")] + extra
     let executor = ActionExecutor(input: input, ax: ax, overlay: overlay, config: AppConfig(), frontTimeout: .milliseconds(100),
-                                  skills: SkillRunner(registry: SkillRegistry(skills), grants: FakeGrants()))
+                                  menus: FakeMenus([]), skills: SkillRunner(registry: SkillRegistry(skills), grants: FakeGrants()))
     var config = AppConfig()
     config.intentBackend = .local   // localTasks is `router` by default
     let p = VoicePipeline(config: config, transcriber: SilentASR(), resolver: OllamaIntentResolver(config: config),

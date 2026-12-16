@@ -36,8 +36,8 @@ extension TaskRunner {
                 return .ran(failure: failure, after: ShortTaskView(screen: observation))
             }
         }, stopped: { isCancelled })
-        // A held mouse button never outlives a task that did not finish.
-        if case .done = end {} else { executor.releaseAll() }
+        // A held mouse button never outlives a task that acted and did not finish.
+        if case .done = end {} else if n > 0 { executor.releaseAll() }
         return end
     }
 }
