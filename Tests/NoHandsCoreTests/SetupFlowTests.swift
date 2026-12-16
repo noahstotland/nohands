@@ -53,3 +53,28 @@ import Testing
                 "\(completed) \(mic) \(ax)")
     }
 }
+
+@Test func setupTryItLetsOnlyItsThreeCommandsAndStopThrough() {
+    let grammar = CommandGrammar()
+    // (heard, attention word, lets through, row ticked; the row is checked on unaddressed words)
+    let rows: [(String, String, Bool, SetupTryIt?)] = [
+        ("show numbers", "", true, .showNumbers),
+        ("hide", "", true, .hide),
+        ("scroll down", "", true, .scrollDown),
+        ("computer scroll down", "computer", true, nil),
+        ("stop", "", true, nil),
+        ("computer stop", "computer", true, nil),
+        ("press return", "", false, nil),
+        ("scroll up", "", false, nil),
+        ("click 4", "", false, nil),
+        ("start dictating", "", false, nil),
+        ("go to sleep", "", false, nil),
+        ("open safari", "", false, nil),
+        ("send emily a message saying hi", "", false, nil),
+        ("hello there how are you", "", false, nil),
+    ]
+    for (heard, word, allowed, row) in rows {
+        #expect(SetupTryIt.allows(heard, grammar: grammar, attention: AttentionGate(configured: word)) == allowed, "\(heard)")
+        if word.isEmpty { #expect(grammar.parse(heard).flatMap(SetupTryIt.row(for:)) == row, "\(heard)") }
+    }
+}

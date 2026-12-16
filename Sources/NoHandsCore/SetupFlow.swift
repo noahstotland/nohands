@@ -62,3 +62,32 @@ public enum SetupFlow {
         !completed && !(micGranted && accessibilityGranted)
     }
 }
+
+/// The three commands the Ready page lets a new user try while the assistant is still open (plan F5), in the order it
+/// lists them. Anything else heard then is dropped before routing: a spoken "press return" must not press the window's
+/// buttons, dictation must not type into it, and nothing goes to a model.
+public enum SetupTryIt: String, CaseIterable, Sendable {
+    case showNumbers = "show numbers"
+    case hide
+    case scrollDown = "scroll down"
+
+    /// The row `actions` tick, or nil when they are not one of the three.
+    public static func row(for actions: [Action]) -> SetupTryIt? {
+        guard actions.count == 1 else { return nil }
+        switch actions[0] {
+        case .showLabels: return .showNumbers
+        case .hideOverlay: return .hide
+        case .scroll(.down, _): return .scrollDown
+        default: return nil
+        }
+    }
+
+    /// Whether the try-it state lets `transcript` through: a stop, or words the grammar reads as one of the three.
+    public static func allows(_ transcript: String, grammar: CommandGrammar, attention: AttentionGate,
+                              frontmost: String? = nil) -> Bool {
+        if attention.isStop(transcript) { return true }
+        var phrase = transcript
+        if case .addressed(let rest) = attention.check(transcript) { phrase = rest }
+        return grammar.parse(phrase, frontmost: frontmost).flatMap(row(for:)) != nil
+    }
+}

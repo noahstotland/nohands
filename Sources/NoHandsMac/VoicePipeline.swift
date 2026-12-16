@@ -17,6 +17,11 @@ import NoHandsCore
     public var onNotice: ((String) -> Void)?
     /// Errors worth a status-line entry and a Retry (e.g. permanent microphone failure, failed warm-up).
     public var onError: ((String) -> Void)?
+    /// A grammar command ran without a failure; fired where it is recorded (the Setup Assistant ticks its try-it rows).
+    public var onCommandRun: (([Action]) -> Void)?
+    /// The Setup Assistant is open (plan F5): only its three try-it commands and a stop get past `process`; anything
+    /// else is dropped before routing, so nothing is typed, pressed in its window or sent to a model.
+    public var tryItOnly = false
 
     private struct Job: Sendable {
         /// The prompt's row on the board.
@@ -1039,8 +1044,7 @@ import NoHandsCore
         let state = StopFastPath.State(mode: modeMachine.mode, taskRunning: activeTask != nil || executor.draftCard.isOpen,
                                        speaking: speaking)
         guard StopFastPath.shouldStop(partial, state: state, attention: attention) else {
-            prepareEarly(partial)
-            speculate(partial)
+            if !tryItOnly { prepareEarly(partial); speculate(partial) }
             return
         }
         dropSpeculation()
@@ -1330,6 +1334,13 @@ import NoHandsCore
     /// Routes and executes one job. Returns the task to run when it routed to the LLM (logged when the task ends).
     /// `held` marks a job that waited for a task: it gets the longer age limit and a "dropped" HUD when too old.
     private func process(_ job: Job, held: Bool = false, flight: SpeculativeFlight? = nil) async -> PendingTask? {
+        if tryItOnly, modeMachine.mode != .command || !SetupTryIt.allows(job.transcript, grammar: mergeGrammar.withLock { $0 },
+                                                                         attention: attention, frontmost: frontmostBundleID()) {
+            flight?.cancel()
+            if job.shown { overlay.report(job.id, text: job.transcript, status: .ignored("")) }
+            PipelineLog.utterance(trace: job.trace, transcript: job.transcript, outcome: "ignore(try it)", detail: "ignore(try it)")
+            return nil
+        }
         var pending = await route(job, held: held, flight: flight)
         pending?.source = job.source
         return pending
@@ -1471,6 +1482,7 @@ import NoHandsCore
                                        failure: failure.map(FileRefusal.redacted),
                                        durationMs: CommandLogEntry.milliseconds(clock.duration(to: .now))), source: job.source)
                 remember(text, actions, failure: failure, app: app)
+                if failure == nil { onCommandRun?(actions) }
             }
             let reading = executor.takeReadings().first   // "is it playing" answers on the row
             if let failure {

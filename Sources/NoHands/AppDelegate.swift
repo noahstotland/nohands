@@ -52,6 +52,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var setupAssistant: SetupAssistantController?
     private var setupOpen = false
     private var pausedForSetup = false
+    /// The assistant shows its Ready page (plan F5): listening runs, limited to the try-it commands (`tryItOnly`).
+    private var setupTrying = false
     /// The speech model, started early while the assistant is open so it is downloaded by the time it closes.
     private var preparedTranscriber: Task<ParakeetTranscriber, any Error>?
     /// The enrolled voice (NH-220), read at launch; nil means every voice is heard, as before.
@@ -1092,8 +1094,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Opens the assistant (or brings it forward). Listening pauses while it is open, so dictation can't type into the
     /// key field and a spoken "press return" can't press its buttons; a pipeline not yet started waits for it to close.
+    /// The Ready page is the exception: there, only the try-it commands and a stop act (`setupTryIt`).
     private func showSetupAssistant(at start: SetupStep? = nil) {
         setupOpen = true
+        pipeline?.tryItOnly = true
         holdListeningForSetup()
         if pipeline == nil { _ = speechModel() }
         let controller = setupAssistant ?? SetupAssistantController()
@@ -1106,15 +1110,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// opens and when a pipeline finishes starting meanwhile; enrollment hands over its own pause, and the Accessibility
     /// resume already waits while `userPaused` is set.
     private func holdListeningForSetup() {
-        guard setupOpen, let pipeline, !userPaused, !enrolling else { return }
+        guard setupOpen, !setupTrying, let pipeline, !userPaused, !enrolling else { return }
         pipeline.pause()
         userPaused = true
         pausedForSetup = true
         refresh()
     }
 
+    /// The Ready page came up (true) or was left with Go Back (false). On it, listening resumes (or starts, once the
+    /// speech model is ready) limited to the try-it commands; the pipeline keeps that limit until the window closes.
+    private func setupTryIt(_ on: Bool) {
+        guard setupOpen, on != setupTrying else { return }
+        setupTrying = on
+        guard on else { holdListeningForSetup(); return }
+        if pausedForSetup {
+            pausedForSetup = false
+            if userPaused { togglePause() }
+        }
+        startPipelineIfReady()
+    }
+
     private func setupClosed() {
         setupOpen = false
+        setupTrying = false
+        pipeline?.tryItOnly = false
         if pausedForSetup {
             pausedForSetup = false
             if userPaused { togglePause() }
@@ -1147,6 +1166,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 refresh()
                 refreshLocalModel()
             },
+            tryCommands: { [unowned self] on in setupTryIt(on) },
             speechReady: { [unowned self] in
                 if pipeline != nil { return true }
                 do {
@@ -1323,7 +1343,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func startPipelineIfReady() {
-        guard pipeline == nil, !pipelineStarting, !enrolling, !setupOpen, errorText == nil, micGranted,
+        guard pipeline == nil, !pipelineStarting, !enrolling, !setupOpen || setupTrying, errorText == nil, micGranted,
               Permissions.accessibilityGranted(prompt: false) else { return }
         pipelineStarting = true
         overlay.showHUD("loading speech model…", duration: .seconds(3))
@@ -1365,8 +1385,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 p.onLookChange = { [weak self] look, change in self?.saveLook(look, for: change) }
                 p.onNotice = { PipelineLog.info("notice: \($0)") }
                 p.onError = { [weak self] message in self?.errorText = message; self?.refresh() }
+                p.onCommandRun = { [weak self] actions in self?.setupAssistant?.commandRan(actions) }
+                p.tryItOnly = setupOpen
                 try await p.start()
                 pipeline = p
+                p.tryItOnly = setupOpen   // the assistant may have opened or closed while it started
                 holdListeningForSetup()
                 PipelineLog.info("intent backend: \(Self.backendName(builtBackend))")
                 if config.effectiveBackend != builtBackend { switchPipelineBackend(p) }
