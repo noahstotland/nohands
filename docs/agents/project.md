@@ -97,7 +97,7 @@ Extra security-review checks on top of OWASP and "no secrets in repo".
 - The config file may hold an API key: it is read with a permissions warning and never written back with the key in plain text to a new location.
 - The Ollama URL is validated to loopback over `http` only; any change to `ollamaURL` handling keeps that check.
 - Model output is untrusted: actions from Claude or the local model go through the intent schema and the task guards before anything is typed, clicked or opened. No new action type bypasses the decoder or the guards.
-- Synthesized keyboard and mouse events only act on the frontmost app the user targeted; never add a global key or mouse hook that captures input from other apps.
+- Synthesized keyboard and mouse events only act on the frontmost app the user targeted; never add a global key or mouse hook that captures input from other apps. Skills may act on apps that are not in front (AppleScript, EventKit): each declares a consequence class, runs only through `SkillRunner` behind `SkillGuard`, and needs its own macOS grant (Automation for each app it scripts).
 
 ## Docs
 
