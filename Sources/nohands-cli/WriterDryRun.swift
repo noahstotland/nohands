@@ -2,14 +2,15 @@ import Foundation
 import NoHandsCore
 import NoHandsMac
 
-/// `nohands-cli write-dry-run "<utterance>" --contacts <file> [--thread <file>] [--model ID] [--app NAME] [--answer "<reply>"]`:
+/// `nohands-cli write-dry-run "<utterance>" --contacts <file> [--thread <file>] [--results <file>] [--model ID] [--app NAME] [--answer "<reply>"]`:
 /// the real local router and the real writer flow (`WriterFlow`) on the local model, with Contacts and the Messages
 /// thread read from fixture files. Prints the route, the resolved recipient, the draft and the timings. Sends nothing,
-/// opens nothing, types nothing: Messages is a fake that refuses to send, and the draft card answers "cancel".
+/// opens nothing, types nothing: Messages is a fake that refuses to send, and the draft card answers "cancel". A chain
+/// (L4) runs too: its reads answer from `--results`, every other step prints the call it would make.
 @MainActor func writerDryRun(_ rest: [String]) async throws -> Int32 {
     guard let utterance = rest.first else { usage() }
     var args = Array(rest.dropFirst())
-    var contactsFile: String?, threadFile: String?, model: String?, answer: String?, app = "Finder"
+    var contactsFile: String?, threadFile: String?, resultsFile: String?, model: String?, answer: String?, app = "Finder"
     while !args.isEmpty {
         let flag = args.removeFirst()
         guard !args.isEmpty else { usage() }
@@ -17,6 +18,7 @@ import NoHandsMac
         switch flag {
         case "--contacts": contactsFile = value
         case "--thread": threadFile = value
+        case "--results": resultsFile = value
         case "--model": model = value
         case "--answer": answer = value
         case "--app": app = value
@@ -26,32 +28,52 @@ import NoHandsMac
     guard let contactsFile else { fail("error: --contacts <file> is required") }
     let people = try JSONDecoder().decode([DryContact].self, from: Data(contentsOf: URL(fileURLWithPath: contactsFile)))
     let thread = try threadFile.map { try JSONDecoder().decode(DryThread.self, from: Data(contentsOf: URL(fileURLWithPath: $0))) }
+    let results = try resultsFile.map { try JSONDecoder().decode([String: DryResult].self, from: Data(contentsOf: URL(fileURLWithPath: $0))) } ?? [:]
 
     // Defaults only, never the user's config file: the local backend, so nothing leaves the Mac.
     var config = try AppConfig.load(from: nil, environment: [:])
     config.intentBackend = .local
     if let model { config.localModel = model }
     let card = DryCard()
-    let registry = SkillRegistry([
+    // Every other skill is a stub: a read answers from `--results`, anything else prints what it would do.
+    let fixed: [any SkillExecuting] = [
         ContactsFind(reader: DryContacts(records: people.enumerated().map { $0.1.record(id: "c\($0.0)") })),
         MessagesOpenThread(app: DryMessages()),
         DryReadThread(thread: thread),
         DrySend(),
-    ])
+    ]
+    let registry = SkillRegistry(fixed + SkillCatalog.all.map { DryStep(skill: $0.name, result: results[$0.name]) })
     let skills = SkillRunner(registry: registry, grants: DryGrants(), policy: config.skillPolicy)
 
     let speechEnd = ContinuousClock.now
     let request = RouterRequest(say: utterance, app: app, grammar: CommandGrammar(), frontmost: nil)
-    let step = RouterStep.from(try request.decode(try await OllamaPromptRunner(config: config).run(request.prompt)))
+    var step = RouterStep.from(try request.decode(try await OllamaPromptRunner(config: config).run(request.prompt)))
+    if step == .planChain {
+        print("route    chain: planning")
+        step = RouterStep.from(try request.decodePlan(try await OllamaPromptRunner(config: config).run(request.planPrompt)))
+    }
     let routed = ContinuousClock.now
     print("model    \(config.resolvedLocalModel)")
-    print("route    \(step)")
+    if case .runChain(let chain) = step {
+        for (n, s) in chain.steps.enumerated() {
+            let said = s.literal.strings.sorted { $0.key < $1.key }.map { "\($0.key)=\"\($0.value)\"" }
+            let refs = s.references.sorted { $0.key < $1.key }.map { "\($0.key)=<step \($0.value)>" }
+            print("step \(n + 1)   \(s.skill) \((said + refs).joined(separator: " "))")
+        }
+    } else {
+        print("route    \(step)")
+    }
     print("router   \(ms(speechEnd.duration(to: routed))) ms")
     let flow = WriterFlow(skills: skills, card: card, writer: PromptRunners.writer(config: config),
                           ask: { line in print("asks     \(line)"); if let answer { print("answer   \(answer)") }; return answer },
                           type: { text in print("would type: \(text)"); return nil })
     let outcome: WriterFlow.Outcome
     switch step {
+    case .runChain(let chain):
+        let chainFlow = ChainFlow(skills: skills, card: card, filler: OllamaPromptRunner(config: config), writer: { flow },
+                                  ask: { line in print("asks     \(line)"); if let answer { print("answer   \(answer)") }; return answer })
+        outcome = await chainFlow.run(chain, request: utterance)
+        print("chain    \(ms(speechEnd.duration(to: .now))) ms to the end")
     case .write(let body, let wording, let call):
         outcome = await flow.run(request: utterance, body: body, wording: wording, call: call)
     case .runSkill(let call) where Writer.needsRecipient(call):
@@ -142,5 +164,42 @@ private struct DryContacts: ContactReading {
         sentTo = SkillDraft(skill: draft.skill, recipient: to, text: draft.text, field: draft.field)
         countdown = sendAfter
         return .cancel
+    }
+}
+
+/// One read's result for a chain dry run: `{"text": …}`, `{"list": […]}`, `{"turns": [{"speaker", "text"}]}`, or
+/// `{"files": ["/path", …]}` for `files.find` (one file is found, several ask which).
+private struct DryResult: Decodable {
+    var text: String?
+    var list: [String]?
+    var turns: [SkillTurn]?
+    var files: [String]?
+
+    var result: SkillResult {
+        if let files {
+            let found = files.map { SkillCandidate(id: $0, label: ($0 as NSString).lastPathComponent) }
+            return found.count == 1 ? .value(.candidates(found), line: "found \(found[0].label)") : .needsChoice(FileFind.whichLine, options: found)
+        }
+        if let turns { return .value(.turns(turns), line: "read \(turns.count) messages") }
+        if let list { return .value(.list(list), line: "found \(list.count)") }
+        return .value(.text(text ?? ""), line: "read")
+    }
+}
+
+/// Any other skill in a dry run: a read answers from the fixture; a write prints the call and runs nothing.
+@MainActor private final class DryStep: SkillExecuting {
+    let skill: String
+    let grants: [SkillGrant] = []
+    let result: DryResult?
+    init(skill: String, result: DryResult?) { self.skill = skill; self.result = result }
+    func effect(of call: SkillCall) -> SkillEffect? { SkillEffect(skill: skill, container: "dry run") }
+    func run(_ cleared: ClearedSkillCall) async -> SkillResult {
+        let fields = cleared.call.strings.sorted { $0.key < $1.key }.map { "\($0.key)=\"\($0.value.prefix(120))\"" }.joined(separator: " ")
+        if let result {
+            print("reads    \(skill) \(fields)")
+            return result.result
+        }
+        print("would run \(skill) \(fields)")
+        return .done("dry run: \(skill) not run")
     }
 }
