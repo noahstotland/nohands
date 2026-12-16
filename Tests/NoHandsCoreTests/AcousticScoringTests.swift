@@ -124,3 +124,39 @@ private let names = ["Pricing", "Sign in", "pricing", "Contact our sales team ab
         #expect(config.acousticScoring == scoring && config.acousticMargin == margin && config.acousticRunnerUpMargin == runnerUp, "\(name)")
     }
 }
+
+/// The retune (P3): a setting replaces only what the accept rule accepts under it, and the recommendation never buys
+/// correct files with more wrong commands or false accepts.
+@Test func acousticSweepRecommendsOnlyASettingNoWorseThanScoringOff() {
+    // 10 frames. "save" scores 1 a frame above the transcript "Say."; "safe mode" (does something else) is close behind
+    // only with a large token bonus.
+    let save = AcousticCandidate(text: "save", source: .command, outcome: "save", refused: false)
+    let safe = AcousticCandidate(text: "safe mode", source: .command, outcome: "safe", refused: false)
+    let said = AcousticSweep.Utterance(heard: "Say.", transcript: AcousticScore(raw: -30, tokens: 1),
+                                       candidates: [(save, AcousticScore(raw: -20, tokens: 1)), (safe, AcousticScore(raw: -48, tokens: 5))],
+                                       frames: 10, taskRunning: true)
+    let file = AcousticSweep.File(expect: .command, short: true, heard: ["Say."], scored: [said])
+    let strict = AcousticSetting(transcript: 2, runnerUp: 0.2, tokenBonus: 6)
+    let loose = AcousticSetting(transcript: 0, runnerUp: 0.2, tokenBonus: 6)
+    let bonusHeavy = AcousticSetting(transcript: 0, runnerUp: 0.2, tokenBonus: 8)   // "safe mode" now wins
+    #expect(AcousticSweep.heard(file, setting: nil) == ["Say."])
+    #expect(AcousticSweep.heard(file, setting: strict) == ["Say."])
+    #expect(AcousticSweep.heard(file, setting: loose) == ["save"])
+    #expect(AcousticSweep.heard(file, setting: bonusHeavy) == ["safe mode"])
+
+    // A second file whose own words are already right: "loose" makes it wrong.
+    let fine = AcousticSweep.File(expect: .command, short: false, heard: ["close tab"], scored: [
+        AcousticSweep.Utterance(heard: "close tab", transcript: AcousticScore(raw: -30, tokens: 2),
+                                candidates: [(save, AcousticScore(raw: -10, tokens: 1))], frames: 10, taskRunning: true),
+    ])
+    func verdict(_ i: Int, _ heard: [String]) -> SpeechVerdict {
+        let want = i == 0 ? "save" : "close tab"
+        return heard == [want] ? .correct : heard.first?.hasSuffix(".") == true ? .model : .wrong
+    }
+    let rows = AcousticSweep.rows([file], settings: [strict, loose, bonusHeavy], verdict: verdict)
+    #expect(rows.map(\.correct) == [0, 0, 1, 0])
+    #expect(AcousticSweep.recommend(rows, current: strict)?.setting == loose)
+    let both = AcousticSweep.rows([file, fine], settings: [strict, loose], verdict: verdict)
+    #expect(both.map(\.wrong) == [0, 0, 1])
+    #expect(AcousticSweep.recommend(both, current: strict) == nil)   // one more right, one more wrong: keep it off
+}
