@@ -12,6 +12,8 @@ private let book: [ContactRecord] = [
     ContactRecord(id: "m1", givenName: "Morgan", familyName: "Reyes"),
     ContactRecord(id: "r1", givenName: "Robert", familyName: "Lang", nickname: "Bobby"),
     ContactRecord(id: "a1", organization: "Acme Dental"),
+    ContactRecord(id: "k2", givenName: "Kieran", familyName: "Walsh"),
+    ContactRecord(id: "m2", givenName: "Mark", familyName: "Hughes"),
 ]
 
 /// Real recognizer misspellings of names find the person; a different name finds no one or only a weak match.
@@ -39,6 +41,13 @@ private let book: [ContactRecord] = [
         ("my boss", [], nil),                            // a relation is not a name (S9)
         ("", [], nil),
         ("Emily Zhang", [], nil),                        // a family name the user did not say matches no Emily
+        ("Kiran", ["k2"], "spelling"),                   // Kieran: a slip that keeps the sound
+        // Another name that only looks or sounds close asks (name-eval): a letter that adds a sound, a sounded final
+        // vowel against a consonant, a family name alone that is not exact.
+        ("Kiera", ["k2"], "weak"),
+        ("Margo", ["m2", "m1"], "weak"),                 // Mark, and Morgan one sound apart
+        ("Piran", ["k2", "n1"], "weak"),                 // Kieran by a sound, Niamh Byrne by her family name alone
+        ("Christina", ["k1"], "weak"),                   // not Christine: a sounded a for a silent e
     ]
     for (said, ids, band) in table {
         let ranked = ContactMatch.rank(said, in: book)

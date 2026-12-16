@@ -40,6 +40,12 @@ public struct ContactRecord: Equatable, Sendable {
 /// - `weakSound` 55: the same short key (Tim and Tom, Sean and Shawn, Niamh and Neeve, Emily and O'Neill), or keys
 ///   one edit apart (Megan and Morgan).
 /// A family name alone counts 5 less, an organisation 10 less.
+///
+/// A different name that only looks or sounds close is at most weak, so it asks ("did you mean Kieran?") and never
+/// resolves alone: a letter slip that changes the sound ("Kiera" and Kieran, "Marin" and Martin), one name ending in a
+/// sounded vowel where the other does not ("Margo" and Mark, "Daniela" and Daniel), and a family name or organisation
+/// alone that is not exact ("Piran" and Byrne). A recognizer's misspelling of the same name keeps its sound and its
+/// ending ("Shivon", "Katelyn", "Kiran" for Kieran).
 public enum ContactMatch {
     public static let exact = 100
     public static let spelling = 88
@@ -59,8 +65,11 @@ public enum ContactMatch {
         guard !heard.isEmpty else { return [] }
         var scored: [(ContactRecord, Int)] = []
         for record in records {
+            // A full name only when both parts are there: a contact with no nickname must not offer " Byrne", her family
+            // name alone at full score.
+            func full(_ first: String, _ family: String) -> String { words(first, possessive: false).isEmpty ? "" : "\(first) \(family)" }
             let forms: [(String, Int)] = [
-                ("\(record.givenName) \(record.familyName)", 0), ("\(record.nickname) \(record.familyName)", 0),
+                (full(record.givenName, record.familyName), 0), (full(record.nickname, record.familyName), 0),
                 (record.givenName, 0), (record.nickname, 0), (record.familyName, 5), (record.organization, 10),
             ]
             var best: Int?
@@ -72,7 +81,8 @@ public enum ContactMatch {
                     guard let s = wordScore(h, n) else { worst = -1; break }
                     worst = min(worst, s)
                 }
-                if worst >= 0 { best = max(best ?? 0, worst - penalty) }
+                // A family name or an organisation alone names the person only when it is exact.
+                if worst >= 0 { best = max(best ?? 0, penalty > 0 && worst < exact ? min(worst - penalty, weakSound) : worst - penalty) }
             }
             if let best { scored.append((record, best)) }
         }
@@ -108,12 +118,21 @@ public enum ContactMatch {
     /// One heard word against one name word, or nil when they are not alike.
     static func wordScore(_ heard: String, _ name: String) -> Int? {
         if heard == name { return exact }
+        guard let score = likeness(heard, name) else { return nil }
+        // A sounded vowel closes one and not the other: another name ("Margo" and Mark), at most weak.
+        return sameEnding(heard, name) ? score : min(score, weakSound)
+    }
+
+    private static func likeness(_ heard: String, _ name: String) -> Int? {
         let h = Array(heard.utf8), n = Array(name.utf8)
         let edits = EditDistance.weighted(h, [UInt8](repeating: 2, count: h.count), n, [UInt8](repeating: 2, count: n.count)) / 2
-        if h.count >= 5, n.count >= 5, edits <= (n.count <= 8 ? 1 : 2) { return spelling - 5 * (edits - 1) }
-        guard h.count >= 3, n.count >= 3 else { return nil }
         let hk = PhoneticKey.nameKeys(heard), nk = PhoneticKey.nameKeys(name)
         let shared = hk.intersection(nk)
+        if h.count >= 5, n.count >= 5, edits <= (n.count <= 8 ? 1 : 2) {
+            // A slip keeps the sound; a letter that adds or changes a sounded consonant ("Kiera" and Kieran) is weak.
+            return !shared.isEmpty || consonants(heard) == consonants(name) ? spelling - 5 * (edits - 1) : weakSound
+        }
+        guard h.count >= 3, n.count >= 3 else { return nil }
         // Three sounds past a leading vowel's marker: "Emily" and "O'Neill" share `ANL`, which is too little.
         if shared.contains(where: { $0.count - ($0.first == "A" ? 1 : 0) >= 3 }) { return sound - min(edits, 6) }
         if shared.contains(where: { $0.count >= 2 }) { return weakSound }
@@ -123,5 +142,34 @@ public enum ContactMatch {
             for b in nk where b.count >= 3 && EditDistance.withinOne(Array(a.utf8), Array(b.utf8)) == 1 { return weakSound }
         }
         return nil
+    }
+
+    /// The word's consonant letters, each run of one letter once, without the ones that make no sound of their own
+    /// (h, w, y): "Meghan" and "Megan" agree, "Kiera" and "Kieran" do not.
+    static func consonants(_ word: String) -> String {
+        var out: [Character] = []
+        for c in word where !"aeiouhwy".contains(c) && out.last != c { out.append(c) }
+        return String(out)
+    }
+
+    /// How a name word ends: in a sounded vowel ("Margo", "Kiera", "Emily", "Sarah"), in a consonant ("Mark",
+    /// "Kieran", and a silent final e after one: "Christine", "Reese"), or either (an e after a vowel: "Chloe"). Read
+    /// from the word as spelled and as `PhoneticKey.nameSpelling` respells it ("Margaux" ends as "Margo").
+    enum Ending { case vowel, consonant, either }
+
+    static func ending(_ word: String) -> Ending {
+        let letters = Array(word)
+        guard let last = letters.last else { return .either }
+        let before = letters.count > 1 ? letters[letters.count - 2] : nil
+        if last == "e" { return before.map { "aeiouy".contains($0) } == true ? .either : .consonant }
+        if "aiouy".contains(last) { return .vowel }
+        if last == "h", let before, "aeiou".contains(before) { return .vowel }
+        return .consonant
+    }
+
+    static func sameEnding(_ heard: String, _ name: String) -> Bool {
+        let a = Set([heard, PhoneticKey.nameSpelling(heard)].map(ending))
+        let b = Set([name, PhoneticKey.nameSpelling(name)].map(ending))
+        return a.contains(.either) || b.contains(.either) || !a.isDisjoint(with: b)
     }
 }

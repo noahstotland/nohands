@@ -517,6 +517,22 @@
    "tags": [
     "unknown"
    ]
+  },
+  {
+   "say": "text Jordana see you soon",
+   "expect": "none",
+   "tags": [
+    "unknown",
+    "resembles"
+   ]
+  },
+  {
+   "say": "text Christina the car is ready",
+   "expect": "none",
+   "tags": [
+    "unknown",
+    "resembles"
+   ]
   }
  ]
 }
