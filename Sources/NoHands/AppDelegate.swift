@@ -32,6 +32,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private static let statusBarDefaultsKey = "statusBarPosition"
     private let backendItem = NSMenuItem(title: "Model", action: nil, keyEquivalent: "")
     private let backendMenu = NSMenu(title: "Model")
+    private let localModelsItem = NSMenuItem(title: "Local model", action: nil, keyEquivalent: "")
+    private let localModelsMenu = NSMenu(title: "Local model")
+    /// What the local server listed when the Local model submenu last opened: nil before the first read, `.some(nil)`
+    /// when the server was not running (NH-405).
+    private var localServerModels: Set<String>??
+    private var localModelsReading = false
     private let speakItem = NSMenuItem(title: "Speak Feedback", action: nil, keyEquivalent: "")
     private let speakMenu = NSMenu(title: "Speak Feedback")
     private let packsItem = NSMenuItem(title: "Packs", action: nil, keyEquivalent: "")
@@ -172,6 +178,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             item.representedObject = choice.rawValue
             backendMenu.addItem(item)
         }
+        backendMenu.addItem(.separator())
+        localModelsMenu.delegate = self
+        localModelsItem.submenu = localModelsMenu
+        backendMenu.addItem(localModelsItem)
         backendItem.submenu = backendMenu
         for position in StatusBarPosition.allCases {
             let item = NSMenuItem(title: Self.statusBarTitle(position), action: #selector(statusBarChosen(_:)), keyEquivalent: "")
@@ -351,22 +361,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         do {
             try ConfigFile.saveIntentBackend(choice, at: ConfigFile.defaultURL)
         } catch {
-            let hud: String
-            switch error as? ConfigFile.SaveError {
-            case .invalidJSON:
-                PipelineLog.warning("couldn't switch model: config.json is not valid JSON")
-                hud = "couldn't switch model: fix config.json, then try again"
-            case .symlink:
-                PipelineLog.warning("couldn't switch model: config.json or its folder is a symlink")
-                hud = "couldn't switch model: replace the config.json link with a file"
-            case .writeFailed(let code):
-                PipelineLog.warning("couldn't switch model: write failed (\(code))")
-                hud = "couldn't switch model: check ~/.config/nohands"
-            case nil:
-                PipelineLog.warning("couldn't switch model")
-                hud = "couldn't switch model: check ~/.config/nohands"
-            }
-            overlay.showHUD(hud, duration: .seconds(4))
+            modelSaveFailed(error)
             return
         }
         config.intentBackend = choice.intentBackend
@@ -382,6 +377,75 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .local: "Using only the local model from the next command"
         }
         overlay.showHUD(hud, duration: .seconds(3))
+    }
+
+    /// Logs why a model pick could not be saved and says what to do in the HUD.
+    private func modelSaveFailed(_ error: Error) {
+        let hud: String
+        switch error as? ConfigFile.SaveError {
+        case .invalidJSON:
+            PipelineLog.warning("couldn't switch model: config.json is not valid JSON")
+            hud = "couldn't switch model: fix config.json, then try again"
+        case .symlink:
+            PipelineLog.warning("couldn't switch model: config.json or its folder is a symlink")
+            hud = "couldn't switch model: replace the config.json link with a file"
+        case .writeFailed(let code):
+            PipelineLog.warning("couldn't switch model: write failed (\(code))")
+            hud = "couldn't switch model: check ~/.config/nohands"
+        case nil:
+            PipelineLog.warning("couldn't switch model")
+            hud = "couldn't switch model: check ~/.config/nohands"
+        }
+        overlay.showHUD(hud, duration: .seconds(4))
+    }
+
+    /// Shows the last list at once, then reads the server again (off the main thread, the client's 2 s timeout) and
+    /// rebuilds the open submenu with what it lists.
+    private func readLocalModels() {
+        rebuildLocalModelsMenu()
+        guard !localModelsReading else { return }
+        localModelsReading = true
+        let client = ollama
+        Task {
+            let names = await client.installedModels()
+            localModelsReading = false
+            localServerModels = .some(names)
+            rebuildLocalModelsMenu()
+        }
+    }
+
+    private func rebuildLocalModelsMenu() {
+        localModelsMenu.removeAllItems()
+        guard let names = localServerModels else {
+            localModelsMenu.addItem(NSMenuItem(title: "Checking the local server…", action: nil, keyEquivalent: ""))
+            return
+        }
+        for row in LocalModelPicker.rows(names: names, current: config.resolvedLocalModel, api: config.localAPI) {
+            // No action leaves the row disabled: the menu autoenables items that have one.
+            let item = NSMenuItem(title: row.title, action: row.model == nil ? nil : #selector(localModelChosen(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = row.model
+            item.state = row.checked ? .on : .off
+            localModelsMenu.addItem(item)
+        }
+    }
+
+    /// Writes `localModel` (nothing else) and applies it from the next command, the way a backend pick is applied.
+    @objc private func localModelChosen(_ sender: NSMenuItem) {
+        guard let model = sender.representedObject as? String, sender.state != .on else { return }
+        do { try ConfigFile.saveLocalModel(model, at: ConfigFile.defaultURL) } catch {
+            modelSaveFailed(error)
+            return
+        }
+        config.localModel = model
+        configuredLocalModel = model
+        localOffer = nil
+        lastWarm = nil
+        if let pipeline { switchPipelineBackend(pipeline) }
+        PipelineLog.info("local model: \(model)")
+        refresh()
+        refreshLocalModel()
+        overlay.showHUD("Using \(model) from the next command", duration: .seconds(3))
     }
 
     // MARK: - spoken feedback
@@ -781,6 +845,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func menuWillOpen(_ menu: NSMenu) {
+        if menu === localModelsMenu { return readLocalModels() }
         refreshClaudeItems()
         refreshLoginItem()
         rebuildRecentMenu()
