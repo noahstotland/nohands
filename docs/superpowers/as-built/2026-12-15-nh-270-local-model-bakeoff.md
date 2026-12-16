@@ -82,7 +82,8 @@ reloading the MLX runner. NoHands keeps one model loaded, so this is not the app
   `think` field, so a Qwen3.5 default would have reasoned on every command.
 - **Cost, router fixtures, no `think` field:** `qwen3.5:9b` 126/168 (75%, against 84% with thinking off), p50 5460 ms,
   p95 31241 ms, 10 calls past the 30 s `localLlmDeadlineMs`; `qwen3:8b` 133/168 (79%, the same), p50 4891 ms,
-  p95 19564 ms, 4 timeouts. Thinking buys nothing here and costs 5 to 15 times the time.
+  p95 19564 ms, 4 timeouts. On the writer fixtures `qwen3.5:9b` with thinking timed out on the first 4 of 4 cases
+  (30 s each; the run was stopped there). Thinking buys nothing here and costs 5 to 15 times the time.
 - **It can break the JSON:** a probe with a two-field schema got `{"skill": "messages.send", "recipient": "mom”, " }`
   from `qwen3:8b` with thinking on (not valid JSON), and the same answer cleanly with `think: false`.
 - **How to turn it off:** `"think": false` in the `/api/chat` body. A model without thinking (`qwen2.5`) accepts
