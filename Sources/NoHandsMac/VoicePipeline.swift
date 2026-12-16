@@ -74,6 +74,8 @@ import NoHandsCore
     private let ax: any ElementProviding
     /// Where each command that ran is recorded for the View Logs window; nil records nothing.
     private let commandLog: CommandLogStore?
+    /// Watches the commands the command log gets for corrections (NH-267); off unless `correctionLog`.
+    private let corrections: CorrectionLogStore?
     /// Saved routes (NH-46), handed to every runner this pipeline builds; "forget all routes" clears it.
     private let routes: (any RouteStoring)?
     /// Which model a task is attributed to in the log. The app sets it when it builds or switches the resolver.
@@ -357,8 +359,10 @@ import NoHandsCore
     public init(config: AppConfig, transcriber: any Transcribing, resolver: (any IntentResolving)?,
                 executor: ActionExecutor, overlay: any OverlayPresenting, ax: any ElementProviding = AXQuery(),
                 observer: ScreenObserver? = nil, taskRunner: TaskRunner? = nil, harness: (any DesktopHarness)? = nil,
-                commandLog: CommandLogStore? = nil, routes: (any RouteStoring)? = nil) {
+                commandLog: CommandLogStore? = nil, routes: (any RouteStoring)? = nil,
+                corrections: CorrectionLogStore? = nil) {
         self.config = config
+        self.corrections = corrections
         self.speakLevel = config.speakFeedback
         self.commandLog = commandLog
         self.routes = routes
@@ -1684,6 +1688,7 @@ import NoHandsCore
 
     private func recordCommand(_ entry: CommandLogEntry) {
         commandLog?.append(entry)
+        corrections?.observe(entry)
     }
 
     /// Keeps a grammar command in the recent memory (NH-235): its words (not when they are text it typed), what ran
@@ -1705,7 +1710,7 @@ import NoHandsCore
     /// The file write is not awaited.
     private func recordTask(_ pending: PendingTask, runner: TaskRunner, outcome: TaskOutcome,
                             kind: CommandLogEntry.Resolver, began: Date, durationMs: Int, usage: [ClaudeUsage]) {
-        guard let commandLog else { return }
+        guard commandLog != nil || corrections != nil else { return }
         let ended: CommandLogEntry.Outcome
         switch outcome {
         case .done: ended = .done
@@ -1713,9 +1718,8 @@ import NoHandsCore
         case .ignored: ended = .ignored("")
         case .stopped: ended = .stopped
         }
-        commandLog.append(.fromTrail(runner.currentTrail, date: began, phrase: pending.transcript, resolver: kind,
-                                     outcome: ended, durationMs: durationMs, usage: .sum(usage),
-                                     endedAt: Date()))
+        recordCommand(.fromTrail(runner.currentTrail, date: began, phrase: pending.transcript, resolver: kind,
+                                 outcome: ended, durationMs: durationMs, usage: .sum(usage), endedAt: Date()))
     }
 
     /// Why an unmatched utterance ran nothing: the LLM-off hint once, then "didn't catch that".

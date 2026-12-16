@@ -66,6 +66,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private let overlay = OverlayController()
     private let commandLog = CommandLogStore()
+    /// The opt-in corrections log (NH-267); recording follows `correctionLog`.
+    private let corrections = CorrectionLogStore()
     /// Saved routes (NH-46), read once at launch; matching and saving use the in-memory list.
     private let routeStore = RouteStore()
     /// Created on first show, so no command builds it unless the user opens the logs.
@@ -1149,6 +1151,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func bootstrap() async {
         loadConfig()
         commandLog.isRecording = config.commandLog
+        corrections.isRecording = config.correctionLog
         startAutoPacks()
         let defaults = UserDefaults.standard
         // A copy that the assistant just moved into Applications carries on from the page it stopped at.
@@ -1238,7 +1241,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                               snapshotTimeoutMs: config.agentDesktopSnapshotMs, watcher: ScreenWatcher.shared)
                 let p = VoicePipeline(config: config, transcriber: transcriber, resolver: resolver,
                                       executor: executor, overlay: overlay, ax: ax, observer: observer, harness: harness,
-                                      commandLog: commandLog, routes: routeStore)
+                                      commandLog: commandLog, routes: routeStore, corrections: corrections)
                 p.resolverKind = Self.logResolver(builtBackend)
                 p.setPacks(packSet)
                 p.speakerEmbedder = speakerEmbedder
