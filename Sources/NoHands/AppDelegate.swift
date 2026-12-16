@@ -358,6 +358,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Saves `level` to config.json (the choice survives a restart) and checks its menu row. The pipeline applies it
     /// at once; it needs no restart. If the file cannot be written the level still applies for this session.
+    /// Saves a look changed by voice (plan U3) to config.json, and keeps it for the next pipeline this session builds.
+    /// If the file cannot be written the change still applies for this session.
+    private func saveLook(_ look: Look, for change: LookChange) {
+        config.moveStepPx = look.moveStepPx
+        config.pointerGlideMs = look.pointerGlideMs
+        config.labelSize = look.labelSize
+        config.overlayOpacity = look.overlayOpacity
+        do {
+            try ConfigFile.saveLook(look, for: change, at: ConfigFile.defaultURL)
+        } catch {
+            PipelineLog.warning("couldn't save the pointer or overlay setting", detail: "\(error)")
+            overlay.showHUD("changed, but not saved: check config.json", duration: .seconds(4))
+        }
+    }
+
     private func applySpeakLevel(_ level: SpeakLevel) {
         guard level != config.speakFeedback else { return }
         config.speakFeedback = level
@@ -1317,6 +1332,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 p.setVoicePrint(voicePrint)
                 p.onStatus = { [weak self] mode, transcript in self?.apply(mode: mode, transcript: transcript) }
                 p.onSpeakLevelChange = { [weak self] level in self?.applySpeakLevel(level) }
+                p.onLookChange = { [weak self] look, change in self?.saveLook(look, for: change) }
                 p.onNotice = { PipelineLog.info("notice: \($0)") }
                 p.onError = { [weak self] message in self?.errorText = message; self?.refresh() }
                 try await p.start()

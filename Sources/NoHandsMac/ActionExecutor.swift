@@ -145,6 +145,8 @@ extension AXQuery: ElementProviding {
     func hide()
     /// A transient notice that is not about a prompt (loading, listening, an error).
     func showHUD(_ text: String, duration: Duration)
+    /// The badges' number size in points and the badges' and grid's opacity in percent (plan U3); redraws what shows.
+    func setLook(labelSize: Int, overlayOpacity: Int)
     /// The prompt's row on the board at the top of the screen: its words and how far it has got. Reporting an
     /// unknown id adds the row; reporting a known one updates it.
     func report(_ id: Int, text: String, status: PromptStatus)
@@ -165,6 +167,7 @@ extension AXQuery: ElementProviding {
 extension OverlayPresenting {
     public func showHUD(_ text: String) { showHUD(text, duration: .seconds(1.5)) }
     public func markClick(at point: CGPoint) {}
+    public func setLook(labelSize: Int, overlayOpacity: Int) {}
     public func showDraftCard(_ content: DraftCardContent) -> Bool { false }
     public func hideDraftCard() {}
     public func showAnswerPanel(_ content: AnswerPanelContent) -> Bool { false }
@@ -221,6 +224,10 @@ extension OverlayController: OverlayPresenting {
     public var onModeChange: ((Mode) -> Void)?
     /// Called when `.setSpokenFeedback` runs.
     public var onSpokenFeedbackChange: ((SpeakLevel) -> Void)?
+    /// Called when `.adjustLook` runs (plan U3).
+    public var onLookChange: ((LookChange) -> Void)?
+    /// How long the pointer glides to a target, in ms: `pointerGlideMs`, changed live by the pointer speed (plan U3).
+    public lazy var pointerGlideMs: Int = config.pointerGlideMs
     private let frontTimeout: Duration
     private let audio: any AudioOutputProbing
     private let mediaPoll: Duration
@@ -646,7 +653,7 @@ extension OverlayController: OverlayPresenting {
                     let known = checked?.element ?? knownElement(target, named: named)
                     if let refusal = pressRefusal(known, at: at, pointLike: Self.isPointLike(target, overlay: overlay.state)) { return refusal }
                     overlay.markClick(at: at)
-                    try await input.visibleClick(at: at, button: button, count: count, glideMs: config.pointerGlideMs,
+                    try await input.visibleClick(at: at, button: button, count: count, glideMs: pointerGlideMs,
                                                  holdMs: Self.clickHoldMs)
                     if usedOverlay { overlay.hide() }
                 }
@@ -669,7 +676,7 @@ extension OverlayController: OverlayPresenting {
                 case .point(let p):
                     if let refusal = heldMoveRefusal(knownElement(target, named: named), at: p,
                                                      pointLike: Self.isPointLike(target, overlay: overlay.state)) { return refusal }
-                    try await input.glide(to: p, durationMs: config.pointerGlideMs)
+                    try await input.glide(to: p, durationMs: pointerGlideMs)
                 }
             case .scroll(let direction, let amount):
                 guard (1...100).contains(amount) else { return "bad scroll amount" }
@@ -677,7 +684,7 @@ extension OverlayController: OverlayPresenting {
                 // a button is held: the move would drag). A spoken scroll stays where the user put the pointer.
                 if pressGuard != nil, !input.isHoldingButton(),
                    let inside = ScrollAim.point(pointer: input.currentMouseLocation(), window: ax.focusedWindowFrame()) {
-                    try await input.glide(to: inside, durationMs: config.pointerGlideMs)
+                    try await input.glide(to: inside, durationMs: pointerGlideMs)
                 }
                 try input.scroll(direction, lines: amount)
                 hideStaleOverlay()
@@ -699,6 +706,8 @@ extension OverlayController: OverlayPresenting {
                 onModeChange?(mode)
             case .setSpokenFeedback(let level):
                 onSpokenFeedbackChange?(level)
+            case .adjustLook(let change):
+                onLookChange?(change)
             case .openApp(let name):
                 guard ax.activate(appNamed: name) else { return "no app named \(name)" }
                 hideStaleOverlay()
@@ -1184,7 +1193,7 @@ extension OverlayController: OverlayPresenting {
             var shown = match
             shown.frame = frame
             found = shown
-            if movePointer { try await input.glide(to: shown.clickPoint(screens: ax.screenRectsCG()), durationMs: config.pointerGlideMs) }
+            if movePointer { try await input.glide(to: shown.clickPoint(screens: ax.screenRectsCG()), durationMs: pointerGlideMs) }
             return nil
         }
         if let harness, let m = await harness.find(app: ax.frontmostAppName(), surface: nil, name: words) {

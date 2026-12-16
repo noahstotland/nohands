@@ -61,6 +61,12 @@ public enum ConfigFile {
         try save(at: url, keepMode: true) { try SpeakMenu.merged(existing: $0, level: level) }
     }
 
+    /// Sets the keys a spoken look change touches (plan U3, `Look.keys(for:)`) in the file at `url`, keeping every other
+    /// key. Same steps and refusals as `saveIntentBackend`.
+    public static func saveLook(_ look: Look, for change: LookChange, at url: URL) throws {
+        try save(at: url, keepMode: true) { try look.merged(existing: $0, for: change) }
+    }
+
     /// Sets `commandLog` in the file at `url`, keeping every other key (see `CommandLogMenu.merged`). Same steps and
     /// refusals as `saveIntentBackend`.
     public static func saveCommandLog(_ on: Bool, at url: URL) throws {
