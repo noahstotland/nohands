@@ -209,6 +209,16 @@ public struct ScreenObserver: Sendable {
         return (observation, labels)
     }
 
+    /// The focused text area or field's text for the agent harness's element list (plan V5): withheld under secure
+    /// input or a focused password field (`ConversationPicture.secretFocus`, the picture rule), nil when no text has
+    /// focus. `AXQuery.focusedText` refuses a password field on its own too, so a focus that moved since `observation`
+    /// still reads nothing secret. Call off the main actor: it makes Accessibility calls.
+    public func focusRead(observation: ScreenObservation, secureInput: Bool) -> FocusRead? {
+        if let why = ConversationPicture.secretFocus(observation: observation, secureInput: secureInput) { return .withheld(why) }
+        guard ax.isTextFocused(), let text = ax.focusedText() else { return nil }
+        return .text(text.value, caret: text.selection.location)
+    }
+
     /// The usual element cap.
     public var elementCap: Int { maxElements }
 
