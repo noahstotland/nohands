@@ -26,7 +26,7 @@ private func json(_ data: Data) -> [String: Any] { (try? JSONSerialization.jsonO
         #expect((body["cache_control"] as? [String: Any])?["type"] as? String == "ephemeral")       // the growing tail
         #expect(system.count == 1 && system[0]["cache_control"] != nil)                              // tools + system
         #expect(!String(decoding: try! JSONSerialization.data(withJSONObject: body["messages"]!), as: UTF8.self).contains("cache_control"))
-        #expect(tools.map { $0["name"] as? String } == ["act", "done", "stuck", "ask_user"])
+        #expect(tools.map { $0["name"] as? String } == ["act", "done", "stuck", "ask_user", "answer"])
         #expect(tools.allSatisfy { $0["eager_input_streaming"] as? Bool == true && $0["strict"] == nil })
         let act = tools[0]["input_schema"] as? [String: Any] ?? [:]
         #expect((act["properties"] as? [String: Any])?["expect"] != nil && act["required"] as? [String] == ["kind"])

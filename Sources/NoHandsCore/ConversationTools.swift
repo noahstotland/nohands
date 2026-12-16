@@ -1,9 +1,10 @@
 import Foundation
 
 /// The conversation loop's tools (NH-206): `act` runs one action in the existing action shape; `done`, `stuck` and
-/// `ask_user` are the classic statuses. Fixed for every task, so they stay in the cached prefix across tasks.
+/// `ask_user` are the classic statuses; `answer` (plan C6) ends a question with the answer panel. Fixed for every task,
+/// so they stay in the cached prefix across tasks.
 public enum ConversationTools {
-    public static let act = "act", done = "done", stuck = "stuck", askUser = "ask_user"
+    public static let act = "act", done = "done", stuck = "stuck", askUser = "ask_user", answer = "answer"
 
     /// The tool list, in a fixed order. No `strict` (the action object has more optional fields than strict mode
     /// documents, and the decoder checks every input); `eager_input_streaming` so inputs stream as they are written.
@@ -16,6 +17,10 @@ public enum ConversationTools {
              textSchema("reason", "One short sentence for the user: why.")),
         tool(askUser, "Two or more things on the screen match the goal and nothing says which one: ask the user to choose.",
              textSchema("question", "One short question that names the choices.")),
+        tool(answer, "The request is a question: answer it from what the screen, the Read: lines and the tool results show. "
+             + "Ends the task and shows the answer on a panel. Call it alone, after any act calls that read what you need.",
+             textSchema("text", "The answer for the user, one to three short sentences, plain text; say plainly when "
+                        + "what you read does not say.")),
     ])
 
     private static func tool(_ name: String, _ description: String, _ schema: OrderedJSON) -> OrderedJSON {
@@ -66,19 +71,22 @@ public enum ConversationCall: Equatable, Sendable {
     case done(String)
     case stuck(String)
     case ask(String)
+    /// The answer for the panel, cut only at `answerLimit` (the panel cuts it to fit).
+    case answer(String)
     case rejected(String)
 
     static let textLimit = 200
+    static let answerLimit = 4000
 
     /// `input` is the call's raw JSON text.
     public static func decode(name: String, input: String) -> ConversationCall {
         guard let object = (try? JSONSerialization.jsonObject(with: Data(input.utf8))) as? [String: Any] else {
             return .rejected("input was not a JSON object")
         }
-        func text(_ key: String) -> String? {
+        func text(_ key: String, limit: Int = textLimit) -> String? {
             guard let s = object[key] as? String else { return nil }
             let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
-            return t.isEmpty ? nil : String(t.prefix(textLimit))
+            return t.isEmpty ? nil : String(t.prefix(limit))
         }
         switch name {
         case ConversationTools.act:
@@ -98,6 +106,9 @@ public enum ConversationCall: Equatable, Sendable {
         case ConversationTools.askUser:
             guard let q = text("question") else { return .rejected("ask_user needs a question") }
             return .ask(q)
+        case ConversationTools.answer:
+            guard let a = text("text", limit: answerLimit) else { return .rejected("answer needs text") }
+            return .answer(a)
         default: return .rejected("unknown tool")
         }
     }
@@ -129,7 +140,7 @@ public enum ConversationPrompt {
         if let t = slice(transcriptStart, transcriptEnd) { parts.append(t) }
         if let c = slice(catalogStart, catalogEnd) { parts.append("Each act call has a \"kind\":\n" + c) }
         if let g = slice(guidanceStart, guidanceEnd) { parts.append(g) }
-        if let r = slice(rulesStart, nil) { parts.append(r) }
+        if let r = slice(rulesStart, nil) { parts.append(r.replacingOccurrences(of: IntentSchema.ignoreRule, with: answerRule)) }
         parts += [usersWords, IntentSchema.tabKindsRule]
         if harness == .agentDesktop { parts.append(IntentSchema.harnessRules) }
         parts.append(pictureRules)
@@ -154,10 +165,21 @@ public enum ConversationPrompt {
         - ask_user: the screen shows two or more things that match the goal and nothing in the request or this \
         conversation says which one. Ask one short question that names the choices; the answer comes back in its \
         result after "User answered:". Never ask to confirm, and never ask twice about the same choice.
+        - answer: the request is a question ("what did Emily say about Friday", "when does the store open"). Read \
+        what you need first (read_page, opening the thread), then call answer alone with the answer from what you \
+        read. It ends the task and shows the answer on a panel; it runs nothing.
         Below, "status continue" means act calls, "done" the done tool, "stuck" the stuck tool, "ask" the ask_user \
         tool, and "status ignore" with [{"kind":"ignore"}] means one act call with kind ignore and nothing else. \
         "History" means this conversation, and label numbers refer to the latest screen's element list. Every turn \
         must call at least one tool.
+        """
+
+    /// Rule 2 of the classic prompt, for the conversation: a question is answered, not ignored (plan C6). The classic
+    /// one-shot prompt keeps `IntentSchema.ignoreRule`.
+    static let answerRule = """
+        2. If the request is a question, answer it with the answer tool. If it is neither an action nor a question, or is \
+        genuinely unclear even after resolving transcript errors, say so in "intent", set status "ignore" and return \
+        [{"kind":"ignore"}]. Prefer the most plausible reading over ignoring when the transcript is merely garbled.
         """
 
     static let usersWords = """

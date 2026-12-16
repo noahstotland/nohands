@@ -133,4 +133,8 @@ private func object(_ json: String) -> [String: Any] {
     for route in RouterResult.Route.allCases { #expect(router.contains { $0.accept.contains { $0.route == route } }, "\(route)") }
     #expect(router.allSatisfy { c in c.accept.allSatisfy { $0.command.map(c.candidates.contains) ?? true } })
     #expect(compose.allSatisfy { !$0.must.isEmpty })
+    // Every answer case says what a right answer holds, and every skill named is a read.
+    guard case .answer(let answers) = try EvalFile.decode(try scripts("answer-eval.json")) else { Issue.record("answer file"); return }
+    #expect(answers.count >= 15 && answers.allSatisfy { $0.absent || !$0.must.isEmpty })
+    #expect(answers.allSatisfy { SkillCatalog.named($0.skill)?.consequence == .readsPrivate })
 }

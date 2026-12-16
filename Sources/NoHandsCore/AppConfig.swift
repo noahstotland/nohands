@@ -98,6 +98,9 @@ public struct AppConfig: Codable, Equatable, Sendable {
     /// What NoHands says out loud: `off`, `outcomes` (a task's finish line) or `all` (also questions and readings).
     /// Unlike the other keys it takes effect without a restart when the menu or a voice phrase changes it.
     public var speakFeedback: SpeakLevel = .off
+    /// Speak an answer the answer panel shows (plan C6), whatever `speakFeedback` says. A long answer is never read
+    /// out (`AnswerSpeech`); the user's speech cuts it off.
+    public var speakAnswers: Bool = false
     /// Optional attention word (up to three words). When set, command mode acts only on utterances that start
     /// with it; everything else is ignored silently. Empty means off. `load` stores it normalized, or empty when
     /// it cannot be used (more than three words, or a stop phrase).
@@ -179,7 +182,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         case maxTaskSteps, maxMediaTaskSteps, llmDeadlineMs, settleMs, settleQuietMs, maxObservedElements
         case localLlmDeadlineMs, localMaxObservedElements
         case desktopHarness, agentDesktopPath, agentDesktopTimeoutMs, agentDesktopSnapshotMs, agentDesktopHeadedFallback, agentDesktopTrace
-        case echoCancellation, speakFeedback, attentionWord, visionFallback, vocabulary, macros, followUpWindowMs, routeMemory, routeReplay, commandLog, correctionLog, messagesDatabase, recentMemory, autoPacks, submitPacks
+        case echoCancellation, speakFeedback, speakAnswers, attentionWord, visionFallback, vocabulary, macros, followUpWindowMs, routeMemory, routeReplay, commandLog, correctionLog, messagesDatabase, recentMemory, autoPacks, submitPacks
         case confirmDone, taskLoop, taskScreenshots, localTasks
         case packRegistryURL, packRegistryKey
         case partialTranscripts, shortPauseMs, endOfTurnModel
@@ -244,6 +247,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         d.commandLog = (try? c.decodeIfPresent(Bool.self, forKey: .commandLog)) ?? d.commandLog
         d.correctionLog = (try? c.decodeIfPresent(Bool.self, forKey: .correctionLog)) ?? d.correctionLog
         d.messagesDatabase = (try? c.decodeIfPresent(Bool.self, forKey: .messagesDatabase)) ?? d.messagesDatabase
+        d.speakAnswers = (try? c.decodeIfPresent(Bool.self, forKey: .speakAnswers)) ?? d.speakAnswers
         d.confirmDone = (try? c.decodeIfPresent(Bool.self, forKey: .confirmDone)) ?? d.confirmDone
         d.partialTranscripts = (try? c.decodeIfPresent(Bool.self, forKey: .partialTranscripts)) ?? d.partialTranscripts
         d.shortPauseMs = (try? c.decodeIfPresent(Int.self, forKey: .shortPauseMs)) ?? d.shortPauseMs

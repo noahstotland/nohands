@@ -19,6 +19,9 @@ import Foundation
         ("stuck", #"{"reason":"no inbox"}"#, .stuck("no inbox")),
         ("ask_user", #"{"question":"Which one?"}"#, .ask("Which one?")),
         ("ask_user", #"{"question":" "}"#, .rejected("ask_user needs a question")),
+        // An answer is not cut at the 200 characters of the other texts (plan C6).
+        ("answer", #"{"text":"\#(String(repeating: "a", count: 300))"}"#, .answer(String(repeating: "a", count: 300))),
+        ("answer", #"{"text":""}"#, .rejected("answer needs text")),
         ("rm", #"{}"#, .rejected("unknown tool")),
     ]
     for (name, input, want) in table {
@@ -41,4 +44,11 @@ import Foundation
     screen.elements.append(ObservedElement(number: 2, role: "textfield", title: "To", value: "hi there", states: ["focused"]))
     #expect(ExpectedOutcome(focusedValue: "HI").check(screen) == .met)
     #expect(ExpectedOutcome(focusedValue: "bye").check(screen) == .missed("focused field does not contain \"bye\""))
+}
+
+/// The conversation answers a question (plan C6); the classic one-shot prompt keeps its ignore rule unchanged.
+@Test func theConversationAnswersQuestionsAndTheClassicPromptIsUnchanged() {
+    let system = ConversationPrompt.system(for: .native)
+    #expect(system.contains(ConversationPrompt.answerRule) && !system.contains(IntentSchema.ignoreRule))
+    #expect(IntentSchema.systemPrompt.contains("\n" + IntentSchema.ignoreRule + "\n3. "))
 }

@@ -114,9 +114,14 @@ public enum ComposeChecks {
 
     /// Each failure as a short reason; empty when the message passes. Besides the case's own phrases, a message that
     /// starts with the user's instruction ("Type: …", "Ask Carlos whether…") fails: it would be sent as written.
+    /// The phrase appears in the text as whole words, both normalized as the router fixtures are.
+    public static func mentions(_ text: String, _ phrase: String) -> Bool {
+        (" " + RouterEval.normalize(text) + " ").contains(" " + RouterEval.normalize(phrase) + " ")
+    }
+
     public static func failures(_ text: String, for c: ComposeCase) -> [String] {
         let padded = " " + RouterEval.normalize(text) + " "
-        func has(_ phrase: String) -> Bool { padded.contains(" " + RouterEval.normalize(phrase) + " ") }
+        func has(_ phrase: String) -> Bool { mentions(text, phrase) }
         var out: [String] = []
         for any in c.must where !any.contains(where: has) { out.append("missing \(any.joined(separator: " or "))") }
         for phrase in c.mustNot where has(phrase) { out.append("has \(phrase)") }
