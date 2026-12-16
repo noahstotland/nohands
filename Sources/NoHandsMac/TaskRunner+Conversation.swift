@@ -298,8 +298,8 @@ extension TaskRunner {
                     // A results turn takes the new step number; the first turn stays as it was (step 1 carries the request).
                     if pending.results != nil {
                         // Added to the note, which may carry the user's words or a resume note the model has not seen.
-                        if pending.note?.contains(ConversationTurns.nudge) != true {
-                            pending.note = [pending.note, ConversationTurns.nudge].compactMap { $0 }.joined(separator: "\n")
+                        if pending.note?.contains(builder.nudge) != true {
+                            pending.note = [pending.note, builder.nudge].compactMap { $0 }.joined(separator: "\n")
                         }
                         pending.request.step = n + 1
                     }
@@ -308,7 +308,7 @@ extension TaskRunner {
                 convo.commit(reply: reply.content)
                 pending = PendingTurn(request: screenRequest(goal, n + 1, maxSteps, observation, picture),
                                       results: turn.toolResults(calls: reply.calls),
-                                      note: reply.calls.isEmpty ? ConversationTurns.nudge : Self.voidedNote(reply, turn))
+                                      note: reply.calls.isEmpty ? builder.nudge : Self.voidedNote(reply, turn))
                 continue
             }
             badReplies = 0
@@ -461,7 +461,7 @@ extension TaskRunner {
                     reading: for try await line in lines {
                         for event in stream.feed(line) {
                             switch event {
-                            case .call(let call): await self.handle(call, turn: turn, goal: goal, mode: mode)
+                            case .call(let call): await self.handle(call, builder: builder, turn: turn, goal: goal, mode: mode)
                             case .end(let e): end = e
                             case .failed(let status, let kind): failedEvent = (status, kind)
                             case .switched: turn.switchModels()
@@ -523,10 +523,10 @@ extension TaskRunner {
     }
 
     /// One released tool call: decoded, then run (or held, in a confirming turn) unless the batch already stopped.
-    private func handle(_ call: ToolCall, turn: ConversationTurn, goal: String, mode: Mode) async {
+    private func handle(_ call: ToolCall, builder: ConversationRequestBuilder, turn: ConversationTurn, goal: String, mode: Mode) async {
         turn.order.append(call.id)
         guard !turn.stopped else { turn.answer(call.id, ToolResult.notRun, error: true); return }
-        switch ConversationCall.decode(name: call.name, input: call.input) {
+        switch builder.decode(call) {
         case .rejected(let reason):
             let raw = call.inputIsObject ? "" : " (INVALID_JSON: \(call.input.prefix(120)))"
             turn.fail(call.id, Self.badReply + reason + raw)

@@ -35,11 +35,11 @@ private func firstTurn(goal: String, app: String, memory: [String]) -> Conversat
     #expect(AgentPrompt.system(for: .agentDesktop) == AgentPrompt.system(for: .native) + "\n\n" + AgentPrompt.desktop)
 }
 
-@Test func onlyTheSystemTextDiffersBetweenTheHarnessesAndClassicIsTheDefault() throws {
+@Test func onlyTheSystemTextAndToolsDifferBetweenTheHarnessesAndClassicIsTheDefault() throws {
     let convo = firstTurn(goal: "open mail", app: "Safari", memory: [])
     let classic = json(ConversationRequestBuilder(model: "m", effort: "low", harness: .native).body(convo))
     let agent = json(ConversationRequestBuilder(model: "m", effort: "low", harness: .native, agent: .agent).body(convo))
-    for key in Set(classic.keys).union(agent.keys) where key != "system" {
+    for key in Set(classic.keys).union(agent.keys) where key != "system" && key != "tools" {
         #expect((classic[key] as? NSObject) == (agent[key] as? NSObject), "\(key)")
     }
     // (json, harness in effect): lenient, unknown or mistyped values are classic.

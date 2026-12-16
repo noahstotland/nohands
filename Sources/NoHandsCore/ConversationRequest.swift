@@ -46,6 +46,17 @@ public struct ConversationRequestBuilder: Sendable {
         agent == .agent ? AgentPrompt.system(for: harness) : ConversationPrompt.system(for: harness)
     }
 
+    /// The harness's fixed tool list (plan A2): the classic five, or the agent's typed tools. Seam: where a tool is added.
+    public var tools: OrderedJSON { agent == .agent ? AgentTools.definitions : ConversationTools.definitions }
+
+    /// How this harness reads a tool call: the classic `ConversationCall.decode`, or `AgentTools.decode`.
+    public func decode(_ call: ToolCall) -> ConversationCall {
+        agent == .agent ? AgentTools.decode(name: call.name, input: call.input) : ConversationCall.decode(name: call.name, input: call.input)
+    }
+
+    /// The note after a reply that called no tool, naming this harness's tools.
+    public var nudge: String { agent == .agent ? ConversationTurns.agentNudge : ConversationTurns.nudge }
+
     /// The agent harness's request (plans A1, A3): its prompt, its model, its effort (always sent) and fast mode when on.
     public init(agent: AgentSettings, harness: HarnessKind) {
         self.init(model: agent.model, effort: agent.effort, harness: harness, speed: agent.speed, agent: .agent)
@@ -67,7 +78,7 @@ public struct ConversationRequestBuilder: Sendable {
                 ("text", .string(systemText)),
                 ("cache_control", ephemeral),
             ])])),
-            ("tools", ConversationTools.definitions),
+            ("tools", tools),
             ("output_config", .object([("effort", .string(effort))])),
         ] + speedField).serialized
         return Data((String(head.dropLast()) + ",\"messages\":[" + conversation.messages.joined(separator: ",") + "]}").utf8)
@@ -86,7 +97,7 @@ public struct ConversationRequestBuilder: Sendable {
                 ("text", .string(systemText)),
                 ("cache_control", ephemeral),
             ])])),
-            ("tools", ConversationTools.definitions),
+            ("tools", tools),
             ("output_config", .object([("effort", .string(effort))])),
         ] + speedField + [
             ("messages", .array([.object([("role", .string("user")), ("content", .string(Self.warmUpPlaceholder))])])),
@@ -131,6 +142,7 @@ public enum ConversationTurns {
     }
 
     public static let nudge = "Your last turn called no tool. Call act, done, stuck or ask_user."
+    public static let agentNudge = "Your last turn called no tool. Call a tool: an action, a skill, read, answer, done, stuck or ask_user."
 
     /// What the user said while the task ran (NH-227): each utterance sanitized and cut like the goal, quoted, oldest
     /// first. The newest always fits; older ones go first when they would pass `userWordsLimit`, so the note stays

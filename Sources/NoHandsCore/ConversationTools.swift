@@ -23,12 +23,12 @@ public enum ConversationTools {
                         + "what you read does not say.")),
     ])
 
-    private static func tool(_ name: String, _ description: String, _ schema: OrderedJSON) -> OrderedJSON {
+    static func tool(_ name: String, _ description: String, _ schema: OrderedJSON) -> OrderedJSON {
         .object([("name", .string(name)), ("description", .string(description)), ("input_schema", schema),
                  ("eager_input_streaming", .bool(true))])
     }
 
-    private static func textSchema(_ field: String, _ description: String) -> OrderedJSON {
+    static func textSchema(_ field: String, _ description: String) -> OrderedJSON {
         .object([
             ("type", .string("object")),
             ("properties", .object([(field, .object([("type", .string("string")), ("description", .string(description))]))])),

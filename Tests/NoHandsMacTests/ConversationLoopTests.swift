@@ -113,7 +113,10 @@ private let done = (name: "done", input: #"{"summary":"Typed both"}"#)
     for (i, (settings, cap, before, sent, line)) in table.enumerated() {
         let meter = ClaudeUsageMeter()
         if let before { meter.record(before) }
-        let claude = ScriptedClaude([.calls([typeA]), .calls([typeB]), .calls([done])], meter: meter)
+        // The agent settings come with the agent harness, so its calls are the typed tools (plan A2).
+        let typed = [(name: "type_text", input: #"{"text":"alpha"}"#), (name: "type_text", input: #"{"text":"beta"}"#)]
+        let (first, second) = settings == nil ? (typeA, typeB) : (typed[0], typed[1])
+        let claude = ScriptedClaude([.calls([first]), .calls([second]), .calls([done])], meter: meter)
         let input = FakeInput()
         let r = runner(claude, input: input, shots: nil, dailyCap: cap)
         r.agent = settings
@@ -444,4 +447,27 @@ private struct NoASR: Transcribing { func transcribe(_ samples: [Float]) async t
     #expect(live.isRunning && !live.store.isEmpty)
     r.cancel()
     #expect(!live.isRunning && live.store.isEmpty)
+}
+
+/// The agent harness's typed tools (plan A2): a batch runs in order through the same guards, stops at the first refusal
+/// with the rest `not run`, and a call that does not fit its tool is answered with its reason and runs nothing.
+@MainActor @Test func theAgentsTypedCallsRunInOrderStopAtTheFirstRefusalAndAMisfitIsAnswered() async {
+    func call(_ name: String, _ input: String) -> (name: String, input: String) { (name, input) }
+    let claude = ScriptedClaude([
+        .calls([call("type_text", #"{"text":"alpha"}"#), call("press_key", #"{"key":"q","modifiers":["command"]}"#),
+                call("type_text", #"{"text":"beta"}"#)]),
+        .calls([call("click", "{}"), call("type_text", #"{"text":"gamma"}"#)]),
+        .calls([done]),
+    ])
+    let input = FakeInput()
+    let r = runner(claude, input: input, shots: nil)
+    r.agent = AgentSettings()
+    #expect(await r.run(goal: "type alpha", mode: .command) == .done("Typed both"))
+    let bodies = await claude.bodies
+    #expect(input.calls.filter { $0.hasPrefix("type:") } == ["type:alpha"])
+    #expect(bodies[0].contains(#""name":"type_text""#) && !bodies[0].contains(#""name":"act""#))
+    #expect(bodies[1].contains(#""tool_use_id":"t1_0","content":"ok"#))
+    #expect(bodies[1].contains(#""tool_use_id":"t1_1","content":"FAILED: blocked"#))
+    #expect(bodies[1].contains(#""tool_use_id":"t1_2","content":"\#(ToolResult.notRun)","is_error":true"#))
+    #expect(bodies[2].contains("click needs number, or x and y") && bodies[2].contains(#""tool_use_id":"t2_1","content":"\#(ToolResult.notRun)""#))
 }
