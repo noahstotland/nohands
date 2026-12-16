@@ -454,7 +454,10 @@ private func writeScratchFile(_ f: ScenarioFileSetup, in dir: URL) {
 
 /// Sink readers by the `read:` feature they provide. S2, S3, S5 and S6 add theirs here and the feature's name to
 /// `AssistantBench.shipped` in the same PR.
-private let sinkReaders: [String: any SinkReading] = [AssistantFeature.readMessages.rawValue: MessagesSinkReader()]
+private let sinkReaders: [String: any SinkReading] = [
+    AssistantFeature.readMessages.rawValue: MessagesSinkReader(),
+    AssistantFeature.readMailDrafts.rawValue: MailDraftsSinkReader(),
+]
 
 /// The bench's sink settings: the `--sinks` file, else the default file when it exists, else nil. A file that exists
 /// but is not valid stops the bench.

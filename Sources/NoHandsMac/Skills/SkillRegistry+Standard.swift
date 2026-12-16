@@ -8,6 +8,11 @@ extension SkillRegistry {
             MessagesOpenThread(),
             ContactsFind(),
             MessagesReadThread(),
+            MailReadMessage(),
+            MailSearch(),
+            MailDraft(),
+            MailDraftReply(),
+            MailSendDraft(),
         ])
     }
 }
