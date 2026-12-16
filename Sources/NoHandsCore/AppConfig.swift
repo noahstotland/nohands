@@ -134,6 +134,9 @@ public struct AppConfig: Codable, Equatable, Sendable {
     public var commandLog: Bool = true
     /// Keep each correction (heard, then meant) in `~/.config/nohands/corrections.json` (NH-267). Off unless set.
     public var correctionLog: Bool = false
+    /// `messages.read_thread` reads a thread given by address from `~/Library/Messages/chat.db`, read-only, instead of
+    /// the open window (plan C1, decision D2). Needs Full Disk Access. Off unless set.
+    public var messagesDatabase: Bool = false
     /// The pack registry URL (NH-85): nil is the default registry (NH-243), `""` turns the registry off. Read through `packRegistry`.
     public var packRegistryURL: String?
     /// Base64 of the registry's 32-byte Ed25519 public key; required for any URL other than the default.
@@ -173,7 +176,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         case maxTaskSteps, maxMediaTaskSteps, llmDeadlineMs, settleMs, settleQuietMs, maxObservedElements
         case localLlmDeadlineMs, localMaxObservedElements
         case desktopHarness, agentDesktopPath, agentDesktopTimeoutMs, agentDesktopSnapshotMs, agentDesktopHeadedFallback, agentDesktopTrace
-        case echoCancellation, speakFeedback, attentionWord, visionFallback, vocabulary, macros, followUpWindowMs, routeMemory, routeReplay, commandLog, correctionLog, recentMemory, autoPacks, submitPacks
+        case echoCancellation, speakFeedback, attentionWord, visionFallback, vocabulary, macros, followUpWindowMs, routeMemory, routeReplay, commandLog, correctionLog, messagesDatabase, recentMemory, autoPacks, submitPacks
         case confirmDone, taskLoop, taskScreenshots
         case packRegistryURL, packRegistryKey
         case partialTranscripts, shortPauseMs, endOfTurnModel
@@ -237,6 +240,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         d.submitPacks = (try? c.decodeIfPresent(Bool.self, forKey: .submitPacks)) ?? d.submitPacks
         d.commandLog = (try? c.decodeIfPresent(Bool.self, forKey: .commandLog)) ?? d.commandLog
         d.correctionLog = (try? c.decodeIfPresent(Bool.self, forKey: .correctionLog)) ?? d.correctionLog
+        d.messagesDatabase = (try? c.decodeIfPresent(Bool.self, forKey: .messagesDatabase)) ?? d.messagesDatabase
         d.confirmDone = (try? c.decodeIfPresent(Bool.self, forKey: .confirmDone)) ?? d.confirmDone
         d.partialTranscripts = (try? c.decodeIfPresent(Bool.self, forKey: .partialTranscripts)) ?? d.partialTranscripts
         d.shortPauseMs = (try? c.decodeIfPresent(Int.self, forKey: .shortPauseMs)) ?? d.shortPauseMs

@@ -1,0 +1,130 @@
+{
+ "app": "Messages",
+ "elements": [
+  {
+   "depth": 2,
+   "frame": {
+    "height": 648,
+    "width": 280,
+    "x": 0,
+    "y": 52
+   },
+   "role": "AXList"
+  },
+  {
+   "depth": 3,
+   "description": "Emily & Sam, Perfect",
+   "frame": {
+    "height": 60,
+    "width": 280,
+    "x": 0,
+    "y": 60
+   },
+   "role": "AXCell"
+  },
+  {
+   "depth": 2,
+   "frame": {
+    "height": 580,
+    "width": 720,
+    "x": 280,
+    "y": 52
+   },
+   "role": "AXScrollArea"
+  },
+  {
+   "depth": 4,
+   "frame": {
+    "height": 16,
+    "width": 120,
+    "x": 580,
+    "y": 80
+   },
+   "role": "AXStaticText",
+   "value": "Yesterday 18:02"
+  },
+  {
+   "depth": 4,
+   "description": "Sam Benchley, I can bring snacks, 6:02 PM",
+   "frame": {
+    "height": 40,
+    "width": 260,
+    "x": 295,
+    "y": 100
+   },
+   "role": "AXGroup"
+  },
+  {
+   "depth": 5,
+   "frame": {
+    "height": 20,
+    "width": 240,
+    "x": 305,
+    "y": 110
+   },
+   "role": "AXStaticText",
+   "value": "I can bring snacks"
+  },
+  {
+   "depth": 4,
+   "frame": {
+    "height": 40,
+    "width": 260,
+    "x": 295,
+    "y": 150
+   },
+   "role": "AXGroup"
+  },
+  {
+   "depth": 5,
+   "frame": {
+    "height": 20,
+    "width": 240,
+    "x": 305,
+    "y": 160
+   },
+   "role": "AXStaticText",
+   "value": "who else is coming?"
+  },
+  {
+   "depth": 4,
+   "description": "Your iMessage, Perfect, 6:05 PM",
+   "frame": {
+    "height": 40,
+    "width": 225,
+    "x": 760,
+    "y": 200
+   },
+   "role": "AXGroup"
+  },
+  {
+   "depth": 5,
+   "frame": {
+    "height": 20,
+    "width": 205,
+    "x": 770,
+    "y": 210
+   },
+   "role": "AXStaticText",
+   "value": "Perfect"
+  },
+  {
+   "depth": 2,
+   "editable": true,
+   "frame": {
+    "height": 30,
+    "width": 700,
+    "x": 290,
+    "y": 650
+   },
+   "role": "AXTextArea"
+  }
+ ],
+ "window": {
+  "height": 700,
+  "width": 1000,
+  "x": 0,
+  "y": 0
+ },
+ "windowTitle": "Emily & Sam"
+}
