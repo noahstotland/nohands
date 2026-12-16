@@ -164,6 +164,20 @@ public enum AgentPrompt {
         press_key. A click with keys held is not available. The same checks judge a pixel click as any other click.
         """
 
+    /// Added for a teach request (plan U2): the agent shows, the user acts.
+    public static let teach = """
+        # Teach mode
+
+        This request asks to be taught: the user does every step with their own hands, and you never act. For each \
+        step, mark what to use with annotate (a circle or an arrow at the element's number, with a short label if it \
+        helps), then call show_step with one short sentence that says the one thing to do now, as the screen names \
+        it. Give expect when you know what the screen shows once the step is done, and do_it, the step as one screen \
+        tool call, in case the user says "do it for me". The app waits for the user and sends the fresh screen with \
+        what happened: they did it, skipped it, had it done, or said something. Then show the next step from that \
+        screen. When the last step is done, call done. Steps the user already did on screen need no showing. Teach \
+        only what the request asks.
+        """
+
     /// Added for the agent-desktop harness, whose element list comes from the accessibility tree with stable references.
     static let desktop = """
         # The agent-desktop harness

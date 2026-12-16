@@ -17,6 +17,19 @@ public enum OverlayState: Equatable, Sendable {
     }
 }
 
+/// A teach mark on screen (plan U2): drawn over everything, never taking a click or focus, and cleared when its step
+/// ends. Apart from `state`: badges and the grid can show at the same time.
+public struct ScreenMark: Equatable, Sendable {
+    public var shape: TeachMark.Shape
+    /// What it marks, CG coordinates.
+    public var frame: CGRect
+    public var label: String?
+
+    public init(shape: TeachMark.Shape, frame: CGRect, label: String? = nil) {
+        self.shape = shape; self.frame = frame; self.label = label
+    }
+}
+
 /// Pure drawing math for the overlay (all in CG, top-left-origin space).
 public enum OverlayMath {
     /// Top-left corner of the element, shifted so the badge stays fully inside `screen`.

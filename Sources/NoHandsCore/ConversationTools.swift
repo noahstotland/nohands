@@ -80,6 +80,10 @@ public enum ConversationCall: Equatable, Sendable {
     case actions([Action])
     /// A computer-tool `zoom` (plan V6): a closer look at a region of the turn's frame, in its pixels. Changes nothing.
     case zoom(CGRect)
+    /// Teach mode (plan U2): a mark on the screen. Changes nothing on the Mac.
+    case annotate(TeachMark)
+    /// Teach mode (plan U2): the step's line; the turn ends and waits for the user to do it.
+    case showStep(TeachStep)
 
     static let textLimit = 200
     static let answerLimit = 4000
