@@ -73,7 +73,7 @@ A router case gives what was said, the app in front, the near grammar commands t
 
 A field given as a string, or a list of strings, must be there and match one of them after normalizing (case, punctuation, contractions, a leading "that"); `null` means the field must be absent (a recipient the user did not name); a field left out is not checked. A command must match the candidate. `not_supported` and `ignore` are scored on the route alone.
 
-A compose case gives the request, the recipient, the thread before it (`me` is the user) and what code checks: each `must` entry appears (a list is met by any of its phrases), no `must_not` phrase appears, and the message is no longer than `max_words` (default twice the request's words, at least 15). A message that passes those is then judged by the rubric call, through the same backend, on three fixed criteria: addressed to the recipient, nothing invented, length. `--no-rubric` skips the judge. The latency figures are the writer's call only.
+A compose case gives the request, the recipient, the thread before it (`me` is the user) and what code checks on the message as the writer finishes it (an opening greeting the user's own messages do not use taken off): each `must` entry appears (a list is met by any of its phrases), no `must_not` phrase appears, and the message is no longer than `max_words` (default twice the request's words, at least 15). A message that passes those is then judged by the rubric call, through the same backend, on three fixed criteria: addressed to the recipient, nothing invented, length. `--no-rubric` skips the judge. A line ending `(waits: …)` is a draft the card would show with no countdown, waiting for "send it". The latency figures are the writer's call only.
 
 ## Task bench
 
