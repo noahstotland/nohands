@@ -366,6 +366,12 @@ footer .grow { margin-right: auto; }
           </ol>
           <p style="margin-top:10px">You only do this once. The code is open, and you can <a href="#source">build it yourself</a> instead.</p>
         </div>
+        <div class="callout" style="margin-top:18px">
+          <h3>Or install with one line</h3>
+          <p>Paste this into Terminal. It downloads the latest release, checks its SHA-256, copies NoHands into Applications and opens it. Run it again to update.</p>
+<pre>curl -fsSL https://noahstotland.github.io/nohands/install.sh | sh</pre>
+          <p style="margin-top:10px">This skips Apple’s Gatekeeper check, so there is no warning to click through: a file fetched with curl carries no quarantine flag. It relies on the SHA-256 check against the release instead, and installs nothing if that fails. <a href="install.sh">Read the script</a>.</p>
+        </div>
         <details id="source" style="margin-top:18px;border-top:1px solid var(--line)">
           <summary>Build from source</summary>
           <p style="padding-bottom:0">Needs Xcode 16 or the Swift 6 toolchain.</p>

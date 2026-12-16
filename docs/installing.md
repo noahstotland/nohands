@@ -4,6 +4,20 @@ For anyone who wants to use NoHands without building it. Back to the [README](..
 
 You need a Mac with Apple silicon (M1 or later) and macOS 14 Sonoma or later.
 
+## Install with one line
+
+Paste this into Terminal:
+
+```bash
+curl -fsSL https://noahstotland.github.io/nohands/install.sh | sh
+```
+
+It downloads the latest release, checks its SHA-256 against the one published with the release, quits NoHands if it is running, copies it into Applications and opens it. Then continue at the Setup Assistant in [step 3](#3-open-nohands). Run it again to update.
+
+This path skips Apple's Gatekeeper check: a file fetched with `curl` carries no quarantine flag, so macOS does not check the app before it opens. It relies on the SHA-256 check against the release instead, and stops without installing anything if the checksum is missing or doesn't match. You can read the script first at [install.sh](install.sh).
+
+Or install it by hand:
+
 ## 1. Download
 
 Download [NoHands.dmg](https://github.com/noahstotland/nohands/releases/latest/download/NoHands.dmg) and open it. Older versions are on the [releases page](https://github.com/noahstotland/nohands/releases).

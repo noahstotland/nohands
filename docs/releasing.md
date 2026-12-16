@@ -49,13 +49,13 @@ A Developer ID signature also keeps a user's permission grants across updates, b
    - the image opens to the drag window
    - NoHands opens with no Gatekeeper warning
    - the Setup Assistant gets through Permissions, Smart commands and Ready
-5. Upload both images to a GitHub release. They are the same file; `scripts/make-installer.sh` writes the second one:
+5. Upload both images and the checksum to a GitHub release. The images are the same file; `scripts/make-installer.sh` writes the second one and its SHA-256:
 
    ```bash
-   ~/.collective-wisdom/scripts/gh.sh release create v<version> build/NoHands-<version>.dmg build/NoHands.dmg
+   ~/.collective-wisdom/scripts/gh.sh release create v<version> build/NoHands-<version>.dmg build/NoHands.dmg build/NoHands.dmg.sha256
    ```
 
-   The website, the README and [Install NoHands](installing.md) download `releases/latest/download/NoHands.dmg`, so a release without `NoHands.dmg` breaks every Download button.
+   The website, the README and [Install NoHands](installing.md) download `releases/latest/download/NoHands.dmg`, so a release without `NoHands.dmg` breaks every Download button. The one-line installer (`docs/install.sh`) refuses to install without `NoHands.dmg.sha256`, because the checksum is the only check that path makes.
 
 ## The website
 
