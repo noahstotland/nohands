@@ -47,8 +47,9 @@ import NoHandsCore
         guard !Task.isCancelled else { stop(); return .cancel }
         guard draft.text.contains(where: { !$0.isWhitespace }) else { closeWriting(); return .cancel }
         if let open = card, open.phase == .writing, draftWait == nil {
-            // L3 opened the card while writing: the final text takes its place, and the countdown starts now.
-            card = DraftCardState(recipient: draft.recipient ?? open.recipient, text: draft.text, sendAfter: sendAfter)
+            // L3 opened the card while writing: the final text takes its place, and the countdown starts now. The card
+            // keeps the name it opened with (the contact), not the handle the call now holds.
+            card = DraftCardState(recipient: open.recipient ?? draft.recipient, text: draft.text, sendAfter: sendAfter)
         } else {
             guard !isOpen else { return .cancel }   // one card at a time
             generation += 1

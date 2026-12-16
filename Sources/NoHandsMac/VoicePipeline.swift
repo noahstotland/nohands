@@ -51,6 +51,10 @@ import NoHandsCore
     /// The model the local router asks; tests replace it. Always the loopback Ollama runner (`ollamaBaseURL` keeps
     /// the loopback check), so no request leaves the Mac on the local backend.
     var routerModel: (AppConfig) -> any PromptRunning = { OllamaPromptRunner(config: $0) }
+    /// The writer's model (L3); tests replace it. On the local backend the streaming loopback runner only.
+    var writerModel: (AppConfig) -> (any PromptRunning)? = { PromptRunners.writer(config: $0) }
+    /// The writer's question about the recipient waits here for the next utterance (`busy` hands it over).
+    let writerAnswer = SpokenAnswerWait()
     private let attention: AttentionGate
     private let transcriber: any Transcribing
     /// Acoustic scoring of short commands (NH-219), when `acousticScoring` is on.
@@ -1009,6 +1013,13 @@ import NoHandsCore
                 overlay.report(job.id, text: job.transcript, status: .done(line))
             }
             PipelineLog.utterance(trace: job.trace, transcript: job.transcript, outcome: "draft card", detail: "draft card: \(line)")
+        } else if writerAnswer.isWaiting {
+            // The writer asked which person (L3): these words answer it and are never routed as a command.
+            var reply = job.transcript
+            if case .addressed(let rest) = attention.check(reply) { reply = rest }
+            writerAnswer.give(reply)
+            overlay.report(job.id, text: job.transcript, status: .done(reply))
+            PipelineLog.utterance(trace: job.trace, transcript: job.transcript, outcome: "answer", detail: "answer")
         } else if confirming {
             // A held fixed phrase: these words are its answer and are never routed as a command. Anything but a yes
             // (an unaddressed reply with the attention word on included) drops the phrase.
@@ -1785,8 +1796,13 @@ import NoHandsCore
         case .tell(let line):
             finishRouted(pending, status: .failed(line), kind: "tell", began: began, clock: clock)
         case .write(let body, let wording, let call):
-            let status = await runWriter(body: body, wording: wording, call: call)
+            let status = await runWriter(pending, request: said, body: body, wording: wording, call: call, config: config)
             finishRouted(pending, status: status, kind: "write", began: began, clock: clock)
+        case .runSkill(let call) where Writer.needsRecipient(call):
+            // A literal send names a person: the writer's flow resolves them and shows the draft, and writes nothing.
+            let status = await runWriter(pending, request: said, body: call.text("body") ?? "", wording: "literal", call: call,
+                                         config: config)
+            finishRouted(pending, status: status, kind: "skill(\(call.name))", began: began, clock: clock)
         case .runSkill(let call):
             // The router is a model: a skill that is a guarded action (`app.quit`) needs the words a model step does.
             if let blocked = ShortcutGuard.blocked([.skill(call)], goal: said) {
@@ -1811,10 +1827,24 @@ import NoHandsCore
         return nil
     }
 
-    /// The writer seam (L3): text the user asked NoHands to compose, `write_only` or a skill whose `wording` is
-    /// `reported`. Until the writer exists it runs nothing and says so on the row.
-    private func runWriter(body: String, wording: String, call: SkillCall?) async -> PromptStatus {
-        .failed(PipelineText.writerMissing)
+    /// The writer (L3, `WriterFlow`): text the user asked NoHands to compose (`write_only`, or a skill whose `wording`
+    /// is `reported`), and any send that names a person. Runs in the task slot: a stop cancels every stage.
+    private func runWriter(_ pending: PendingTask, request: String, body: String, wording: String, call: SkillCall?,
+                           config: AppConfig) async -> PromptStatus {
+        let id = pending.id, text = pending.transcript
+        let flow = WriterFlow(skills: executor.skills, card: skillConsent, writer: writerModel(config),
+                              ask: { [weak self] line in
+                                  guard let self else { return nil }
+                                  self.say(.question(line), kind: "prompt")
+                                  return await self.writerAnswer.next(timeout: self.confirmTimeout)
+                              },
+                              type: { [weak self] words in await self?.executor.execute(WriterFlow.typing(words)) })
+        flow.onProgress = { [weak self] line in self?.overlay.report(id, text: text, status: .running(line)) }
+        switch await flow.run(request: request, body: body, wording: wording, call: call) {
+        case .done(let line): return .done(line)
+        case .failed(let line): return .failed(line)
+        case .stopped: return .stopped(PipelineText.stopped)
+        }
     }
 
     /// The row, the spoken line, the command log and the log line for a routed request that ran no grammar command.

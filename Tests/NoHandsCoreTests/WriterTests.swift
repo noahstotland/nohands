@@ -1,0 +1,57 @@
+import Testing
+import Foundation
+@testable import NoHandsCore
+
+@Test func aStreamingAnswerShowsOnlyTheTextThatHasArrived() {
+    let rows: [(String, String?)] = [
+        ("", nil),
+        (#"{"te"#, nil),
+        (#"{"text""#, nil),
+        (#"{"text": "#, nil),
+        (#"{"text": ""#, ""),
+        (#"{"text": "Hi Em"#, "Hi Em"),
+        (#"{"text":"I'm \"done\""#, #"I'm "done""#),
+        (#"{"text": "line\nnext"}"#, "line\nnext"),
+        (#"{"text": "cut \"#, "cut "),            // half an escape waits
+        (#"{"text": "café \u00"#, "café "),  // half a \u escape waits
+        (#"{"text": "😀!"}"#, "😀!"),
+        (#"{"text": "done"} trailing"#, "done"),
+    ]
+    for (partial, want) in rows { #expect(PartialJSON.string("text", in: partial) == want, "\(partial)") }
+}
+
+@Test func aWrittenMessageThatIsEmptyOrStartsWithTheInstructionIsNotSentOnItsOwn() {
+    let rows: [(String, String, Bool)] = [
+        ("I'm disappointed with your approach.", "Emily Benchley", true),
+        ("Tell Emily that I am disappointed with her approach", "Emily Benchley", false),
+        ("reply to emily that I am disappointed", "Emily", false),
+        ("Let Emily know I'm late", "Emily", false),
+        ("Telling you now: I'm late", "Emily", true),
+        ("  \n", "Emily", false),
+    ]
+    for (text, recipient, ok) in rows { #expect((ComposeChecks.unsendable(text, recipient: recipient) == nil) == ok, "\(text)") }
+}
+
+@Test func theWriterSeesTheNewestTurnsWithinItsWindowAndOnlyPeopleCallsAreResolved() throws {
+    let turns = (1...30).map { SkillTurn(speaker: $0 % 2 == 0 ? SkillTurn.me : "Emily", text: "message \($0)") }
+    let user = Writer.prompt(request: "reply to emily that ok", recipient: "Emily", turns: turns).user
+    #expect(user.contains("message 30") && user.contains("message 19") && !user.contains("message 18"))
+    // A thread far over the token budget keeps its newest messages only.
+    let long = (1...12).map { SkillTurn(speaker: "Emily", text: "\($0) " + String(repeating: "word ", count: 200)) }
+    let cut = Writer.prompt(request: "r", recipient: "Emily", turns: long).user
+    #expect(cut.contains("Emily: 12 word") && !cut.contains("Emily: 1 word") && cut.count < 8000)
+
+    func call(_ json: String) throws -> SkillCall {
+        try SkillCall.decode(try #require(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]), catalog: SkillCatalog.all)
+    }
+    let rows: [(String, Bool)] = [
+        (#"{"skill":"messages.send","fields":{"recipient":"emily","body":"hi","wording":"literal"}}"#, true),
+        (#"{"skill":"messages.open_thread","fields":{"recipient":"emily"}}"#, true),
+        (#"{"skill":"mail.draft","fields":{"recipient":"sam","body":"hi","wording":"literal"}}"#, true),
+        (#"{"skill":"messages.read_thread","fields":{"recipient":"emily"}}"#, false),
+        (#"{"skill":"mail.draft_reply","fields":{"recipient":"sam","body":"hi","wording":"reported"}}"#, false),
+        (#"{"skill":"notes.create","fields":{"body":"hi","wording":"literal"}}"#, false),
+        (#"{"skill":"contacts.find","fields":{"name":"emily"}}"#, false),
+    ]
+    for (json, needs) in rows { #expect(Writer.needsRecipient(try call(json)) == needs, "\(json)") }
+}

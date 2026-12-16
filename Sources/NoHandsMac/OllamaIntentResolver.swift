@@ -77,7 +77,7 @@ public actor OllamaIntentResolver: IntentResolving {
         return data
     }
 
-    private static let refusedCodes: Set<Int> = [
+    static let refusedCodes: Set<Int> = [
         URLError.cannotConnectToHost.rawValue,
         URLError.cannotFindHost.rawValue,
         URLError.networkConnectionLost.rawValue,

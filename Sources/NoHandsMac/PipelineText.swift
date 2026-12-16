@@ -25,8 +25,6 @@ public enum PipelineText {
     public static let answerFailed = "couldn't answer that: ask again"
     /// The answer panel closed on the user's words.
     public static let answerClosed = "closed"
-    /// The writer seam's line until the writer (L3) exists: what the user can say instead.
-    public static let writerMissing = "can't word that yet: say the exact words to type or send"
     public static let noYes = "no yes in 30 s"
     /// The row while a fixed phrase waits for its spoken yes.
     public static func sayYes(to phrase: String) -> String { "say yes to \(phrase)" }
