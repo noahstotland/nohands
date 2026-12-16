@@ -44,14 +44,18 @@ public struct BenchRun: Equatable, Sendable, Codable {
     public var model: String
     /// Steps replayed from a saved route (NH-213); nil when the run did not start from one.
     public var routeSteps: Int?
+    /// Why the result failed its checks, or, for `not-runnable`, the capabilities that have not shipped.
+    public var notes: [String]?
     public init(scenario: String, run: Int, verdict: ScenarioVerdict, end: TaskEnd?, steps: Int, seconds: Double,
-                phases: PhaseTimes = PhaseTimes(), tokens: TokenCount = TokenCount(), model: String, routeSteps: Int? = nil) {
+                phases: PhaseTimes = PhaseTimes(), tokens: TokenCount = TokenCount(), model: String, routeSteps: Int? = nil,
+                notes: [String]? = nil) {
         self.scenario = scenario; self.run = run; self.verdict = verdict; self.end = end; self.steps = steps
         self.seconds = seconds; self.phases = phases; self.tokens = tokens; self.model = model; self.routeSteps = routeSteps
+        self.notes = notes
     }
 
-    /// Runs the bench itself cut short or could not start: left out of the rates.
-    public var scored: Bool { ![.stopped, .notRun, .startFailed].contains(verdict) }
+    /// Runs the bench itself cut short, could not start, or could not run yet: left out of the rates.
+    public var scored: Bool { ![.stopped, .notRun, .startFailed, .notRunnable].contains(verdict) }
 }
 
 /// USD per million tokens.
@@ -234,12 +238,14 @@ public struct BenchReport: Equatable, Sendable, Codable {
         let rule = "|---|---|---|---|---|---|---|---|---|---|---|---|---|"
         let o = overall
         var lines = [head, rule] + scenarios.map(row) + [row(o)]
-        let left = o.runs - o.scored
+        let notYet = runs.filter { $0.verdict == .notRunnable }.count
+        let left = o.runs - o.scored - notYet
         var summary = "\(o.passes) of \(o.scored) scored runs pass (\(Self.pct(o.successRate))); false done \(o.falseDone) (\(Self.pct(o.falseDoneRate)) of done claims); wrong stuck \(o.wrongStuck)"
         if let p = o.perRun, runsPerScenario > 1 {
             summary += "; success per run \(Self.pct(p.mean)) ± \(Self.pct(p.sd)) (\(Self.pct(p.min)) to \(Self.pct(p.max)))"
         }
         if left > 0 { summary += "; \(left) not scored (stopped, not run or start failed)" }
+        if notYet > 0 { summary += "; \(notYet) not runnable yet (a capability has not shipped)" }
         summary += "; loop \(ScenarioReport.cell(loop)), model \(ScenarioReport.cell(model)), prices read \(ScenarioReport.cell(pricesReadOn))"
         lines += ["", summary]
         return lines.joined(separator: "\n")

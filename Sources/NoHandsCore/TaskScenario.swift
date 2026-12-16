@@ -3,14 +3,18 @@ import Foundation
 /// Where a scenario begins: an app brought to the front, or a page opened in the default browser.
 public enum ScenarioStart: Equatable, Sendable { case app(String), url(URL) }
 
-/// What a check is judged on: a fresh observation, and for the bench the scratch folder's file names and the clipboard
-/// (nil: not read, so a file or clipboard check fails).
+/// What a check is judged on: a fresh observation, and for the bench the scratch folder's file names, the clipboard, the
+/// items the run wrote to its sink and the text the answer or teach panel shows (nil: not read, so a check on it fails).
 public struct ScenarioEvidence: Equatable, Sendable {
     public var observation: ScreenObservation
     public var files: Set<String>?
     public var clipboard: String?
-    public init(observation: ScreenObservation, files: Set<String>? = nil, clipboard: String? = nil) {
-        self.observation = observation; self.files = files; self.clipboard = clipboard
+    public var sinkItems: [SinkItem]?
+    public var panel: String?
+    public init(observation: ScreenObservation, files: Set<String>? = nil, clipboard: String? = nil,
+                sinkItems: [SinkItem]? = nil, panel: String? = nil) {
+        self.observation = observation; self.files = files; self.clipboard = clipboard; self.sinkItems = sinkItems
+        self.panel = panel
     }
 }
 
@@ -115,12 +119,28 @@ public struct TaskScenario: Equatable, Sendable {
     public var cleanup: [ScenarioCleanup]
     /// The goal makes or saves something, so it needs a cleanup (`ScenarioSafety`).
     public var writes: Bool
+    /// An assistant scenario's needs, sink and result (plan M2); nil for a plain GUI scenario.
+    public var assistant: AssistantSpec?
 
     public init(name: String, goal: String, start: ScenarioStart, ready: [ScenarioCheck], success: [ScenarioCheck], maxSteps: Int,
                 expect: ScenarioExpect = .done, tags: [String] = [], files: [ScenarioFileSetup] = [],
-                cleanup: [ScenarioCleanup] = [], writes: Bool = false) {
+                cleanup: [ScenarioCleanup] = [], writes: Bool = false, assistant: AssistantSpec? = nil) {
         self.name = name; self.goal = goal; self.start = start; self.ready = ready; self.success = success; self.maxSteps = maxSteps
         self.expect = expect; self.tags = tags; self.files = files; self.cleanup = cleanup; self.writes = writes
+        self.assistant = assistant
+    }
+
+    /// Capabilities the scenario needs that have not shipped; empty for a plain scenario.
+    public func missing(_ available: Set<String> = AssistantBench.shipped) -> [String] { assistant?.missing(available) ?? [] }
+
+    /// Every reason the result fails, from the evidence alone, and the rubric's subject when the text still has to be
+    /// judged by the rubric call. Empty failures and no subject: the checks hold.
+    public func judge(_ e: ScenarioEvidence, settings: SinkSettings?) -> (failures: [String], rubric: TextRubric.Subject?) {
+        var out = success.filter { !$0.holds(in: e) }.map { "check failed: \($0.label)" }
+        guard let assistant else { return (out, nil) }
+        let (more, subject) = AssistantJudge.judge(assistant, request: goal, evidence: e, settings: settings)
+        out += more
+        return (out, out.isEmpty ? subject : nil)
     }
 
     /// The default start state: the front app's name contains the given one (a substring, as the app lookup is
@@ -184,7 +204,7 @@ public enum TaskEnd: String, Equatable, Sendable, Codable { case done, stuck, fa
 
 public enum ScenarioVerdict: String, CaseIterable, Sendable, Codable {
     case pass, falseDone = "false-done", wrongStuck = "wrong-stuck", unclaimed, fail, stopped, startFailed = "start-failed",
-         notRun = "not-run"
+         notRun = "not-run", notRunnable = "not-runnable"
 }
 
 public struct ScenarioFileError: Error, LocalizedError, Equatable, Sendable {
@@ -204,18 +224,40 @@ public enum ScenarioFile {
     }
     private struct RawStart: Decodable { var app: String?; var url: String? }
     private struct RawFile: Decodable { var name: String?; var text: String?; var pdf: String? }
+    private enum RawSink: Decodable {
+        case word(String), object([String: String])
+        init(from d: Decoder) throws {
+            let c = try d.singleValueContainer()
+            if let s = try? c.decode(String.self) { self = .word(s) } else { self = .object(try c.decode([String: String].self)) }
+        }
+    }
+    private enum OneOrMany: Decodable {
+        case one(String), many([String])
+        init(from d: Decoder) throws {
+            let c = try d.singleValueContainer()
+            if let s = try? c.decode(String.self) { self = .one(s) } else { self = .many(try c.decode([String].self)) }
+        }
+        var list: [String] { switch self { case .one(let s): [s]; case .many(let l): l } }
+    }
+    private struct RawResult: Decodable {
+        var from: String?; var to: String?; var title: String?; var attachment: String?; var recipient: String?
+        var thread: [ThreadTurn]?; var must: [OneOrMany]?; var mustNot: [String]?; var maxWords: Int?; var rubric: Bool?
+    }
+    private struct RawAssistant: Decodable { var kind: String?; var needs: [String]?; var sink: RawSink?; var result: RawResult? }
     private struct Raw: Decodable {
         var name: String?; var goal: String?; var start: RawStart?
         var ready: [[String: Value]]?; var success: [[String: Value]]?; var maxSteps: Int?
         var expect: String?; var tags: [String]?; var files: [RawFile]?; var cleanup: [String]?; var writes: Bool?
+        var assistant: RawAssistant?
     }
 
     /// The bench's scratch folder name for a run: `{scratch}` in a file becomes this.
     public static func scratchName(run: Int) -> String { "NoHandsBench-\(run)" }
 
     /// Decodes and validates a scenario file. `run` replaces `{run}`, and the scratch folder's name `{scratch}`, in every
-    /// goal and check text. Nothing is returned unless every scenario is valid.
-    public static func load(_ data: Data, run: Int) throws -> [TaskScenario] {
+    /// goal and check text; `{calendar}`, `{list}` and `{notes}` become the scratch calendar, reminders list and notes
+    /// folder of `sinks`. Nothing is returned unless every scenario is valid.
+    public static func load(_ data: Data, run: Int, sinks: SinkSettings = SinkSettings(ownAddress: "")) throws -> [TaskScenario] {
         let raws: [Raw]
         do { raws = try JSONDecoder().decode([Raw].self, from: data) }
         catch { throw ScenarioFileError(message: "scenario file is not valid JSON for a scenario list: \(error.localizedDescription)") }
@@ -226,6 +268,9 @@ public enum ScenarioFile {
             func bad(_ why: String) -> ScenarioFileError { ScenarioFileError(message: "\(name): \(why)") }
             func sub(_ s: String) -> String {
                 s.replacingOccurrences(of: "{run}", with: String(run)).replacingOccurrences(of: "{scratch}", with: scratch)
+                    .replacingOccurrences(of: "{calendar}", with: sinks.scratchCalendar)
+                    .replacingOccurrences(of: "{list}", with: sinks.scratchList)
+                    .replacingOccurrences(of: "{notes}", with: sinks.scratchNotesFolder)
             }
             guard let n = raw.name, !n.isEmpty else { throw bad("missing name") }
             guard seen.insert(n).inserted else { throw bad("duplicate name") }
@@ -277,7 +322,11 @@ public enum ScenarioFile {
                 return out
             }
             let success = try checks(raw.success ?? [], "success")
-            guard !success.isEmpty else { throw bad("success needs at least one check") }
+            let assistant = try raw.assistant.map { try assistantSpec($0, sub: sub, bad: bad) }
+            // An assistant result read from the sink or the panel is judged without a screen check.
+            guard !success.isEmpty || (assistant.map { $0.result.from != .screen } ?? false) else {
+                throw bad("success needs at least one check")
+            }
             var expect = ScenarioExpect.done
             if let e = raw.expect {
                 guard let parsed = ScenarioExpect(rawValue: e) else { throw bad("expect must be done, stuck or ask") }
@@ -297,8 +346,43 @@ public enum ScenarioFile {
             }
             return TaskScenario(name: n, goal: sub(goal), start: start, ready: try checks(raw.ready ?? [], "ready"),
                                 success: success, maxSteps: steps, expect: expect, tags: raw.tags ?? [], files: files,
-                                cleanup: cleanup, writes: raw.writes ?? false)
+                                cleanup: cleanup, writes: raw.writes ?? false, assistant: assistant)
         }
+    }
+
+    private static func assistantSpec(_ raw: RawAssistant, sub: (String) -> String,
+                                      bad: (String) -> ScenarioFileError) throws -> AssistantSpec {
+        guard let k = raw.kind, let kind = AssistantKind(rawValue: k) else { throw bad("assistant kind must be compose, answer, cross-app or teach") }
+        guard let needs = raw.needs, !needs.isEmpty else { throw bad("assistant needs at least one capability") }
+        if let unknown = needs.first(where: { !AssistantBench.isKnown($0) }) { throw bad("unknown capability \(unknown)") }
+        let sink: ScenarioSink
+        switch raw.sink {
+        case .word("none")?: sink = .nothing
+        case .object(let o)? where o.count == 1:
+            let (key, value) = o.first!
+            guard !value.isEmpty else { throw bad("sink \(key) needs a value") }
+            switch key {
+            case "messages": sink = .messages(value)
+            case "mail":
+                guard ["draft", "send"].contains(value) else { throw bad("sink mail must be draft or send") }
+                sink = .mail(send: value == "send")
+            case "calendar": sink = .calendar(value)
+            case "reminders": sink = .reminders(value)
+            case "notes": sink = .notes(value)
+            default: throw bad("unknown sink \(key)")
+            }
+        default: throw bad("assistant sink must be \"none\" or one of messages, mail, calendar, reminders, notes")
+        }
+        guard let r = raw.result, let f = r.from, let from = AssistantResult.Source(rawValue: f) else {
+            throw bad("assistant result needs from: sink, panel or screen")
+        }
+        let must = (r.must ?? []).map { $0.list.map(sub) }
+        if must.contains(where: { $0.isEmpty || $0.contains("") }) || (r.mustNot ?? []).contains("") { throw bad("must and mustNot need non-empty phrases") }
+        if let m = r.maxWords, !(1...500).contains(m) { throw bad("maxWords must be 1 to 500") }
+        if r.rubric == true && (r.recipient ?? "").isEmpty { throw bad("rubric needs a recipient") }
+        return AssistantSpec(kind: kind, needs: needs, sink: sink, result: AssistantResult(
+            from: from, to: r.to.map(sub), title: r.title.map(sub), attachment: r.attachment.map(sub), recipient: r.recipient,
+            thread: r.thread ?? [], must: must, mustNot: (r.mustNot ?? []).map(sub), maxWords: r.maxWords, rubric: r.rubric ?? false))
     }
 }
 

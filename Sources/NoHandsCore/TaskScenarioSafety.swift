@@ -44,6 +44,12 @@ public enum ScenarioSafety {
         }
         for f in s.files where !ScenarioFileSetup.isPlainName(f.name) { out.append("file \(f.name) is not a plain file name") }
         for case .fileExists(let n) in s.success where !ScenarioFileSetup.isPlainName(n) { out.append("fileExists \(n) is not a plain file name") }
+        // A scenario names only made-up people: an address in its text is at example.com.
+        let addresses = goal.matches(of: /[^\s@]+@([A-Za-z0-9.-]*[A-Za-z0-9])/).map { String($0.output.1).lowercased() }
+        for host in addresses where !(host == "example.com" || host.hasSuffix(".example.com")) {
+            out.append("goal names an address outside example.com")
+        }
+        if let a = s.assistant { out += a.problems() }
         return out
     }
 
