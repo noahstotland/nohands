@@ -64,7 +64,11 @@ public struct RouterCase: Sendable, Decodable {
         tags = try c.decodeIfPresent([String].self, forKey: .tags) ?? []
     }
 
-    public var prompt: ModelPrompt { RouterPrompt.prompt(say: say, app: app, candidates: candidates) }
+    /// The request as the app sends it with `app` in front: with the built-in pack's app note for it (plan S8), or
+    /// without one when `notes` is false (`eval --no-notes`, to compare).
+    public func prompt(notes: Bool = true) -> ModelPrompt {
+        RouterPrompt.prompt(say: say, app: app, candidates: candidates, note: notes ? PackSet.builtIns.note(forAppNamed: app) : nil)
+    }
 }
 
 public enum RouterEval {

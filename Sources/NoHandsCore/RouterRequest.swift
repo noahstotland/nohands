@@ -10,17 +10,20 @@ public struct RouterRequest: Sendable, Equatable {
     public var say: String
     public var app: String
     public var candidates: [String]
+    /// The front app's note from its pack (plan S8), as a pack holds it; nil when it has none.
+    public var note: String?
 
-    public init(say: String, app: String, candidates: [String]) {
-        self.say = say; self.app = app; self.candidates = Array(candidates.prefix(Self.maxCandidates))
+    public init(say: String, app: String, candidates: [String], note: String? = nil) {
+        self.say = say; self.app = app; self.candidates = Array(candidates.prefix(Self.maxCandidates)); self.note = note
     }
 
-    /// The candidates from `grammar` for `say` with the app whose bundle ID is `frontmost` in front.
+    /// The candidates from `grammar` for `say` with the app whose bundle ID is `frontmost` in front, and that app's note.
     public init(say: String, app: String, grammar: CommandGrammar, frontmost: String?) {
-        self.init(say: say, app: app, candidates: grammar.routerCandidates(say, frontmost: frontmost))
+        self.init(say: say, app: app, candidates: grammar.routerCandidates(say, frontmost: frontmost),
+                  note: grammar.packs.note(for: frontmost))
     }
 
-    public var prompt: ModelPrompt { RouterPrompt.prompt(say: say, app: app, candidates: candidates) }
+    public var prompt: ModelPrompt { RouterPrompt.prompt(say: say, app: app, candidates: candidates, note: note) }
 
     /// The model's JSON text as a checked result.
     public func decode(_ payload: String, catalog: [SkillDefinition] = SkillCatalog.all) throws(ModelAnswerError) -> RouterResult {

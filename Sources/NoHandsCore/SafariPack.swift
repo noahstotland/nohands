@@ -36,6 +36,8 @@ extension AppPack {
         ]
         var phrases: [String: [Action]] = [:]
         for (names, actions) in groups { for name in names { phrases[name] = actions } }
-        return AppPack(name: "Safari", bundleIDs: ["com.apple.Safari"], phrases: phrases)
+        // App note (plan S8): which skill fits a request while Safari is in front.
+        let note = "A question about the page in front, or a summary of it, reads the page with browser.page_text."
+        return AppPack(name: "Safari", bundleIDs: ["com.apple.Safari"], phrases: phrases, note: note)
     }()
 }

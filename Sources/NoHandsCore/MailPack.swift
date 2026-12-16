@@ -38,6 +38,9 @@ extension AppPack {
         ]
         var phrases: [String: [Action]] = [:]
         for (names, actions) in groups { for name in names { phrases[name] = actions } }
-        return AppPack(name: "Mail", bundleIDs: ["com.apple.mail"], phrases: phrases, confirms: confirms)
+        // App note (plan S8): which skill fits a request while Mail is in front.
+        let note = "Replying to a message is mail.draft_reply and a new email is mail.draft: both make an unsent draft. " +
+            "Sending a finished draft is mail.send_draft. Reading the open message is mail.read_message, finding mail is mail.search."
+        return AppPack(name: "Mail", bundleIDs: ["com.apple.mail"], phrases: phrases, confirms: confirms, note: note)
     }()
 }

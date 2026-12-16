@@ -98,7 +98,7 @@ func usage() -> Never {
                                       --replay runs from a recorded model and screen instead: no model, nothing posted)
       nohands-cli task-bench --check (loads the scenarios, runs the safety rules and says which can run yet; runs nothing)
       nohands-cli task-bench --compare a.json b.json  (prints b minus a for two --json reports)
-      nohands-cli eval <file> [--runs N] [--model ID] [--effort LEVEL] [--backend local|claude] [--no-rubric]
+      nohands-cli eval <file> [--runs N] [--model ID] [--effort LEVEL] [--backend local|claude] [--no-rubric] [--no-notes]
                       [--think off|on|low|medium|high|default] [--judge-model ID] [--judge-think VALUE]
                                      (scores a backend on a fixture set: intent, router or compose, read from the
                                       file; executes nothing; --model picks the Claude or Ollama model and --effort

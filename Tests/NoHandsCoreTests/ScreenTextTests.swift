@@ -11,6 +11,7 @@ private func hostile(_ tag: String) -> String { tag + "a\"b\\c\nd\u{2028}e\u{202
                                                          near: hostile("ne:"))])
     o.surface = hostile("su:")
     o.readings = [hostile("re:")]
+    o.appNote = hostile("an:")
     o.tabs = TabLedger().listing(app: hostile("ta:"), windows: [BrowserWindow(id: "w", title: hostile("tw:"), front: true,
                                                                             tabs: [BrowserTab(id: "t", title: hostile("tt:"), active: true)])])
     let past = StepRecord(intent: "click it", actions: [.click(.label(1), button: .left, count: 1)], failure: hostile("hf:"),
@@ -32,7 +33,7 @@ private func hostile(_ tag: String) -> String { tag + "a\"b\\c\nd\u{2028}e\u{202
             }
         }.joined(separator: "\n")
     }
-    let screen = ["ap", "wt", "ur", "ov", "su", "ro", "ti", "va", "ne", "re", "ta", "tw", "tt", "vu"]
+    let screen = ["ap", "wt", "ur", "ov", "su", "ro", "ti", "va", "ne", "re", "ta", "tw", "tt", "vu", "an"]
     let history = ["hf", "ht", "hr", "er", "ea", "ew", "eu", "rg", "rh", "ri", "rc"]
     // (rendering, its text, the fields it holds)
     let renderings: [(String, String, [String])] = [
@@ -62,7 +63,7 @@ private func hostile(_ tag: String) -> String { tag + "a\"b\\c\nd\u{2028}e\u{202
     let window = TabLedger().listing(app: "a", windows: [BrowserWindow(id: "w", title: "t", front: true, tabs: [BrowserTab(id: "t", title: "t")])])
     // (instance, screen text rendered by `screenText`, other text: the user's words, model text, ids, or never rendered)
     let table: [(Any, Set<String>, Set<String>)] = [
-        (ScreenObservation(app: "", mode: .command), ["app", "windowTitle", "url", "overlay", "surface", "readings"], ["browserApp", "menuBarTitles"]),
+        (ScreenObservation(app: "", mode: .command), ["app", "windowTitle", "url", "overlay", "surface", "readings", "appNote"], ["browserApp", "menuBarTitles"]),
         (ObservedElement(number: 1, role: "", title: ""), ["role", "title", "value", "near"], ["states"]),
         (StepRecord(intent: "", actions: []), ["failure"], ["intent", "userAnswer"]),
         (TargetName(title: "", role: ""), ["title", "role"], []),
