@@ -80,7 +80,8 @@ import Foundation
 
     // (intentBackend, capped, backend in effect)
     let backends: [(IntentBackend, Bool, EffectiveBackend)] = [
-        (.auto, false, .claude), (.auto, true, .local), (.claude, true, .claude), (.local, true, .local),
+        // `auto` is local first (plan L6; its hand-off checks the cap); `claudeFirst` is what `auto` was.
+        (.claudeFirst, false, .claude), (.claudeFirst, true, .local), (.auto, false, .local), (.claude, true, .claude), (.local, true, .local),
     ]
     for (choice, capped, effective) in backends {
         var c = AppConfig()

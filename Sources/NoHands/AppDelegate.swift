@@ -290,13 +290,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         checkClaudeItem.action = claudeChecking || !ClaudeStatus.hasKey(config) ? nil : #selector(checkClaude)
     }
 
-    /// Today's Claude cap (plan H2, `claudeDailyCapUSD`): with `auto`, requests go to the local model while today is at
-    /// the cap and back to Claude after midnight. With `claude` the task runner refuses each Claude task with the line.
+    /// Today's Claude cap (plan H2, `claudeDailyCapUSD`): with `auto` nothing is handed to Claude (`ClaudeHandoff.decide`)
+    /// and with `claudeFirst` requests go to the local model while today is at the cap, back to Claude after midnight.
+    /// With `claude` the task runner refuses each Claude task with the line.
     private func applyDailyCap() {
         let line = ClaudeUsageMeter.shared.dailyCapLine(capUSD: config.claudeDailyCapUSD)
         guard (line != nil) != config.claudeCapped else { return }
         config.claudeCapped = line != nil
-        guard config.intentBackend == .auto, ClaudeStatus.hasKey(config) else { return }
+        guard config.intentBackend == .auto || config.intentBackend == .claudeFirst, ClaudeStatus.hasKey(config) else { return }
         if let pipeline { switchPipelineBackend(pipeline) }
         PipelineLog.info("intent backend: \(Self.backendName(config.effectiveBackend)) (daily cap)")
         if line != nil { overlay.showHUD("today's Claude cap is spent: using the local model until midnight", duration: .seconds(4)) }
