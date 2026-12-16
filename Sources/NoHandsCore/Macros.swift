@@ -54,6 +54,7 @@ public struct Macros: Codable, Equatable, Sendable {
     private static func nameIsUsable(_ name: String, grammar: CommandGrammar) -> Bool {
         guard !name.isEmpty, name.split(separator: " ").count <= maxNameWords, !Vocabulary.hasStopWord(name) else { return false }
         return grammar.parse(name) == nil && grammar.rejection(name) == nil && CommandGrammar.forgetsRoutes(name) == nil
+            && MemoryCommand.parse(name) == nil
     }
 
     /// Every step is short, has no stop word, does not change mode and is not a macro name (no recursion).

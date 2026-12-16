@@ -65,3 +65,26 @@ private func swiftFiles() -> [(path: String, text: String)] {
         #expect(members == Set(only), "\(path): \(members)")
     }
 }
+
+/// Local memory (plan S9) never leaves the Mac except as `MemoryBook.promptLines` in a request to the configured
+/// backend, and nothing but the user's words writes it: only these files name the store, none reaches the network or
+/// the pack submitter, a memory phrase is matched only in the mode machine (the user's transcript), and only the writer
+/// makes an edit from what the user answered mid-send.
+@Test func theMemoryFileStaysOnTheMacAndOnlyTheUserWritesIt() throws {
+    let files = swiftFiles()
+    func naming(_ pattern: String) throws -> Set<String> {
+        let re = try NSRegularExpression(pattern: pattern)
+        return Set(files.filter { re.firstMatch(in: $0.text, range: NSRange($0.text.startIndex..., in: $0.text)) != nil }.map(\.path))
+    }
+    let store = try naming(#"\b(MemoryStore|MemoryKeeping)\b|memory\.json"#)
+    let allowed: Set<String> = ["NoHandsMac/MemoryStore.swift", "NoHandsMac/VoicePipeline.swift", "NoHandsMac/Skills/WriterFlow.swift",
+                                "NoHandsMac/Skills/ContactsFind.swift", "NoHands/AppDelegate.swift", "NoHandsCore/Memory.swift"]
+    #expect(store.contains("NoHandsMac/MemoryStore.swift") && store.isSubset(of: allowed), "\(store.subtracting(allowed))")
+    for file in files where ["NoHandsMac/MemoryStore.swift", "NoHandsCore/Memory.swift"].contains(file.path) {
+        #expect(!["URLSession", "URLRequest", "PackSubmitter", "Resolver", "PromptRunning"].contains { file.text.contains($0) }, "\(file.path)")
+    }
+    let parse = try naming(#"MemoryCommand\.parse"#)
+    #expect(parse == ["NoHandsCore/ModeMachine.swift", "NoHandsCore/Macros.swift", "NoHandsCore/Memory.swift"], "\(parse)")
+    let offers = try naming(#"MemoryOffer\.(answered|choice)"#)
+    #expect(offers == ["NoHandsMac/Skills/WriterFlow.swift", "NoHandsCore/Memory.swift"], "\(offers)")
+}

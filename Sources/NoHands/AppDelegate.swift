@@ -1268,7 +1268,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                               snapshotTimeoutMs: config.agentDesktopSnapshotMs, watcher: ScreenWatcher.shared)
                 let p = VoicePipeline(config: config, transcriber: transcriber, resolver: resolver,
                                       executor: executor, overlay: overlay, ax: ax, observer: observer, harness: harness,
-                                      commandLog: commandLog, routes: routeStore, corrections: corrections)
+                                      commandLog: commandLog, routes: routeStore, corrections: corrections,
+                                      memory: MemoryStore())
                 p.resolverKind = Self.logResolver(builtBackend)
                 p.setPacks(packSet)
                 p.speakerEmbedder = speakerEmbedder

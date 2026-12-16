@@ -15,13 +15,18 @@ public protocol ContactReading: Sendable {
     public let skill = "contacts.find"
     public let grants: [SkillGrant] = [.contacts]
     let reader: any ContactReading
+    /// Local memory (plan S9): a relation the user named ("my boss") is looked up as the contact it stands for.
+    let memory: @Sendable () -> MemoryBook
 
     public static let readFailedLine = "couldn't read Contacts: say it again"
     public static let noneLine = "no contact by that name"
     public static func foundLine(_ n: Int) -> String { n == 1 ? "found 1 contact" : "found \(n) contacts" }
     public static func chooseLine(_ n: Int) -> String { "\(n) contacts match: say the full name" }
 
-    public init(reader: any ContactReading = AddressBookReader()) { self.reader = reader }
+    public init(reader: any ContactReading = AddressBookReader(),
+                memory: @escaping @Sendable () -> MemoryBook = { MemoryStore.readDefault() }) {
+        self.reader = reader; self.memory = memory
+    }
 
     public func run(_ cleared: ClearedSkillCall) async -> SkillResult {
         let name = cleared.call.text("name") ?? ""
@@ -31,7 +36,7 @@ public protocol ContactReading: Sendable {
             return .failed(Self.readFailedLine)
         }
         if Task.isCancelled { return .failed(ActionExecutor.cancelled) }
-        let ranked = ContactMatch.rank(name, in: records)
+        let ranked = ContactMatch.rank(name, in: records, memory: memory())
         PipelineLog.info("contacts.find: \(ranked.count) of \(records.count) match", detail: ranked.map(\.label).joined(separator: ", "))
         guard !ranked.isEmpty else { return .value(.candidates([]), line: Self.noneLine) }
         let close = ContactMatch.close(ranked)

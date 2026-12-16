@@ -101,6 +101,7 @@ public enum SpeechOutcome: Equatable, Sendable, CustomStringConvertible {
     case asksFirst([Action])
     case macro(String)
     case forgetRoutes(all: Bool)
+    case memory
     case model
     case stop
     case rejected
@@ -109,7 +110,7 @@ public enum SpeechOutcome: Equatable, Sendable, CustomStringConvertible {
     /// Something runs at once (or after a yes) without the model.
     public var acts: Bool {
         switch self {
-        case .actions, .asksFirst, .macro, .forgetRoutes: return true
+        case .actions, .asksFirst, .macro, .forgetRoutes, .memory: return true
         case .model, .stop, .rejected, .nothing: return false
         }
     }
@@ -120,6 +121,7 @@ public enum SpeechOutcome: Equatable, Sendable, CustomStringConvertible {
         case .asksFirst(let a): return "\(a) (asks first)"
         case .macro(let name): return "macro \(name)"
         case .forgetRoutes(let all): return all ? "forget all routes" : "forget that route"
+        case .memory: return "memory"
         case .model: return "model"
         case .stop: return "stop"
         case .rejected: return "rejected"
@@ -159,6 +161,7 @@ public enum SpeechBench {
             case .confirm(let held): return .asksFirst(held.actions)
             case .macro(let macro): return .macro(macro.name)
             case .forgetRoutes(let all): return .forgetRoutes(all: all)
+            case .memory: return .memory
             case .resolveWithLLM(let phrase): return StopWords.isStop(phrase, busy: true) ? .stop : .model
             case .reject: return .rejected
             case .ignore: return .nothing

@@ -203,3 +203,49 @@ private let request = "reply to emily that I am disappointed with her approach"
         #expect(!wait.isWaiting, "\(stage)")
     }
 }
+
+private struct Book: ContactReading {
+    let records: [ContactRecord]
+    func contacts() async throws -> [ContactRecord] { records }
+}
+
+/// Memory (plan S9) is written only from the user's own answer: "who is your boss?" answered keeps the relation, and
+/// the next "my boss" goes to that contact without a question; a choice among contacts is only offered, and no answer
+/// keeps nothing.
+@MainActor @Test func theWriterKeepsOnlyWhatTheUserAnswered() async throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("nohands-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let url = dir.appendingPathComponent("memory.json")
+    let store = MemoryStore(url: url)
+    let people = Book(records: [
+        ContactRecord(id: "1", givenName: "Dana", familyName: "Whitfield", handles: [SkillHandle(.phone, "+15550100111", label: "mobile")]),
+        ContactRecord(id: "2", givenName: "Emily", familyName: "Benchley", handles: [SkillHandle(.phone, "+15550100199", label: "mobile")]),
+        ContactRecord(id: "3", givenName: "Emily", familyName: "Chen", handles: [SkillHandle(.phone, "+15550100155", label: "mobile")]),
+    ])
+    func send(_ to: String, answer: String?) async -> (WriterFlow.Outcome, [String], Int) {
+        let sender = StubSkill("messages.send", result: .done("sent"))
+        let find = ContactsFind(reader: people, memory: { MemoryBook.decode(try? Data(contentsOf: url)).book })
+        let skills = SkillRunner(registry: SkillRegistry([find, sender]), grants: FakeGrants([.contacts: .granted]))
+        var asked = 0
+        let flow = WriterFlow(skills: skills, card: FakeCard(), writer: nil, memory: store,
+                              ask: { _ in asked += 1; return answer }, type: { _ in nil })
+        let outcome = await flow.run(request: "text \(to) hi", body: "hi", wording: "literal",
+                                     call: call(["recipient": to, "body": "hi", "wording": "literal"]))
+        return (outcome, sender.ran.compactMap { $0.text("recipient") }, asked)
+    }
+    // No answer: nothing kept, nothing sent.
+    var (outcome, sent, asked) = await send("my boss", answer: nil)
+    #expect(outcome == .failed(WriterFlow.noAnswerLine) && sent.isEmpty && asked == 1 && store.book().isEmpty)
+    // The answer is kept, and used the next time without asking.
+    (outcome, sent, asked) = await send("my boss", answer: "Dana Whitfield")
+    #expect(sent == ["+15550100111"] && store.book().name(for: "my boss") == "Dana Whitfield")
+    (outcome, sent, asked) = await send("my boss", answer: nil)
+    #expect(sent == ["+15550100111"] && asked == 0)
+    // A choice is not kept until the user says "remember that".
+    (outcome, sent, asked) = await send("emily", answer: "Emily Chen")
+    #expect(sent == ["+15550100155"] && store.book().name(for: "emily") == nil)
+    #expect(store.run(.rememberChoice).line == "remembered: emily is Emily Chen")
+    (outcome, sent, asked) = await send("emily", answer: nil)
+    #expect(sent == ["+15550100155"] && asked == 0)
+    #expect(store.run(.forgetLast).line == "forgot that" && store.book().name(for: "emily") == nil)
+}

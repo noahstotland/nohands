@@ -127,6 +127,8 @@ public enum TaskOutcome: Equatable, Sendable {
     var runGoal = ""
     /// The commands that ran before the current run (NH-235), as its requests carry them.
     var runRecent: [RecentCommand] = []
+    /// What the user told NoHands to remember (plan S9), as `MemoryBook.promptLines`: the Claude conversation sends it.
+    var runMemory: [String] = []
     /// The fast reading that found nothing and sent the current run's goal here (NH-240), as its requests carry it.
     var runMisread: Misread?
     /// The route this task was hinted with, and the one it saved (NH-46); both nil at the start of every task. "Forget
@@ -318,9 +320,10 @@ public enum TaskOutcome: Equatable, Sendable {
     /// is never planned (the plan prompt cannot see the earlier task). `recent` is what ran before this request
     /// (NH-235), sent with every step's request.
     public func run(goal: String, mode: Mode, earlier: EarlierTask? = nil, recent: [RecentCommand] = [],
-                    misread: Misread? = nil) async -> TaskOutcome {
+                    misread: Misread? = nil, memory: [String] = []) async -> TaskOutcome {
         cancelled = false
         runRecent = recent
+        runMemory = memory
         runMisread = misread
         steered = []
         pauseRequested = false
