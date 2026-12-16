@@ -5,9 +5,9 @@ import EventKit
 import NoHandsCore
 
 /// The real grant checks. `request` asks where the app has the Info.plist string for it: Accessibility, Automation
-/// (`NSAppleEventsUsageDescription`) and Contacts (`NSContactsUsageDescription`, plan S4). Calendars and Reminders
-/// report their status; S5 adds their usage strings and the request. Full Disk Access cannot be asked for: the user
-/// turns it on in Privacy settings.
+/// (`NSAppleEventsUsageDescription`), Contacts (`NSContactsUsageDescription`, plan S4), and full access to Calendars and
+/// Reminders (`NSCalendarsFullAccessUsageDescription`, `NSRemindersFullAccessUsageDescription`, the macOS 14 keys; plan
+/// S5). Full Disk Access cannot be asked for: the user turns it on in Privacy settings.
 @MainActor public struct MacGrantChecker: GrantChecking {
     public init() {}
 
@@ -49,7 +49,9 @@ import NoHandsCore
         case .contacts:
             // Shows the system prompt the first time a skill needs Contacts; answers at once after that.
             _ = await Self.requestContacts()
-        case .calendars, .reminders, .fullDiskAccess: break
+        case .calendars: _ = await Self.requestFullAccess(reminders: false)
+        case .reminders: _ = await Self.requestFullAccess(reminders: true)
+        case .fullDiskAccess: break
         }
         return status(grant)
     }
@@ -59,6 +61,12 @@ import NoHandsCore
         await withCheckedContinuation { (done: CheckedContinuation<Bool, Never>) in
             CNContactStore().requestAccess(for: .contacts) { granted, _ in done.resume(returning: granted) }
         }
+    }
+
+    /// Shows the system prompt the first time; answers at once after that.
+    private nonisolated static func requestFullAccess(reminders: Bool) async -> Bool {
+        let store = EKEventStore()
+        return (try? await (reminders ? store.requestFullAccessToReminders() : store.requestFullAccessToEvents())) ?? false
     }
 
     private nonisolated static func determine(_ bundleID: String, ask: Bool) -> Int {

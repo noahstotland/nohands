@@ -56,6 +56,12 @@ enum FixedClock {
         ("next friday", .day, d(12, 25), nil, nil),
         ("monday at 10am", .time, d(12, 21, 10, 0), nil, nil),
         ("on friday at 2", .time, d(12, 18, 14, 0), nil, nil),
+        // As the router passes them on (scripts/router-eval.json).
+        ("at 3 tomorrow", .time, d(12, 17, 15, 0), nil, nil),
+        ("next tuesday at 9am", .time, d(12, 22, 9, 0), nil, nil),
+        ("march 3rd at 2pm", .time, d(3, 3, 14, 0, year: 2027), nil, nil),
+        ("tomorrow afternoon", .partOfDay, d(12, 17, 14, 0), nil, nil),
+        ("4", .time, d(12, 16, 16, 0), nil, nil),
         // Not a time: nothing, never a guess.
         ("", nil, nil, nil, nil),
         ("banana", nil, nil, nil, nil),
