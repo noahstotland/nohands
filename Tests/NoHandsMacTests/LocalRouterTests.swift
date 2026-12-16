@@ -75,7 +75,7 @@ private func now() -> LatencyTrace {
     for (answer, status, runs) in rows {
         let model = FakeRouterModel(answer: answer)
         let r = rig(model)
-        await r.pipeline.handle(transcript: "please do the thing for me", trace: now())
+        await r.pipeline.handle(transcript: "please do the thing for sam", trace: now())
         await r.pipeline.waitForTask()
         #expect(model.calls.withLock { $0 } == 1, "\(answer)")
         #expect(r.last == status, "\(answer)")
@@ -93,7 +93,7 @@ private func now() -> LatencyTrace {
 @MainActor @Test func aSpokenStopCancelsTheRouterCallAndNothingRuns() async {
     let model = FakeRouterModel(answer: nil)
     let r = rig(model)
-    await r.pipeline.handle(transcript: "please do the thing for me", trace: now())
+    await r.pipeline.handle(transcript: "please do the thing for sam", trace: now())
     #expect(r.pipeline.isTaskActive)   // the call holds the task slot, so the next words reach the stop lane
     await model.entered.wait()
     let asked = ContinuousClock.now

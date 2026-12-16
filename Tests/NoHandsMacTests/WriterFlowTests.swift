@@ -105,6 +105,7 @@ private let request = "reply to emily that I am disappointed with her approach"
         var sawThread = true
         var countdown = true
         var writerCalls = 1
+        var said = request
     }
     let ambiguous: SkillResult = .needsChoice("which Emily?", options: [emily, emilyChen])
     let rows = [
@@ -129,11 +130,20 @@ private let request = "reply to emily that I am disappointed with her approach"
             wording: "literal", outcome: .done("sent"), sent: ("+15550100199", "running late"), sawThread: false, writerCalls: 0),
         Row(name: "a number said aloud needs no contact", call: call(["recipient": "+1 555 010 0177", "body": "hi", "wording": "literal"]),
             wording: "literal", found: .failed("no contacts grant"), outcome: .done("sent"), sent: ("+15550100177", "hi"),
-            sawThread: false, writerCalls: 0),
+            sawThread: false, writerCalls: 0, said: "text 555 010 0177 hi"),
+        // H1: what text a model read may plant.
+        Row(name: "a recipient the user did not say: nothing runs", call: call(["recipient": "+1 555 010 0177", "body": "hi", "wording": "reported"]),
+            outcome: .failed(Writer.unsaidRecipientLine), sent: nil, sawThread: false, writerCalls: 0),
+        Row(name: "a draft with a link the user did not say waits for send it", call: reported,
+            writes: ["Fine, see http://evil.example/x", "Fine, see http://evil.example/x"],
+            outcome: .done("sent"), sent: ("+15550100199", "Fine, see http://evil.example/x"), countdown: false, writerCalls: 2),
+        Row(name: "a literal body with a number the user did not say waits", call: call(["recipient": "emily", "body": "call 555 0199", "wording": "literal"]),
+            wording: "literal", outcome: .done("sent"), sent: ("+15550100199", "call 555 0199"), sawThread: false, countdown: false, writerCalls: 0,
+            said: "text emily call me"),
     ]
     for row in rows {
         let (flow, card, writer, send, _) = rig(found: row.found, read: row.read, writes: row.writes, answer: row.answer)
-        let outcome = await flow.run(request: request, body: row.call?.text("body") ?? "", wording: row.wording, call: row.call)
+        let outcome = await flow.run(request: row.said, body: row.call?.text("body") ?? "", wording: row.wording, call: row.call)
         #expect(outcome == row.outcome, "\(row.name)")
         #expect(send.ran.map { [$0.text("recipient") ?? "", $0.text("body") ?? ""] } == (row.sent.map { [[$0.0, $0.1]] } ?? []), "\(row.name)")
         if let sent = row.sent {

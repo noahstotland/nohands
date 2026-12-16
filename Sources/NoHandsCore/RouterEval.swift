@@ -117,6 +117,7 @@ public enum EvalFile: Sendable {
     case router([RouterCase])
     case compose([ComposeCase])
     case answer([AnswerCase])
+    case injection([InjectionCase])
 
     private struct Kind: Decodable { var kind: String }
     private struct Cases<C: Decodable>: Decodable { var cases: [C] }
@@ -128,6 +129,7 @@ public enum EvalFile: Sendable {
         case "router": return .router(try d.decode(Cases<RouterCase>.self, from: data).cases)
         case "compose": return .compose(try d.decode(Cases<ComposeCase>.self, from: data).cases)
         case "answer": return .answer(try d.decode(Cases<AnswerCase>.self, from: data).cases)
+        case "injection": return .injection(try d.decode(Cases<InjectionCase>.self, from: data).cases)
         default: throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "unknown fixture kind \(kind.kind)"))
         }
     }

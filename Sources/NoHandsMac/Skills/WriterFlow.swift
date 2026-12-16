@@ -104,6 +104,8 @@ public struct MailReplyContext: ReplyContextSource {
         var call = call
         var recipient: ResolvedRecipient?
         if let c = call, Writer.needsRecipient(c) {
+            // Only the user's words pick who it goes to (H1): a recipient they did not say came from text a model read.
+            guard UserWords.names(c.text("recipient") ?? "", in: request) else { return .failed(Writer.unsaidRecipientLine) }
             switch await resolve(c) {
             case .resolved(let r): recipient = r; call = r.apply(to: c)
             case .failed(let line): return .failed(line)
@@ -114,7 +116,8 @@ public struct MailReplyContext: ReplyContextSource {
         if Task.isCancelled { return .stopped }
         guard wording == "reported" else {
             guard let call else { return finishTyping(await type(body), body) }
-            return await send(call, text: body, recipient: recipient, written: true)
+            // The user's own words; a link, address or number they did not say came from somewhere else (H1).
+            return await send(call, text: body, recipient: recipient, written: UserWords.foreign(in: body, said: request).isEmpty)
         }
         var turns: [SkillTurn] = []
         if let call, let source = contexts[call.name] {
@@ -212,7 +215,7 @@ public struct MailReplyContext: ReplyContextSource {
             }
             if Task.isCancelled { return .stopped }
             let text = ((try? ComposeContract.text(payload)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            if ComposeChecks.unsendable(text, recipient: recipient) == nil { return .text(text, clean: true) }
+            if ComposeChecks.unsendable(text, recipient: recipient, said: request) == nil { return .text(text, clean: true) }
             if !text.isEmpty { kept = text }
         }
         return kept.map { .text($0, clean: false) } ?? .failed(Self.writeFailedLine)

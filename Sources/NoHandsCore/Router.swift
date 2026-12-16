@@ -120,11 +120,14 @@ public enum RouterPrompt {
         "notes.create": #"("make a note", "jot down")"#,
     ]
 
+    /// The app's name and the candidates are screen text (an app names itself; a pack or a menu names a command):
+    /// one line each, so none can start a `Request:` line of its own or run into the next candidate (H1).
     static func user(say: String, app: String, candidates: [String]) -> String {
-        """
-        App in front: \(app)
-        Commands: \(candidates.isEmpty ? "none" : candidates.joined(separator: " | "))
-        Request: \(say)
+        let shown = candidates.map { ClaudeRequestBuilder.screenText($0, limit: 80).replacingOccurrences(of: "|", with: "/") }
+        return """
+        App in front: \(ClaudeRequestBuilder.screenText(app, limit: 60))
+        Commands: \(shown.isEmpty ? "none" : shown.joined(separator: " | "))
+        Request: \(ComposeContract.oneLine(say))
         """
     }
 
