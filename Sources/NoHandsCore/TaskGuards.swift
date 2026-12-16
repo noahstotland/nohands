@@ -45,6 +45,7 @@ public enum StopWords {
     }
 
     public static func isStop(_ transcript: String, busy: Bool) -> Bool {
+        if let rest = DryRun.afterPrefix(transcript) { return isStop(rest, busy: busy) }   // "dry run stop" stops
         let phrase = CommandGrammar.normalize(transcript).joined(separator: " ")
         if phrases.contains(phrase) { return true }
         if busy, CommandGrammar.exact[phrase] == nil {
