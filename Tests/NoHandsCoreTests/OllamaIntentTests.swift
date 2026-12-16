@@ -71,3 +71,17 @@ import Foundation
     #expect(opts["num_predict"] as? Int == 1)
     #expect(opts["num_ctx"] as? Int == 8192)
 }
+
+/// A thinking model left at its default reasons for seconds before the JSON and can break it (L1), so `think` must reach
+/// Ollama as the value it reads, and only when asked: a model without thinking refuses `think: true`.
+@Test(arguments: [(nil, nil), (OllamaThink.off, false), (.on, true), (.low, "low"), (.high, "high")] as [(OllamaThink?, (any Sendable)?)])
+func ollamaBodySendsThinkOnlyWhenAsked(think: OllamaThink?, sent: (any Sendable)?) throws {
+    let prompt = RouterPrompt.prompt(say: "tell sam hi", app: "Finder", candidates: [])
+    let o = try #require(try JSONSerialization.jsonObject(with: prompt.ollamaBody(model: "m", think: think)) as? [String: Any])
+    switch sent {
+    case nil: #expect(o["think"] == nil)
+    case let b as Bool: #expect(o["think"] as? Bool == b && !(o["think"] is String))
+    case let s as String: #expect(o["think"] as? String == s)
+    default: Issue.record("unexpected")
+    }
+}

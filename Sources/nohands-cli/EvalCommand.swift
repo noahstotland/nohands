@@ -6,7 +6,8 @@ import NoHandsMac
 func runEval(_ rest: [String]) async throws -> Int32 {
     guard let file = rest.first else { usage() }
     var runs = 1, rubric = true
-    var model: String?, effort: String?, backend: IntentBackend?
+    var model: String?, effort: String?, backend: IntentBackend?, judgeModel: String?
+    var think: OllamaThink?, judgeThink: OllamaThink?
     var args = Array(rest.dropFirst())
     while !args.isEmpty {
         let flag = args.removeFirst()
@@ -18,13 +19,24 @@ func runEval(_ rest: [String]) async throws -> Int32 {
         case "--model": model = value
         case "--effort": guard AppConfig.efforts.contains(value) else { usage() }; effort = value
         case "--backend": guard let b = IntentBackend(rawValue: value), b == .local || b == .claude else { usage() }; backend = b
+        case "--judge-model": judgeModel = value
+        case "--think": guard let t = OllamaThink(rawValue: value) else { usage() }; think = t
+        case "--judge-think": guard let t = OllamaThink(rawValue: value) else { usage() }; judgeThink = t
         default: usage()
         }
     }
     let fixtures = try EvalFile.decode(try Data(contentsOf: URL(fileURLWithPath: file)))
     let (config, resolver, modelName) = try loadResolver(model: model, effort: effort, backend: backend, modelOnLocal: true)
     let isClaude = config.effectiveBackend == .claude
-    guard let runner = PromptRunners.make(config: config) else { fail("error: LLM off") }
+    if isClaude, think != nil || judgeModel != nil || judgeThink != nil {
+        fail("error: --think, --judge-model and --judge-think apply to the local backend")
+    }
+    guard let runner = isClaude ? PromptRunners.make(config: config) : OllamaPromptRunner(config: config, think: think)
+    else { fail("error: LLM off") }
+    // One fixed judge scores every candidate's writing, so compose results compare across models.
+    let judge: any PromptRunning = judgeModel.map { m in
+        var c = config; c.localModel = m; return OllamaPromptRunner(config: c, think: judgeThink)
+    } ?? runner
     var results: [(passed: Bool, ms: Int)] = []
     var byTag: [String: (passed: Int, total: Int)] = [:]
     func record(_ ok: Bool, _ ms: Int, tags: [String]) {
@@ -81,7 +93,7 @@ func runEval(_ rest: [String]) async throws -> Int32 {
                     if problems.isEmpty, rubric {
                         let subject = TextRubric.Subject(request: c.request, recipient: c.recipient, context: c.thread, text: text)
                         do {
-                            let verdict = try TextRubric.verdict(try await runner.run(TextRubric.prompt(subject)))
+                            let verdict = try TextRubric.verdict(try await judge.run(TextRubric.prompt(subject)))
                             if !verdict.passed { problems.append("rubric: \(verdict.failed.joined(separator: ", ")) (\(verdict.reason))") }
                         } catch { problems.append("rubric error: \(error)") }
                     }
@@ -96,7 +108,9 @@ func runEval(_ rest: [String]) async throws -> Int32 {
         print("  \(tag): \(n.passed)/\(n.total)")
     }
     let summary = EvalSummary(results: results, dropFirst: isClaude ? 0 : 2)
-    print("\(summary.line) model=\(isClaude ? modelName : runner.model)\(isClaude ? " effort=\(config.intentEffort)" : "")")
+    let extras = isClaude ? " effort=\(config.intentEffort)"
+        : (think.map { " think=\($0.rawValue)" } ?? "") + (judgeModel != nil && rubric ? " judge=\(judge.model)" : "")
+    print("\(summary.line) model=\(isClaude ? modelName : runner.model)\(extras)")
     return 0
 }
 
