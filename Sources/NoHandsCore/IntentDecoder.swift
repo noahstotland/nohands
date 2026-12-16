@@ -44,6 +44,13 @@ public enum IntentDecoder {
         if requireStatus, status == nil { throw IntentDecodeError.rejected(intent: intent, reason: "no valid status") }
         var actions: [Action] = []
         for (i, item) in list.enumerated() {
+            // A skill call says why it was refused, so the HUD and the model's History can show it.
+            if let object = item as? [String: Any], object["kind"] as? String == "skill" {
+                do { actions.append(.skill(try SkillCall.decode(object))) } catch {
+                    throw IntentDecodeError.rejected(intent: intent, reason: "action \(i + 1): \(error.reason)")
+                }
+                continue
+            }
             guard let object = item as? [String: Any], let action = action(from: object) else {
                 throw IntentDecodeError.rejected(intent: intent, reason: "action \(i + 1) (\(kindName(item))) could not be read")
             }
@@ -186,6 +193,7 @@ public enum IntentDecoder {
             }
         case "ignore": return .ignore
         case "look": return .look
+        case "skill": return (try? SkillCall.decode(o)).map(Action.skill)
 
         // Harness kinds.
         case "set_value":

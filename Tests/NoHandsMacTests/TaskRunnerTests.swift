@@ -60,7 +60,7 @@ private func el(_ id: Int, _ title: String, x: CGFloat = 100) -> UIElementInfo {
 @MainActor private func rig(_ resolver: FakeResolver, maxSteps: Int = 12, settleMs: Int = 3000,
                             vision: FakeScreenshots? = nil, visionFlag: Bool = true, routes: FakeRouteStore? = nil, routeMemory: Bool = true,
                             routeReplay: Bool = true, confirmDone: Bool = false,
-                            clock: FakeClock = FakeClock(),
+                            clock: FakeClock = FakeClock(), skills: SkillRunner? = nil,
                             sleep: @escaping @Sendable (Duration) async -> Void = { _ in }) -> Rig {
     let input = FakeInput(), ax = FakeElements(), overlay = FakeOverlay(), audio = FakeAudio()
     ax.front = "Safari"
@@ -74,7 +74,8 @@ private func el(_ id: Int, _ title: String, x: CGFloat = 100) -> UIElementInfo {
     config.confirmDone = confirmDone
     config.intentBackend = .claude
     config.anthropicAPIKey = "test-key"
-    let executor = ActionExecutor(input: input, ax: ax, overlay: overlay, config: config, frontTimeout: .milliseconds(100), audio: audio)
+    let executor = ActionExecutor(input: input, ax: ax, overlay: overlay, config: config, frontTimeout: .milliseconds(100), audio: audio,
+                                  skills: skills)
     let runner = TaskRunner(config: config, resolver: resolver, executor: executor,
                             observer: ScreenObserver(ax: ax, maxElements: config.maxObservedElements, audio: audio),
                             overlay: overlay, sleep: sleep, now: { clock.now() }, random: { 0 }, screenshots: vision, routes: routes)
@@ -1072,6 +1073,26 @@ private func resolverForSend() -> FakeResolver {
         #expect(r.input.calls.contains("click:140,55") == clicked, "\(goal) / \(reply)")
         #expect(r.statuses.last == last, "\(goal) / \(reply)")
         #expect(!runner.isAwaitingAnswer)
+    }
+}
+
+@MainActor @Test func aSkillsDraftInATaskWaitsForASpokenYes() async {
+    let send = try! IntentDecoder.step(fromPayloadText:
+        #"{"intent":"text emily","status":"done","actions":[{"kind":"skill","skill":"messages.send","fields":{"recipient":"emily","body":"on my way","wording":"literal"}}]}"#)
+    let holdTimeout: @Sendable (Duration) async -> Void = { d in
+        if d == TaskRunner.answerTimeout { try? await Task.sleep(for: .seconds(30)) }
+    }
+    // (the reply, or nil for a stop; whether the skill ran)
+    for (reply, sent) in [("yes", true), ("no", false), (nil, false)] as [(String?, Bool)] {
+        let stub = StubSkill("messages.send")
+        let r = rig(FakeResolver([send]), skills: SkillRunner(registry: SkillRegistry([stub]), grants: FakeGrants()), sleep: holdTimeout)
+        let runner = r.runner
+        let task = Task { await runner.run(goal: "text emily", mode: .command) }
+        for _ in 0..<2000 where !runner.isAwaitingAnswer { await Task.yield() }
+        #expect(r.statuses.last == "say yes to send to emily: on my way", "\(reply ?? "stop")")
+        if let reply { runner.answer(reply) } else { runner.cancel() }
+        #expect(await task.value == (sent ? .done("text emily") : .stopped), "\(reply ?? "stop")")
+        #expect(stub.ran.map { $0.text("body") } == (sent ? ["on my way"] : []), "\(reply ?? "stop")")
     }
 }
 

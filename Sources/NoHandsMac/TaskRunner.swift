@@ -79,6 +79,8 @@ public enum TaskOutcome: Equatable, Sendable {
     /// `resume`: a task paused because the user took over waits for "continue" (NH-227).
     public enum AnswerKind: Equatable, Sendable { case confirm, question, resume }
     public private(set) var awaitedAnswer: AnswerKind?
+    /// Set when the user did not say yes to a skill's question or draft: the task ends there, as for a guarded button.
+    var skillDeclined = false
     /// Identifies the current answer wait, so a timeout that fires late cannot resume a newer one.
     private var answerWaitID = 0
     /// agent-desktop, when installed and chosen. The task's harness kind is decided by the first observation.
@@ -736,9 +738,11 @@ public enum TaskOutcome: Equatable, Sendable {
         if pauseRequested, inConversation { return .acted(failure: Self.cutOffByUser, ms: 0) }
         executor.pressGuard = PressGuard(goal: goal, confirmed: confirmed)
         let acting = now()
+        skillDeclined = false
         let failure = await executeCancellable(actions, labels: runLabels, tabs: observation.tabs)
         let ms = Self.ms(acting.duration(to: now()))
         executor.pressGuard = nil
+        if skillDeclined { return .end(.stopped, hud: isCancelled ? nil : failure) }
         // Only a batch that ran clean left the task's page in front; a failed one may not have navigated.
         if failure == nil, stepActions.contains(where: Self.navigates) { markTaskTab = true }
         // Badges or a grid are only valid for the screen they were drawn on: once a batch has acted, hide them so the
@@ -1179,7 +1183,9 @@ public enum TaskOutcome: Equatable, Sendable {
         let executor = self.executor
         var failure: String?
         executing = true
-        defer { executing = false }
+        // A skill in the batch asks this task for its spoken yes or draft (`TaskRunner+Skills.swift`).
+        executor.skillConsent = self
+        defer { executing = false; executor.skillConsent = nil }
         await runCancellable { failure = await executor.execute(actions, labels: labels, tabs: tabs) }
         // Cut off by a takeover that pauses the task (not a stop): the next turn says so.
         if failure == ActionExecutor.cancelled, pauseRequested, !isCancelled { return Self.cutOffByUser }

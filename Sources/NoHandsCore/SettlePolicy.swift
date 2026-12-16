@@ -34,7 +34,7 @@ public enum SettlePolicy: Int, Comparable, Sendable {
             return loads ? .full : .oneLook
         case .openURL, .openApp, .openFile, .click, .search, .searchSite, .menuItem, .clickIn, .windowAction, .selectOption,
              .setExpanded, .drag, .closeApp, .closeTab, .closeWindow, .selectTab, .goToTab, .closeOtherTabs, .pressMouse, .releaseMouse,
-             .showGrid, .zoomGrid, .showLabels, .hideOverlay, .setMode, .dismissNotifications, .system:
+             .showGrid, .zoomGrid, .showLabels, .hideOverlay, .setMode, .dismissNotifications, .system, .skill:
             return .full
         }
     }

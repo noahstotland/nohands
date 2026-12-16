@@ -1,0 +1,99 @@
+import Foundation
+import NoHandsCore
+
+/// A skill call that passed `SkillGuard`, its grants and the user's consent. Only `SkillRunner.run` can make one (the
+/// initializer is private to this file), so an executor's `run` cannot be reached any other way: there is no path
+/// where a skill runs without passing the guard.
+public struct ClearedSkillCall: Sendable {
+    public let call: SkillCall
+    fileprivate init(_ call: SkillCall) { self.call = call }
+}
+
+/// Runs one skill (plan S1). One executor per catalog name; it declares the grants it needs, and `SkillRunner` checks
+/// them before `run`. `run` should end soon after its task is cancelled (a spoken stop) and return `.failed` then.
+@MainActor public protocol SkillExecuting {
+    /// The catalog name it runs (`messages.send`).
+    var skill: String { get }
+    var grants: [SkillGrant] { get }
+    func run(_ cleared: ClearedSkillCall) async -> SkillResult
+}
+
+/// Skill name to executor. A new skill adds its executor to `SkillRegistry.standard` (SkillRegistry+Standard.swift).
+@MainActor public struct SkillRegistry {
+    private let executors: [String: any SkillExecuting]
+
+    /// A name given twice keeps the first.
+    public init(_ list: [any SkillExecuting]) {
+        var map: [String: any SkillExecuting] = [:]
+        for e in list where map[e.skill] == nil { map[e.skill] = e }
+        executors = map
+    }
+
+    public func executor(for skill: String) -> (any SkillExecuting)? { executors[skill] }
+    public var names: [String] { executors.keys.sorted() }
+}
+
+/// Where the guard's questions go: the task loop answers them today (`TaskRunner+Skills.swift`); C4's draft card takes
+/// over `presentDraft`. "stop" during either answers no or cancel.
+@MainActor public protocol SkillConsent: AnyObject {
+    /// Waits for a spoken yes to `what` (a skill's plain words, "send a text message"). False on no, silence or stop.
+    func confirm(what: String) async -> Bool
+    /// Shows the draft and waits: send with the final text, or cancel. `sendAfter` nil waits for "send it"; else the
+    /// draft goes ahead after that long unless the user stops or edits it.
+    func presentDraft(_ draft: SkillDraft, sendAfter: Duration?) async -> DraftAnswer
+}
+
+/// The macOS permissions, read without asking (`status`) and asked for (`request`, which may show the system prompt).
+@MainActor public protocol GrantChecking {
+    func status(_ grant: SkillGrant) -> GrantStatus
+    func request(_ grant: SkillGrant) async -> GrantStatus
+}
+
+/// The one entry point every skill run goes through: guard, executor, grants, consent, then the executor.
+@MainActor public final class SkillRunner {
+    public static let unavailableLine = "NoHands can't do that yet"
+    public static let cannotAskLine = "that needs a yes: ask again as a task"
+    public static let notSentLine = "not sent"
+    public static func notConfirmedLine(_ what: String) -> String { "stopped: \(what) not confirmed" }
+
+    let registry: SkillRegistry
+    let grants: any GrantChecking
+    let catalog: [SkillDefinition]
+    /// C5 sets it from config.
+    public var policy: SkillPolicy
+
+    public init(registry: SkillRegistry = .standard, grants: any GrantChecking = MacGrantChecker(),
+                catalog: [SkillDefinition] = SkillCatalog.all, policy: SkillPolicy = .safe) {
+        self.registry = registry; self.grants = grants; self.catalog = catalog; self.policy = policy
+    }
+
+    /// Runs `call` when the guard, the grants and `consent` allow it; otherwise says why in `.failed`. With no
+    /// `consent` a call that needs a yes or a draft is refused. A cancelled task (stop, takeover) runs nothing.
+    public func run(_ call: SkillCall, consent: (any SkillConsent)?) async -> SkillResult {
+        if Task.isCancelled { return .failed(ActionExecutor.cancelled) }
+        let decision = SkillGuard.decide(call, policy: policy, catalog: catalog)
+        if case .refuse(let why) = decision { return .failed(why) }
+        guard let executor = registry.executor(for: call.name) else { return .failed(Self.unavailableLine) }
+        for grant in executor.grants {
+            var status = grants.status(grant)
+            if status == .notAsked { status = await grants.request(grant) }
+            if Task.isCancelled { return .failed(ActionExecutor.cancelled) }
+            if let line = AutomationAccess.missingLine(grant, status: status) { return .failed(line) }
+        }
+        var cleared = call
+        switch decision {
+        case .run, .refuse: break
+        case .confirm(let what):
+            guard let consent else { return .failed(Self.cannotAskLine) }
+            guard await consent.confirm(what: what) else { return .failed(Self.notConfirmedLine(what)) }
+        case .showDraft(let draft, let after):
+            guard let consent else { return .failed(Self.cannotAskLine) }
+            guard case .send(let text) = await consent.presentDraft(draft, sendAfter: after),
+                  !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return .failed(Self.notSentLine) }
+            cleared = call.replacing(draft.field, with: text)
+            do { _ = try cleared.checked(catalog: catalog) } catch { return .failed(error.reason) }
+        }
+        if Task.isCancelled { return .failed(ActionExecutor.cancelled) }
+        return await executor.run(ClearedSkillCall(cleared))
+    }
+}
