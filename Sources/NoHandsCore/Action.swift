@@ -142,6 +142,9 @@ public enum Action: Equatable, Codable, Sendable {
     /// Rewrite the selected text (else the last sentence before the caret) with the model and type the answer over it
     /// ("make that shorter", "translate that to French"). Grammar only: the model has no kind for it.
     case rewriteText(RewriteInstruction)
+    /// Say the focused element's selected text aloud with the Mac's voice ("read that", NH-399). Grammar only: the model
+    /// has no kind for it.
+    case readSelection
     // Voice commands for what is playing and the system volume. Grammar only; the model has no kind for them.
     case media(MediaCommand)
     case volume(VolumeChange)

@@ -57,6 +57,9 @@ public struct CommandGrammar: Sendable {
             "spoken feedback on": [.setSpokenFeedback(.outcomes)], "turn on spoken feedback": [.setSpokenFeedback(.outcomes)],
             "spoken feedback off": [.setSpokenFeedback(.off)], "turn off spoken feedback": [.setSpokenFeedback(.off)],
             "spoken feedback all": [.setSpokenFeedback(.all)], "speak everything": [.setSpokenFeedback(.all)],
+            // The selection read aloud (NH-399). Bare "read this" is left to the model: it may mean the page.
+            "read that": [.readSelection], "read that aloud": [.readSelection], "read this aloud": [.readSelection],
+            "read it aloud": [.readSelection], "read the selection": [.readSelection],
             // Pointer speed and overlay look (plan U3); "pointer speed <n>" is in `parsePattern`.
             "pointer faster": [.adjustLook(.pointerFaster)], "mouse faster": [.adjustLook(.pointerFaster)],
             "pointer slower": [.adjustLook(.pointerSlower)], "mouse slower": [.adjustLook(.pointerSlower)],

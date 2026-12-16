@@ -116,6 +116,7 @@ extension ActionSummary {
         case .listTabs: return "list_tabs"
         case .editText: return "edit_text"
         case .rewriteText: return "rewrite_text"
+        case .readSelection: return "read_selection"
         case .media: return "media"
         case .volume: return "volume"
         case .system: return "system"

@@ -45,7 +45,7 @@ extension Action {
              .ignore, .clearField, .selectOption, .setChecked, .setExpanded, .focusElement, .scrollTo, .scrollIn, .drag,
              .clickIn, .menuItem, .closeApp, .windowAction, .readClipboard, .readPage, .readValue, .readNotifications,
              .dismissNotifications, .waitFor, .closeTab, .closeWindow, .selectTab, .goToTab, .closeOtherTabs, .listTabs,
-             .media, .volume, .system, .look:
+             .media, .volume, .system, .look, .readSelection:
             return false
         }
     }

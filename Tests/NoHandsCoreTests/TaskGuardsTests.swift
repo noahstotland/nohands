@@ -22,7 +22,7 @@ import Foundation
 
 @Test func stopWordsTakeUpToThreeWordsAfterStop() {
     for p in ["stop doing that", "stop right now", "stop everything", "Just stop.", "hey stop", "Stopped.", "stopped",
-              "no no no", "okay stop it", "alright, stop", "All right, stop.", "stop it right there"] {
+              "no no no", "okay stop it", "alright, stop", "All right, stop.", "stop it right there", "stop reading"] {
         #expect(StopWords.isStop(p), "\(p)")
     }
     // Their own meanings: another object, four or more words, "stop" not first, two "no"s, conversation.

@@ -18,7 +18,7 @@ public enum StopWords {
     /// Any other word gives "stop" its own object ("stop dictating", "stop the music", "stop the timer").
     private static let afterStopTokens: Set<String> = [
         "doing", "that", "this", "it", "everything", "all", "right", "now", "there", "please", "the", "task", "stop",
-        "already", "immediately", "talking", "moving",
+        "already", "immediately", "talking", "moving", "reading",
     ]
     private static let maxWordsAfterStop = 3
 

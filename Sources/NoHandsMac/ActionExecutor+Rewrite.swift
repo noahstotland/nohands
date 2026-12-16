@@ -67,6 +67,22 @@ extension ActionExecutor {
         return nil
     }
 
+    /// Reads the selected text aloud (NH-399): read off the main actor, said by the pipeline's speaker, never logged.
+    /// Nothing selected or a password field says so on the row; a long selection is cut and the row says that too.
+    func readSelection() async -> String? {
+        let ax = self.ax
+        let read = await Task.detached { ax.selectedText() }.value
+        if Task.isCancelled { return Self.cancelled }
+        switch ReadAloud.plan(read) {
+        case .refuse(let line): return line
+        case .say(let text, let row):
+            guard onReadAloud?(text) == true else { return Self.cannotReadAloud }
+            addResult(row)
+            return nil
+        }
+    }
+    static let cannotReadAloud = "can't read aloud now"
+
     /// The row's text for a rewrite that failed: what the task loop says for the backend's own errors.
     private static func rewriteFailure(_ error: Error) -> String {
         switch error {

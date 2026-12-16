@@ -499,6 +499,8 @@ import NoHandsCore
         executor.onSpokenFeedbackChange = { [weak self] level in self?.spokenFeedbackRequested(level) }
         look = Look(config: config)
         executor.onLookChange = { [weak self] change in self?.lookRequested(change) }
+        // "read that" (NH-399): the user asked to hear it, so it is said at any spoken feedback level.
+        executor.onReadAloud = { [weak self] text in self?.speak(text, kind: "selection", always: true) ?? false }
         overlay.setLook(labelSize: config.labelSize, overlayOpacity: config.overlayOpacity)
         executor.answerPanel.onShown = { [weak self] answer in self?.answerShown(answer) }
         installPrivateCompose()

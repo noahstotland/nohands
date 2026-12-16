@@ -29,6 +29,8 @@ extension Action {
         case .rewriteText(let how):
             if case .style = how { return false }
             return true
+        // "read that ... email from sam" is a request for the model: the full silence window first.
+        case .readSelection: return true
         // Open-ended leads: "play ... bohemian rhapsody", "skip ahead ... thirty seconds", "volume up ... three".
         case .media(let command):
             if case .play = command { return true }

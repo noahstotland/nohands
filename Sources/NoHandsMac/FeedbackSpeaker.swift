@@ -37,8 +37,9 @@ extension Action {
 /// speech is played through the capture engine, so voice processing has it as its echo reference and removes it
 /// before VAD; otherwise it goes to the system output with `AVSpeechSynthesizer.speak`.
 @MainActor public final class FeedbackSpeaker: NSObject, FeedbackSpeaking, AVSpeechSynthesizerDelegate {
-    /// A line that never reports its end (a voice that yields no audio) is treated as finished after this long.
-    static let watchdog: Duration = .seconds(45)
+    /// A line that never reports its end (a voice that yields no audio) is treated as finished after this long: 45 s,
+    /// plus a second for every 5 characters, so a selection read aloud (NH-399) counts as speech until it ends.
+    static func watchdog(for text: String) -> Duration { .seconds(45 + text.count / 5) }
 
     private let synth = AVSpeechSynthesizer()
     /// The capture to play through, asked at each line; nil (or one without echo cancellation) uses the system output.
@@ -66,7 +67,7 @@ extension Action {
         current = SpokenLine(text: text, start: .now)
         let id = ObjectIdentifier(next)
         timeout = Task { [weak self] in
-            try? await Task.sleep(for: Self.watchdog)
+            try? await Task.sleep(for: Self.watchdog(for: text))
             if !Task.isCancelled { self?.finished(id) }
         }
         if let mic = capture(), mic.echoCancellationActive {
