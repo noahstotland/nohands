@@ -12,6 +12,8 @@ public struct AgentSettings: Equatable, Sendable {
     public var maxSteps: Int
     /// The task's spend cap in input-equivalent tokens (`ClaudeModels.weightedTokens`).
     public var taskTokenCap: Int
+    /// Offer the computer-use toolset (plan V6): pixel clicks, drags and `zoom` where the element list is poor.
+    public var pixelTools: Bool
 
     public static let defaultModel = ClaudeModels.agentDefault
     public static let defaultEffort = "low"
@@ -23,8 +25,10 @@ public struct AgentSettings: Equatable, Sendable {
     public static let capRange = 20_000...20_000_000
 
     public init(model: String = AgentSettings.defaultModel, effort: String = AgentSettings.defaultEffort, fastMode: Bool = false,
-                maxSteps: Int = AgentSettings.defaultMaxSteps, taskTokenCap: Int = AgentSettings.defaultTaskTokenCap) {
+                maxSteps: Int = AgentSettings.defaultMaxSteps, taskTokenCap: Int = AgentSettings.defaultTaskTokenCap,
+                pixelTools: Bool = true) {
         self.model = model; self.effort = effort; self.fastMode = fastMode; self.maxSteps = maxSteps; self.taskTokenCap = taskTokenCap
+        self.pixelTools = pixelTools
     }
 
     /// `"fast"` when fast mode is on, else nil (the field is left out).

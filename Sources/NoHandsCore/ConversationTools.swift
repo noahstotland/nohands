@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 /// The conversation loop's tools (NH-206): `act` runs one action in the existing action shape; `done`, `stuck` and
 /// `ask_user` are the classic statuses; `answer` (plan C6) ends a question with the answer panel. Fixed for every task,
@@ -74,6 +75,11 @@ public enum ConversationCall: Equatable, Sendable {
     /// The answer for the panel, cut only at `answerLimit` (the panel cuts it to fit).
     case answer(String)
     case rejected(String)
+    /// A computer-tool call (plan V6): its point actions, run as one act call (a scroll at a point is a move, then
+    /// the scroll). Only the agent harness with pixel tools on produces it.
+    case actions([Action])
+    /// A computer-tool `zoom` (plan V6): a closer look at a region of the turn's frame, in its pixels. Changes nothing.
+    case zoom(CGRect)
 
     static let textLimit = 200
     static let answerLimit = 4000

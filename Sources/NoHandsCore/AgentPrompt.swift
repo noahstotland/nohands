@@ -138,6 +138,22 @@ public enum AgentPrompt {
         user can do. Every reply calls at least one tool.
         """
 
+    /// Added when the computer tools are offered (plan V6, config `agentPixelTools`): when to point by pixel.
+    public static let pixels = """
+        # Pixel actions
+
+        The computer tools (left_click, double_click, triple_click, right_click, middle_click, left_click_drag, \
+        mouse_move, scroll, zoom) act at a point of the newest picture: coordinates are that image's pixels, with 0,0 \
+        at its top-left. An element by its number is cheaper and exact, so use it whenever the list has your target. \
+        Use the computer tools only where the list is poor: a canvas, a drawing, a map, a game, an Electron or web app \
+        whose list lacks the control, a custom control, or a drag. A pixel action must be the first action of its \
+        turn, and only one per turn, because anything that runs before it moves what the picture shows; end the turn \
+        after it to see the result. Before you click a small target, zoom on its region (x0, y0, x1, y1 in the \
+        picture's pixels), then click on the next turn; the zoomed image is only a closer look, and coordinates stay \
+        in the full picture's pixels. The computer tools have no keyboard: type with type_text and press keys with \
+        press_key. A click with keys held is not available. The same checks judge a pixel click as any other click.
+        """
+
     /// Added for the agent-desktop harness, whose element list comes from the accessibility tree with stable references.
     static let desktop = """
         # The agent-desktop harness

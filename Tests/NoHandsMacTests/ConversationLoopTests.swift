@@ -47,7 +47,9 @@ actor ScriptedClaude: IntentResolving, ConversationTransport {
         var out = [#"data: {"type":"message_start","message":{"model":"claude-opus-5-5","usage":{"input_tokens":50,"cache_read_input_tokens":800}}}"#]
         for (i, c) in calls.enumerated() {
             let half = c.input.index(c.input.startIndex, offsetBy: c.input.count / 2)
-            out += [#"data: {"type":"content_block_start","index":\#(i),"content_block":{"type":"tool_use","id":"t\#(turn)_\#(i)","name":"\#(c.name)","input":{}}}"#,
+            // "computer:left_click" is a member of the computer-use toolset (plan V6).
+            let (name, set) = c.name.hasPrefix("computer:") ? (String(c.name.dropFirst(9)), #","toolset_name":"computer""#) : (c.name, "")
+            out += [#"data: {"type":"content_block_start","index":\#(i),"content_block":{"type":"tool_use","id":"t\#(turn)_\#(i)","name":"\#(name)"\#(set),"input":{}}}"#,
                     #"data: {"type":"content_block_delta","index":\#(i),"delta":{"type":"input_json_delta","partial_json":\#(q(String(c.input[..<half])))}}"#,
                     #"data: {"type":"content_block_delta","index":\#(i),"delta":{"type":"input_json_delta","partial_json":\#(q(String(c.input[half...])))}}"#,
                     #"data: {"type":"content_block_stop","index":\#(i)}"#]
@@ -470,6 +472,25 @@ private struct NoASR: Transcribing { func transcribe(_ samples: [Float]) async t
     #expect(bodies[1].contains(#""tool_use_id":"t1_1","content":"FAILED: blocked"#))
     #expect(bodies[1].contains(#""tool_use_id":"t1_2","content":"\#(ToolResult.notRun)","is_error":true"#))
     #expect(bodies[2].contains("click needs number, or x and y") && bodies[2].contains(#""tool_use_id":"t2_1","content":"\#(ToolResult.notRun)""#))
+}
+
+/// Plan V6: a computer-tool click is mapped from the turn's picture and runs through the same act path; a second point
+/// in the batch is refused and the calls after it get the docs' halt text, each result echoing `toolset_name`.
+@MainActor @Test func aComputerToolClickMapsFromTheTurnPictureAndALaterPointIsRefused() async {
+    let claude = ScriptedClaude([
+        .calls([(name: "computer:left_click", input: #"{"coordinate":[50,25]}"#),
+                (name: "computer:double_click", input: #"{"coordinate":[60,25]}"#),
+                (name: "computer:mouse_move", input: #"{"coordinate":[1,1]}"#)]),
+        .calls([done]),
+    ])
+    let input = FakeInput()
+    _ = await runner(claude, input: input, harness: .agent).run(goal: "click the canvas", mode: .command)
+    let bodies = await claude.bodies
+    #expect(bodies[0].contains(#"{"type":"computer_toolset_20260801","configs":"#))
+    #expect(input.calls.filter { $0.hasPrefix("click") } == ["click:200,150"])
+    #expect(bodies[1].contains(#""name":"left_click","toolset_name":"computer","input":{"coordinate":[50,25]}"#))
+    #expect(bodies[1].contains(#""tool_use_id":"t1_1","toolset_name":"computer","content":"\#(ScreenshotGeometry.notFirstReason)","is_error":true"#))
+    #expect(bodies[1].contains(#""tool_use_id":"t1_2","toolset_name":"computer","content":"\#(PixelTools.haltText)","is_error":true"#))
 }
 
 /// Plan V5: the agent harness sends the element list once and then only what changed, and refuses a number that is not

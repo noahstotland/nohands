@@ -21,6 +21,8 @@ private struct BenchOptions {
     var compare: (String, String)?
     var check = false
     var sinks: String?
+    /// `--no-pixel-tools`: the agent harness without the computer-use toolset, for V6's comparison.
+    var pixelTools = true
 
     static func parse(_ args: [String]) -> BenchOptions {
         var o = BenchOptions()
@@ -44,6 +46,7 @@ private struct BenchOptions {
             case "--away": o.away = true
             case "--check": o.check = true
             case "--sinks": o.sinks = value()
+            case "--no-pixel-tools": o.pixelTools = false
             case "--compare": let a = value(); o.compare = (a, value())
             default:
                 if args[i].hasPrefix("--") { usage() }
@@ -131,7 +134,8 @@ private func today() -> String {
         if ready.isEmpty {
             (runs, model) = (pending, o.model ?? "-")
         } else {
-            let live = await runLiveBench(ready, runs: o.runs, modelOverride: o.model, scratch: scratch, sinks: sinks)
+            let live = await runLiveBench(ready, runs: o.runs, modelOverride: o.model, scratch: scratch, sinks: sinks,
+                                          pixelTools: o.pixelTools)
             (runs, model, stopped) = (live.runs + pending, live.model, live.stopped)
         }
     }
@@ -148,7 +152,7 @@ private func today() -> String {
 
 /// The live bench: real apps, the configured model, and the user's own input watched the whole time.
 @MainActor private func runLiveBench(_ scenarios: [TaskScenario], runs: Int, modelOverride: String?,
-                                     scratch: String, sinks: SinkSettings?) async -> (runs: [BenchRun], model: String, stopped: Bool) {
+                                     scratch: String, sinks: SinkSettings?, pixelTools: Bool) async -> (runs: [BenchRun], model: String, stopped: Bool) {
     let loaded: (config: AppConfig, resolver: any IntentResolving, model: String)
     do { loaded = try loadResolver(model: modelOverride, tasks: true) } catch { fail("error: \(error)") }
     let config = loaded.config
@@ -202,6 +206,7 @@ private func today() -> String {
                 var cfg = config
                 cfg.maxTaskSteps = sc.maxSteps
                 cfg.maxMediaTaskSteps = sc.maxSteps
+                if !pixelTools { cfg.agentPixelTools = false }
                 // Every skill call of the run passes the scenario's sink gate.
                 let skills = SkillRunner(registry: .bench(sinks: sinks), policy: cfg.skillPolicy,
                                          bench: BenchSinkGate(spec: sc.assistant, settings: sinks))

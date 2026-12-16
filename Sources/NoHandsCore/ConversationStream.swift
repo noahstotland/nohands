@@ -5,7 +5,11 @@ public struct ToolCall: Equatable, Sendable {
     public var id: String
     public var name: String
     public var input: String
-    public init(id: String, name: String, input: String) { self.id = id; self.name = name; self.input = input }
+    /// The client toolset a member call belongs to (`"computer"`, plan V6); nil for a tool the app defined.
+    public var toolset: String?
+    public init(id: String, name: String, input: String, toolset: String? = nil) {
+        self.id = id; self.name = name; self.input = input; self.toolset = toolset
+    }
 
     /// True when `input` parses as a JSON object; anything else is sent back as `{}` and answered as invalid.
     public var inputIsObject: Bool { (try? JSONSerialization.jsonObject(with: Data(input.utf8))) is [String: Any] }
@@ -55,6 +59,7 @@ public struct ConversationStream: Sendable {
         var id = ""
         var name = ""
         var json = ""
+        var toolset: String?
         /// A block type this reader does not know, kept as the stream gave it.
         var other: String?
     }
@@ -101,7 +106,8 @@ public struct ConversationStream: Sendable {
             guard let index = event["index"] as? Int, let block = blocks.removeValue(forKey: index) else { break }
             done.append((index, block))
             if block.type == "tool_use" {
-                let call = ToolCall(id: block.id, name: block.name, input: block.json.isEmpty ? "{}" : block.json)
+                let call = ToolCall(id: block.id, name: block.name, input: block.json.isEmpty ? "{}" : block.json,
+                                    toolset: block.toolset)
                 calls.append((index, call))
                 held = call
             }
@@ -165,6 +171,7 @@ public struct ConversationStream: Sendable {
         case "tool_use":
             b.id = start["id"] as? String ?? ""
             b.name = start["name"] as? String ?? ""
+            b.toolset = start["toolset_name"] as? String
         default:
             let data = try? JSONSerialization.data(withJSONObject: start, options: [.sortedKeys])
             b.other = data.map { String(decoding: $0, as: UTF8.self) } ?? "{}"
@@ -193,7 +200,9 @@ public struct ConversationStream: Sendable {
         case "redacted_thinking": pairs = [("type", .string("redacted_thinking")), ("data", .string(b.text))]
         case "tool_use":
             let call = ToolCall(id: b.id, name: b.name, input: b.json.isEmpty ? "{}" : b.json)
-            let head = OrderedJSON.object([("type", .string("tool_use")), ("id", .string(b.id)), ("name", .string(b.name))]).serialized
+            // A toolset member's block goes back with its `toolset_name` (plan V6); a defined tool's is unchanged.
+            let head = OrderedJSON.object([("type", .string("tool_use")), ("id", .string(b.id)), ("name", .string(b.name))]
+                                          + (b.toolset.map { [("toolset_name", .string($0))] } ?? [])).serialized
             return String(head.dropLast()) + ",\"input\":" + (call.inputIsObject ? call.input : "{}") + "}"
         default: pairs = [("type", .string("text")), ("text", .string(b.text))]
         }
