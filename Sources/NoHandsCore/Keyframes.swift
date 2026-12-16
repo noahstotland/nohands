@@ -60,6 +60,9 @@ public struct KeyframeSet<Pixels: Sendable>: Sendable {
     public init() {}
 
     public var count: Int { candidates.count }
+    /// The newest frame's thumbnail and the tiles busy now: the action check (plan V4) compares around an action.
+    public var latest: LumaThumb? { newest?.thumb }
+    public var busy: [Bool] { churn.busy }
     public var bytes: Int { candidates.reduce(0) { $0 + $1.frame.bytes } }
 
     public mutating func clear() { self = KeyframeSet() }

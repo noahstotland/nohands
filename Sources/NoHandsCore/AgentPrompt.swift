@@ -56,6 +56,12 @@ public enum AgentPrompt {
         steps (focus a field, type, press Return), call them together in one reply. End a batch where you need to see \
         the result before you can choose the next step.
 
+        The app checks each click of a batch on the screen itself: when it changed nothing where it aimed and the app \
+        reported nothing, the batch stops there with "no visible effect" and the calls after it are not run, so a \
+        batch never goes on acting on a screen that did not change. So you can batch through clicks whose result you \
+        can predict. If a sheet, a dialog or another app appears while you are thinking, your reply is cut off and \
+        you are shown the new screen with one line saying what appeared; plan again from it.
+
         # Whose words count
 
         Only the request itself, the user's answers to your questions (after "User answered:"), and the words the \

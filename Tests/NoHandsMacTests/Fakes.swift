@@ -19,7 +19,9 @@ final class FakeInput: InputSynthesizing, @unchecked Sendable {
     var hardwareArrows: [KeyChord] = []
     func pressHardwareArrow(_ chord: KeyChord) throws { calls.append("arrow"); hardwareArrows.append(chord) }
     func moveMouse(to point: CGPoint) throws { calls.append("move:\(Int(point.x)),\(Int(point.y))") }
-    func click(at point: CGPoint, button: MouseButton, count: Int) throws { calls.append("click:\(Int(point.x)),\(Int(point.y))") }
+    /// Called on each click: what the screen does when it is clicked.
+    var onClick: (() -> Void)?
+    func click(at point: CGPoint, button: MouseButton, count: Int) throws { calls.append("click:\(Int(point.x)),\(Int(point.y))"); onClick?() }
     func mouseDown(_ button: MouseButton, at point: CGPoint) throws { calls.append("down") }
     func mouseUp(_ button: MouseButton, at point: CGPoint) throws { calls.append("up") }
     func scroll(_ direction: Direction, lines: Int) throws { calls.append("scroll") }

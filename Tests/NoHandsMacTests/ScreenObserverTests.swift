@@ -172,6 +172,8 @@ final class FakeWatcher: ScreenWatching {
         set { state.withLock { $0.front = newValue } }
     }
     func notice() { state.withLock { $0.log.record(.layoutChanged, pid: 7, atMs: $0.now) } }
+    /// A notice of `kind` a moment from now (the clock moves 5 ms).
+    func appear(_ kind: ScreenNotice) { state.withLock { $0.now += 5; $0.log.record(kind, pid: 7, atMs: $0.now) } }
     func advance(_ ms: Int) {
         state.withLock { s in
             s.now += ms

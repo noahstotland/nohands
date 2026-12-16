@@ -33,6 +33,13 @@ public enum ScreenNotice: String, CaseIterable, Sendable {
     case loadComplete = "AXLoadComplete"
 }
 
+/// One notice heard from the followed app: its kind and when (ms, watcher clock). Nothing of the element.
+public struct NoticeEvent: Equatable, Sendable {
+    public var notice: ScreenNotice
+    public var atMs: Int
+    public init(notice: ScreenNotice, atMs: Int) { self.notice = notice; self.atMs = atMs }
+}
+
 /// When a walk was taken: the app, the log's generation just before the walk began, and the time (ms, watcher clock).
 public struct KeptStamp: Equatable, Sendable {
     public var pid: Int32
@@ -55,6 +62,8 @@ public struct NoticeLog: Equatable, Sendable {
     public private(set) var generation = 0
     /// The newest notice times from the followed app.
     public private(set) var times: [Int] = []
+    /// The same notices with their kinds (plan V4: what an action did, what appeared unasked).
+    public private(set) var events: [NoticeEvent] = []
     /// Whether the subscription to the followed app is in place (`listening()`); cleared by a change of app.
     public private(set) var isListening = false
     /// Apps that have sent at least one notice this session.
@@ -68,6 +77,7 @@ public struct NoticeLog: Equatable, Sendable {
         self.pid = pid
         generation += 1
         times = []
+        events = []
         isListening = false
     }
 
@@ -81,6 +91,8 @@ public struct NoticeLog: Equatable, Sendable {
         generation += 1
         times.append(atMs)
         if times.count > Self.timesKept { times.removeFirst(times.count - Self.timesKept) }
+        events.append(NoticeEvent(notice: notice, atMs: atMs))
+        if events.count > Self.timesKept { events.removeFirst(events.count - Self.timesKept) }
     }
 
     /// Whether `pid` is the followed app, is being listened to, and has sent a notice this session. An app that was

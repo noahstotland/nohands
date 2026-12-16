@@ -264,7 +264,14 @@ public enum TaskOutcome: Equatable, Sendable {
     /// A takeover asked the conversation loop to pause at the next turn boundary.
     var pauseRequested = false
     /// A batch of actions runs now (`executeCancellable`).
-    private var executing = false
+    private(set) var executing = false
+    /// Interrupt on surprise (plan V4): what appeared while the reply streamed, for the next turn's note; interrupts
+    /// in a row and in this task (`Surprise.maxInARow`, `maxPerTask`); when the agent's last action ended (watcher ms).
+    var surprise: String?
+    var surprisesInARow = 0
+    var surprisesInTask = 0
+    var lastActionEndMs: Int?
+    var lastActionExpected = false
     /// The current run is in the conversation loop.
     var inConversation = false
     /// Called when a paused task resumes, so the pipeline watches for a takeover again.
