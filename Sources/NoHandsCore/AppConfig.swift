@@ -353,8 +353,13 @@ public struct AppConfig: Codable, Equatable, Sendable {
         return url
     }
 
+    /// Per RAM tier, from the L1 bake-off (docs/superpowers/as-built/2026-12-15-nh-270-local-model-bakeoff.md). A Mac
+    /// that already has an earlier default keeps it until the user downloads this one (`LocalModelChoice`).
     public static func defaultLocalModel(physicalMemoryBytes: UInt64) -> String {
-        physicalMemoryBytes >= 12 * (1 << 30) ? "qwen2.5:7b-instruct" : "qwen2.5:3b-instruct"
+        let gb: UInt64 = 1 << 30
+        // The same Qwen3.5 9B: Ollama's MLX build is twice as fast but holds 11 GB; the llama.cpp build holds 4.8 GB.
+        if physicalMemoryBytes >= 24 * gb { return "qwen3.5:9b" }
+        return physicalMemoryBytes >= 12 * gb ? "qwen3.5:9b-q4_K_M" : "qwen2.5:3b-instruct"
     }
 
     public var resolvedLocalModel: String {

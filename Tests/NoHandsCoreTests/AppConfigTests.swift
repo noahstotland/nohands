@@ -75,8 +75,11 @@ import Foundation
 
 @Test func localModelDefaultsByMemory() throws {
     let gb: UInt64 = 1 << 30
-    #expect(AppConfig.defaultLocalModel(physicalMemoryBytes: 16 * gb) == "qwen2.5:7b-instruct")
-    #expect(AppConfig.defaultLocalModel(physicalMemoryBytes: 12 * gb) == "qwen2.5:7b-instruct")
+    #expect(AppConfig.defaultLocalModel(physicalMemoryBytes: 32 * gb) == "qwen3.5:9b")
+    #expect(AppConfig.defaultLocalModel(physicalMemoryBytes: 24 * gb) == "qwen3.5:9b")
+    #expect(AppConfig.defaultLocalModel(physicalMemoryBytes: 18 * gb) == "qwen3.5:9b-q4_K_M")
+    #expect(AppConfig.defaultLocalModel(physicalMemoryBytes: 16 * gb) == "qwen3.5:9b-q4_K_M")
+    #expect(AppConfig.defaultLocalModel(physicalMemoryBytes: 12 * gb) == "qwen3.5:9b-q4_K_M")
     #expect(AppConfig.defaultLocalModel(physicalMemoryBytes: 8 * gb) == "qwen2.5:3b-instruct")
     let set = try AppConfig.load(from: Data(#"{"localModel":"llama3.1:8b"}"#.utf8), environment: [:])
     #expect(set.resolvedLocalModel == "llama3.1:8b")

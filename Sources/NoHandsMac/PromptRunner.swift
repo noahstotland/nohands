@@ -47,12 +47,16 @@ public struct ClaudePromptRunner: PromptRunning {
 public struct OllamaPromptRunner: PromptRunning {
     let config: AppConfig
     let session: URLSession
+    /// Ollama's `think` field, off unless a bake-off asks otherwise; nil sends none (the model's default).
+    let think: OllamaThink?
     public var model: String { config.resolvedLocalModel }
 
-    public init(config: AppConfig, session: URLSession = .shared) { self.config = config; self.session = session }
+    public init(config: AppConfig, session: URLSession = .shared, think: OllamaThink? = .off) {
+        self.config = config; self.session = session; self.think = think
+    }
 
     public func run(_ prompt: ModelPrompt) async throws -> String {
-        let data = try await OllamaIntentResolver.send(prompt.ollamaBody(model: config.resolvedLocalModel), config: config,
+        let data = try await OllamaIntentResolver.send(prompt.ollamaBody(model: config.resolvedLocalModel, think: think), config: config,
                                                        session: session, deadline: .milliseconds(config.localLlmDeadlineMs))
         return try ModelPrompt.payload(fromOllama: data)
     }

@@ -9,6 +9,8 @@ import Foundation
     #expect(o["model"] as? String == "qwen2.5:7b-instruct")
     #expect(o["stream"] as? Bool == false)
     #expect(o["keep_alive"] as? String == "30m")
+    // A thinking model (Qwen3.5, the 24 GB default) left at its default reasons for seconds first (L1).
+    #expect(o["think"] as? Bool == false)
     #expect((o["options"] as? [String: Any])?["temperature"] as? Double == 0)
     // 120 elements plus history is ~4k tokens; Ollama's default 4096 context would silently truncate the system prompt.
     #expect((o["options"] as? [String: Any])?["num_ctx"] as? Int == 8192)
@@ -70,4 +72,17 @@ import Foundation
     let opts = try #require(warm["options"] as? [String: Any])
     #expect(opts["num_predict"] as? Int == 1)
     #expect(opts["num_ctx"] as? Int == 8192)
+}
+
+/// `think` must reach Ollama as the value it reads, and nil must leave it out: a model without thinking refuses `true`.
+@Test(arguments: [(nil, nil), (OllamaThink.off, false), (.on, true), (.low, "low"), (.high, "high")] as [(OllamaThink?, (any Sendable)?)])
+func ollamaBodySendsThinkOnlyWhenAsked(think: OllamaThink?, sent: (any Sendable)?) throws {
+    let prompt = RouterPrompt.prompt(say: "tell sam hi", app: "Finder", candidates: [])
+    let o = try #require(try JSONSerialization.jsonObject(with: prompt.ollamaBody(model: "m", think: think)) as? [String: Any])
+    switch sent {
+    case nil: #expect(o["think"] == nil)
+    case let b as Bool: #expect(o["think"] as? Bool == b && !(o["think"] is String))
+    case let s as String: #expect(o["think"] as? String == s)
+    default: Issue.record("unexpected")
+    }
 }

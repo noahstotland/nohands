@@ -60,6 +60,7 @@ public enum RewriteRequestBuilder {
             ("format", schema),
             ("options", .object([("temperature", .int(0)), ("num_ctx", .int(OllamaRequestBuilder.numCtx))])),
             ("keep_alive", .string(OllamaRequestBuilder.ollamaKeepAlive)),
+            ("think", OllamaThink.off.json),
             ("messages", .array([message("system", systemPrompt),
                                  message("user", userMessage(subject: subject, instruction: instruction))])),
         ]).data

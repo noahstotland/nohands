@@ -67,6 +67,7 @@ public enum PackWording {
             ("options", .object([("temperature", .int(0)), ("num_ctx", .int(OllamaRequestBuilder.numCtx)),
                                  ("num_predict", .int(2048))])),
             ("keep_alive", .string(OllamaRequestBuilder.ollamaKeepAlive)),
+            ("think", OllamaThink.off.json),
             ("messages", .array([message("system", systemPrompt), message("user", userMessage(appName: appName, draft: draft))])),
         ]).data
     }

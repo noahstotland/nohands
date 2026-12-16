@@ -98,7 +98,7 @@ private func rewrite(_ spoken: String, focused: Bool = true) -> RewriteInstructi
     let ollama = try json(RewriteRequestBuilder.ollamaBody(model: "q", subject: "Hi there.", instruction: .style(.shorter)))
     // No tools, screen, app or picture fields; the schema has the one field.
     #expect(Set(claude.keys) == ["model", "max_tokens", "fallbacks", "system", "output_config", "messages"])
-    #expect(Set(ollama.keys) == ["model", "stream", "format", "options", "keep_alive", "messages"])
+    #expect(Set(ollama.keys) == ["model", "stream", "format", "options", "keep_alive", "think", "messages"])
     let format = ((claude["output_config"] as? [String: Any])?["format"] as? [String: Any])?["schema"] as? [String: Any]
     #expect(NSDictionary(dictionary: format ?? [:]).isEqual(to: schema))
     #expect(NSDictionary(dictionary: ollama["format"] as? [String: Any] ?? [:]).isEqual(to: schema))

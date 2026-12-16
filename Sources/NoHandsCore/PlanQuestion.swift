@@ -161,6 +161,7 @@ extension OllamaRequestBuilder {
             ("format", PlanQuestion.orderedSchema),
             ("options", .object([("temperature", .int(0)), ("num_ctx", .int(Self.numCtx))])),
             ("keep_alive", .string(Self.ollamaKeepAlive)),
+            ("think", OllamaThink.off.json),
             ("messages", .array(messages)),
         ]).data
     }

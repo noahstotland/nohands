@@ -25,18 +25,21 @@ public struct ModelPrompt: Sendable, Equatable {
     }
 
     /// `num_ctx` and `keep_alive` equal a task step's, so a router call after a task step does not reload the model.
-    public func ollamaBody(model: String) -> Data {
+    /// `think` is off by default (see `OllamaThink`); nil leaves the field out, so a thinking model reasons first.
+    public func ollamaBody(model: String, think: OllamaThink? = .off) -> Data {
         var messages = [Self.message("system", system)]
         for e in examples { messages += [Self.message("user", e.user), Self.message("assistant", e.assistant)] }
         messages.append(Self.message("user", user))
-        return OrderedJSON.object([
+        var fields: [(String, OrderedJSON)] = [
             ("model", .string(model)),
             ("stream", .bool(false)),
             ("format", schema),
             ("options", .object([("temperature", .int(0)), ("num_ctx", .int(OllamaRequestBuilder.numCtx))])),
             ("keep_alive", .string(OllamaRequestBuilder.ollamaKeepAlive)),
-            ("messages", .array(messages)),
-        ]).data
+        ]
+        if let think { fields.append(("think", think.json)) }
+        fields.append(("messages", .array(messages)))
+        return OrderedJSON.object(fields).data
     }
 
     /// The system prompt is cached; examples follow as earlier turns so the prefix stays the same between requests.
@@ -101,5 +104,20 @@ public enum PromptData {
     public static func escape(_ text: String, tag: String) -> String {
         text.replacingOccurrences(of: #"<[\s\p{Cf}]*(/?)[\s\p{Cf}]*"# + NSRegularExpression.escapedPattern(for: tag),
                                   with: "&lt;$1\(tag)", options: [.regularExpression, .caseInsensitive])
+    }
+}
+
+/// Ollama's `think` field. Every request NoHands sends carries `off`: a model without thinking accepts and ignores it,
+/// and it stops a Qwen3 or Qwen3.5 model reasoning before its JSON, which costs seconds and can break the JSON (L1); `on` is refused by a model without thinking; gpt-oss cannot stop reasoning
+/// (it runs `off` as `low`).
+public enum OllamaThink: String, Sendable, CaseIterable {
+    case off, on, low, medium, high
+
+    var json: OrderedJSON {
+        switch self {
+        case .off: .bool(false)
+        case .on: .bool(true)
+        case .low, .medium, .high: .string(rawValue)
+        }
     }
 }

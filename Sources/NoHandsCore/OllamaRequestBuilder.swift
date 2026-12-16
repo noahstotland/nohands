@@ -22,6 +22,7 @@ public struct OllamaRequestBuilder: Sendable {
             ("format", IntentSchema.orderedSchema(for: request)),
             ("options", .object([("temperature", .int(0)), ("num_ctx", .int(Self.numCtx))])),
             ("keep_alive", .string(Self.ollamaKeepAlive)),
+            ("think", OllamaThink.off.json),
             ("messages", .array(Self.messages(ending: ClaudeRequestBuilder.userMessage(request: request),
                                               harness: request.observation.harness))),
         ])
@@ -40,6 +41,7 @@ public struct OllamaRequestBuilder: Sendable {
             ("stream", .bool(false)),
             ("options", .object([("temperature", .int(0)), ("num_ctx", .int(Self.numCtx)), ("num_predict", .int(1))])),
             ("keep_alive", .string(Self.ollamaKeepAlive)),
+            ("think", OllamaThink.off.json),
             ("messages", .array(Self.messages(ending: ClaudeRequestBuilder.userMessage(request: placeholder), harness: harness))),
         ])
         return obj.data

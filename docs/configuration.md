@@ -10,7 +10,7 @@ Optional file `~/.config/nohands/config.json`; every key may be omitted. Changes
 | `intentModel` | `claude-haiku-5-5` | any Claude model id |
 | `intentEffort` | `low` | `low` … `max` |
 | `intentBackend` | `auto` | `auto`, `claude`, `local`, `off` |
-| `localModel` | `qwen2.5:7b-instruct` | any Ollama model |
+| `localModel` | by RAM (see [Local model](#local-model-no-api-key)) | any Ollama model |
 | `ollamaURL` | `http://127.0.0.1:11434` | loopback `http` only |
 | `asrModelVersion` | `v2` | |
 | `silenceMs` | `1000` | |
@@ -129,7 +129,7 @@ Installs Ollama with Homebrew if needed, starts it, pulls the model and smoke te
 
 On first install `scripts/bundle.sh` asks `Set up Ollama and the local model after the build? [Y/n]` and runs this script after building if the answer is yes (the default). It asks only from a terminal, once per Mac (the answer is kept in `~/.config/nohands/local-model-offered`), and never when the model is already there. `--local-model` runs the setup without asking; `--no-local-model` skips it. A failed setup leaves the app built and asks again on the next run. The menu can also download the model. Ollama from brew starts at login (`brew services`).
 
-- **Default model:** `qwen2.5:7b-instruct` with 12 GB of RAM or more, else `qwen2.5:3b-instruct` (free RAM about 5 GB and 2 GB).
+- **Default model:** `qwen3.5:9b` with 24 GB of RAM or more (on a current Ollama for Mac, an MLX build that holds about 11 GB while loaded), `qwen3.5:9b-q4_K_M` with 12 GB to under 24 GB (the same model as a llama.cpp build, about 5 GB), else `qwen2.5:3b-instruct` (about 2 GB). Chosen by measurement: [the L1 bake-off](superpowers/as-built/2026-12-15-nh-270-local-model-bakeoff.md). A Mac that already has `qwen2.5:7b-instruct`, the default before, keeps using it: the menu offers the new one in one line (`Download the better local model (≈ 7.6 GB)`), and NoHands switches to it once it is downloaded. Setting `localModel` turns this off. Every request NoHands sends to Ollama carries `"think": false`, so a thinking model answers at once.
 - **Backend:** `intentBackend` is `auto` (Claude when a key is set, else local), `claude`, `local` or `off`; the rewrite commands use the same backend and say `rewrite is off` when it is `off`. The menu's **Model: …** item switches Claude and local with no restart; the Claude row is greyed out until a key is in effect. `auto` and `off` are file-only. Details: `docs/superpowers/specs/2026-11-09-nh-116-backend-toggle-design.md`.
 - **Server:** `localModel` and `ollamaURL` (`127.0.0.1`, `localhost` or `::1` over `http` only).
 - **If it fails:** `local model not running: start Ollama` or `local model not downloaded: see the NoHands menu`.

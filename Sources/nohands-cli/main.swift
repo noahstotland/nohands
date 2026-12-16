@@ -92,9 +92,13 @@ func usage() -> Never {
       nohands-cli task-bench --check (loads the scenarios, runs the safety rules and says which can run yet; runs nothing)
       nohands-cli task-bench --compare a.json b.json  (prints b minus a for two --json reports)
       nohands-cli eval <file> [--runs N] [--model ID] [--effort LEVEL] [--backend local|claude] [--no-rubric]
+                      [--think off|on|low|medium|high|default] [--judge-model ID] [--judge-think VALUE]
                                      (scores a backend on a fixture set: intent, router or compose, read from the
                                       file; executes nothing; --model picks the Claude or Ollama model and --effort
-                                      the Claude effort, for this run only; --no-rubric skips the compose judge call)
+                                      the Claude effort, for this run only; --no-rubric skips the compose judge call;
+                                      local only: --think sets Ollama's think field (off unless given),
+                                      --judge-model has one fixed Ollama model judge the writer, with
+                                      --judge-think as its think)
       nohands-cli listen             (mic -> VAD -> ASR; Ctrl-C to quit)
       nohands-cli claude-check       (sends one small request to Claude with your key and prints whether commands will
                                       work; exits 0 only when connected; spends about one step's input tokens)

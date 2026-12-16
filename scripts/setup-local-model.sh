@@ -16,9 +16,12 @@ if [ $# -ge 1 ] && [ -n "$1" ]; then
   MODEL="$1"
 else
   MEM_BYTES="$(sysctl -n hw.memsize)"
-  # Same default as AppConfig.defaultLocalModel: 7B at >= 12 GB, else 3B.
-  if [ "$MEM_BYTES" -ge $((12 * 1024 * 1024 * 1024)) ]; then
-    MODEL="qwen2.5:7b-instruct"
+  # Same default as AppConfig.defaultLocalModel: Qwen3.5 9B at >= 24 GB (the MLX build, 11 GB loaded), its
+  # llama.cpp build at >= 12 GB (4.8 GB loaded), else Qwen2.5 3B.
+  if [ "$MEM_BYTES" -ge $((24 * 1024 * 1024 * 1024)) ]; then
+    MODEL="qwen3.5:9b"
+  elif [ "$MEM_BYTES" -ge $((12 * 1024 * 1024 * 1024)) ]; then
+    MODEL="qwen3.5:9b-q4_K_M"
   else
     MODEL="qwen2.5:3b-instruct"
   fi
@@ -67,6 +70,6 @@ echo "Pulling $MODEL (this can take a while)..."
 ollama pull "$MODEL"
 
 echo "Running a smoke test..."
-curl -sf "$URL/api/chat" -d '{"model":"'"$MODEL"'","messages":[{"role":"user","content":"Reply with OK"}],"stream":false}' >/dev/null
+curl -sf "$URL/api/chat" -d '{"model":"'"$MODEL"'","messages":[{"role":"user","content":"Reply with OK"}],"stream":false,"think":false}' >/dev/null
 
 echo "Ready. NoHands will use $MODEL when no anthropicAPIKey is set (or set \"intentBackend\": \"local\")."
