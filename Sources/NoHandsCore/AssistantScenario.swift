@@ -16,7 +16,9 @@ public enum AssistantFeature: String, Sendable, CaseIterable, Equatable {
 /// nothing. The PR that ships a skill executor, a feature or a sink reader adds its name here (a skill by its
 /// `SkillCatalog` name, a feature by its `AssistantFeature` raw value).
 public enum AssistantBench {
-    public static let shipped: Set<String> = ["messages.send", "messages.open_thread", "contacts.find", "draftCard"]
+    public static let shipped: Set<String> = [
+        "messages.send", "messages.open_thread", "contacts.find", "draftCard", "messages.read_thread", "read:messages",
+    ]
 
     /// Whether a name is a capability a scenario may need.
     public static func isKnown(_ name: String) -> Bool { SkillCatalog.named(name) != nil || AssistantFeature(rawValue: name) != nil }
