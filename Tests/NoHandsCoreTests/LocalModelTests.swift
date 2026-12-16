@@ -38,3 +38,16 @@ import Testing
     #expect(!WarmPolicy.shouldWarm(now: t0 + .seconds(5000), last: t0, listening: false, status: .ready))
     #expect(!WarmPolicy.shouldWarm(now: t0, last: nil, listening: true, status: .modelMissing))
 }
+
+/// A Mac on an earlier default keeps it until the new one is downloaded; a model the user named is never replaced.
+@Test(arguments: [
+    (nil, ["qwen2.5:7b-instruct:x"], "new:9b", nil),                                  // nothing usable: download the new one
+    (nil, ["qwen2.5:7b-instruct", "new:9b"], "new:9b", nil),                          // both: use the new one
+    (nil, ["qwen2.5:7b-instruct"], "qwen2.5:7b-instruct", "new:9b"),                  // old only: keep it, offer the new one
+    ("llama3.1:8b", ["qwen2.5:7b-instruct"], "llama3.1:8b", nil),                     // the user's choice stands
+] as [(String?, [String], String, String?)])
+func earlierDefaultStandsInUntilTheNewOneIsDownloaded(configured: String?, installed: [String], model: String, offer: String?) {
+    let got = LocalModelChoice.resolve(configured: configured, recommended: "new:9b", installed: Set(installed))
+    #expect(got.model == model && got.offer == offer)
+    #expect(LocalModelChoice.resolve(configured: nil, recommended: "qwen2.5:7b-instruct", installed: ["qwen2.5:7b-instruct"]) == ("qwen2.5:7b-instruct", nil))
+}

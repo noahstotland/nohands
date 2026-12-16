@@ -13,6 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let recentMenu = NSMenu(title: "Recent commands")
     private let viewLogsItem = NSMenuItem(title: "View Logs…", action: #selector(viewLogs), keyEquivalent: "")
     private let localModelItem = NSMenuItem(title: "", action: #selector(localModelClicked), keyEquivalent: "")
+    private let localOfferItem = NSMenuItem(title: "", action: #selector(localOfferClicked), keyEquivalent: "")
     private let pauseItem = NSMenuItem(title: "Pause Listening", action: #selector(togglePause), keyEquivalent: "")
     private let retryItem = NSMenuItem(title: "Retry", action: #selector(retry), keyEquivalent: "")
     private let accessibilityItem = NSMenuItem(title: "Grant Accessibility…", action: #selector(grantAccessibility), keyEquivalent: "")
@@ -91,6 +92,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var localStatus: LocalModelStatus = .notRunning
     private var pullTask: Task<Void, Never>?
     private var pullFailed = false
+    /// `localModel` as config.json has it (nil when unset); `config.localModel` may hold an earlier default standing in.
+    private var configuredLocalModel: String?
+    /// The recommended model, offered while an earlier default stands in for it (`LocalModelChoice`).
+    private var localOffer: String?
     private var statusInFlight = false
     private var launchedOllama = false
     private var lastWarm: ContinuousClock.Instant?
@@ -144,7 +149,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         claudeItem.isEnabled = false
         claudeUsageItem.isEnabled = false
         claudeUsageItem.isHidden = true
-        for item in [viewLogsItem, checkClaudeItem, localModelItem, pauseItem, retryItem, accessibilityItem, screenRecordingItem, micItem, loginItem, claudeKeyItem, openConfigItem, enrollItem, deleteVoiceItem, setupItem] { item.target = self }
+        for item in [viewLogsItem, checkClaudeItem, localModelItem, localOfferItem, pauseItem, retryItem, accessibilityItem, screenRecordingItem, micItem, loginItem, claudeKeyItem, openConfigItem, enrollItem, deleteVoiceItem, setupItem] { item.target = self }
         let title = NSMutableAttributedString(string: "● ", attributes: [.foregroundColor: NSColor.systemRed])
         title.append(NSAttributedString(string: "Grant Accessibility…"))
         accessibilityItem.attributedTitle = title
@@ -180,7 +185,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         recentItem.submenu = recentMenu
         rebuildRecentMenu()
-        for item in [stateItem, configItem, NSMenuItem.separator(), transcriptItem, recentItem, viewLogsItem, localModelItem, harnessItem, claudeItem, claudeUsageItem, taskScreenshotsItem, checkClaudeItem, NSMenuItem.separator(),
+        for item in [stateItem, configItem, NSMenuItem.separator(), transcriptItem, recentItem, viewLogsItem, localModelItem, localOfferItem, harnessItem, claudeItem, claudeUsageItem, taskScreenshotsItem, checkClaudeItem, NSMenuItem.separator(),
                      pauseItem, retryItem, accessibilityItem, screenRecordingItem, micItem, NSMenuItem.separator(), loginItem, statusBarItem, speakItem, enrollItem, deleteVoiceItem, packsItem, backendItem, claudeKeyItem, openConfigItem,
                      NSMenuItem.separator(), setupItem, quit] {
             menu.addItem(item)
@@ -227,6 +232,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                                        ollamaInstalled: OllamaClient.installedAppURL() != nil)
             localModelItem.isEnabled = LocalModelMenu.actionable(localStatus)
         }
+        localOfferItem.isHidden = !isLocal || localOffer == nil || pullTask != nil
+        if let localOffer { localOfferItem.title = LocalModelMenu.offerText(localOffer) }
         refreshClaudeItems()
         refreshBackendMenu()
         for item in speakMenu.items { item.state = item.representedObject as? String == config.speakFeedback.rawValue ? .on : .off }
@@ -917,11 +924,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func refreshLocalModel() {
         guard config.effectiveBackend == .local, pullTask == nil, !statusInFlight else { return }
         statusInFlight = true
-        let model = config.resolvedLocalModel
         Task {
-            let status = await ollama.status(model: model)
+            let installed = await ollama.installedModels()
             statusInFlight = false
-            guard pullTask == nil else { return }
+            guard pullTask == nil, config.effectiveBackend == .local else { return }
+            if let installed { useLocalModel(installed: installed) }
+            let model = config.resolvedLocalModel
+            let status: LocalModelStatus = installed.map { LocalModelChoice.isInstalled(model, in: $0) ? .ready : .modelMissing } ?? .notRunning
             // A failed download stays visible until the user retries or the model turns up.
             localStatus = (pullFailed && status == .modelMissing) ? .downloadFailed : status
             if status == .ready { pullFailed = false }
@@ -932,6 +941,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             warmIfDue(model: model)
             refresh()
         }
+    }
+
+    /// Keeps a Mac that has an earlier default on it until the recommended model is downloaded, and offers that download.
+    private func useLocalModel(installed: Set<String>) {
+        let recommended = AppConfig.defaultLocalModel(physicalMemoryBytes: ProcessInfo.processInfo.physicalMemory)
+        let choice = LocalModelChoice.resolve(configured: configuredLocalModel, recommended: recommended, installed: installed)
+        localOffer = choice.offer
+        guard choice.model != config.resolvedLocalModel else { return }
+        config.localModel = configuredLocalModel ?? (choice.model == recommended ? nil : choice.model)
+        lastWarm = nil
+        if let pipeline { switchPipelineBackend(pipeline) }
+        PipelineLog.info("local model: \(config.resolvedLocalModel)")
+    }
+
+    @objc private func localOfferClicked() {
+        guard let localOffer else { return }
+        startPull(model: localOffer)
     }
 
     private func warmIfDue(model: String) {
@@ -959,15 +985,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 NSWorkspace.shared.open(url)
             }
         case .modelMissing, .downloadFailed:
-            startPull()
+            startPull(model: config.resolvedLocalModel)
         case .downloading, .ready:
             break
         }
     }
 
-    private func startPull() {
+    private func startPull(model: String) {
         guard pullTask == nil else { return }
-        let model = config.resolvedLocalModel
         pullFailed = false
         localStatus = .downloading(nil)
         refresh()
@@ -1146,6 +1171,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             config = (try? AppConfig.load(from: nil, environment: env)) ?? AppConfig()
             configInvalid = true
         }
+        configuredLocalModel = config.localModel
     }
 
     private func bootstrap() async {

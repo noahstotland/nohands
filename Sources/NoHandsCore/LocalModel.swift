@@ -35,6 +35,11 @@ public enum LocalModelMenu {
         }
     }
 
+    /// The one line that offers a better default to a Mac still on an earlier one.
+    public static func offerText(_ model: String) -> String {
+        "Download the better local model (≈ \(approxDownloadGB(model: model)) GB)"
+    }
+
     public static func actionable(_ s: LocalModelStatus) -> Bool {
         switch s {
         case .notRunning, .modelMissing, .downloadFailed: return true
@@ -46,8 +51,31 @@ public enum LocalModelMenu {
         switch model {
         case "qwen2.5:7b-instruct": return "4.7"
         case "qwen2.5:3b-instruct": return "1.9"
+        case "qwen3.5:9b": return "7.6"
+        case "qwen3.5:9b-q4_K_M": return "6.6"
         default: return "?"
         }
+    }
+}
+
+/// Which Ollama model the local backend uses, given what is installed. A Mac that already has an earlier default keeps
+/// using it until the user downloads the new one: the switch is offered, never forced.
+public enum LocalModelChoice {
+    /// Defaults NoHands set before the current ones, best first.
+    public static let earlierDefaults = ["qwen2.5:7b-instruct"]
+
+    /// `configured` is `localModel` from config.json (nil when unset); `installed` holds Ollama's tag names.
+    /// `offer` is the recommended model to download, when an earlier default stands in for it.
+    public static func resolve(configured: String?, recommended: String, installed: Set<String>) -> (model: String, offer: String?) {
+        if let configured { return (configured, nil) }
+        if isInstalled(recommended, in: installed) { return (recommended, nil) }
+        if let earlier = earlierDefaults.first(where: { $0 != recommended && isInstalled($0, in: installed) }) { return (earlier, recommended) }
+        return (recommended, nil)
+    }
+
+    /// Ollama lists an untagged model as `name:latest`.
+    public static func isInstalled(_ model: String, in installed: Set<String>) -> Bool {
+        installed.contains(model.contains(":") ? model : model + ":latest")
     }
 }
 

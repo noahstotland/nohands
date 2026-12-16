@@ -22,14 +22,19 @@ public actor OllamaClient {
 
     /// `.notRunning`, `.modelMissing` or `.ready` only.
     public func status(model: String) async -> LocalModelStatus {
+        guard let names = await installedModels() else { return .notRunning }
+        return LocalModelChoice.isInstalled(model, in: names) ? .ready : .modelMissing
+    }
+
+    /// The installed models' tag names; nil when Ollama is not running.
+    public func installedModels() async -> Set<String>? {
         var req = URLRequest(url: baseURL.appendingPathComponent("api/tags"), timeoutInterval: 2)
         req.httpMethod = "GET"
         guard let (data, resp) = try? await session.data(for: req, delegate: NoRedirectDelegate()),
-              (resp as? HTTPURLResponse)?.statusCode == 200 else { return .notRunning }
+              (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         let names = ((try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["models"] as? [[String: Any]])?
             .compactMap { $0["name"] as? String } ?? []
-        let wanted = model.contains(":") ? model : model + ":latest"
-        return names.contains(wanted) ? .ready : .modelMissing
+        return Set(names)
     }
 
     public func pull(model: String, progress: @Sendable (Double?) -> Void) async throws {
