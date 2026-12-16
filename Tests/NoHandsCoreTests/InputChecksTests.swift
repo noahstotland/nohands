@@ -38,6 +38,21 @@ import Testing
     for row in table {
         #expect(ClickCheck.choose(row.recheck, title: "Save", button: row.button, count: row.count, screens: screens) == row.expected, "\(row.name)")
     }
+    // pressFirst (NH-387): a press-ready element in plain view is pressed; anything else clicks as before.
+    let pressFirst: [(name: String, recheck: ElementRecheck, button: MouseButton, count: Int, expected: ClickChoice)] = [
+        ("in view, pressable", .init(live: moved, hit: .target, pressable: true, title: "Save"), .left, 1, .press),
+        ("in view, no press action", .init(live: moved, hit: .target, pressable: false, title: "Save"), .left, 1, .click(CGPoint(x: 120, y: 210))),
+        ("in view, right click", .init(live: moved, hit: .target, pressable: true, title: "Save"), .right, 1, .click(CGPoint(x: 120, y: 210))),
+        ("in view, double click", .init(live: moved, hit: .target, pressable: true, title: "Save"), .left, 2, .click(CGPoint(x: 120, y: 210))),
+        ("in view, title changed", .init(live: moved, hit: .target, pressable: true, title: "Delete"), .left, 1, .click(CGPoint(x: 120, y: 210))),
+        ("its app not in front", .init(live: moved, hit: .unknown, pressable: true, title: "Save", inFrontApp: false), .left, 1,
+         .click(CGPoint(x: 120, y: 210))),
+        ("covered by another app", .init(live: moved, hit: .otherApp, pressable: true, title: "Save"), .left, 1, .fail(ClickCheck.covered)),
+    ]
+    for row in pressFirst {
+        #expect(ClickCheck.choose(row.recheck, title: "Save", button: row.button, count: row.count, screens: screens, pressFirst: true)
+                == row.expected, "pressFirst: \(row.name)")
+    }
 }
 
 @Test func scrollsGoToTheFocusedWindow() {

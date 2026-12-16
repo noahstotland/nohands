@@ -554,6 +554,24 @@ private let reload = UIElementInfo(id: 1, frame: CGRect(x: 100, y: 100, width: 8
         #expect(await x.execute([.click(.label(1), button: .left, count: 1)], labels: [1: save]) == failure)
         #expect(i.calls == clicks && e.pressedElements == presses, "\(String(describing: check))")
     }
+    // pressFirst (NH-387): a control in plain view is pressed; a refused press falls back to the pointer, a covered one
+    // still fails; off clicks with the pointer.
+    let ready = ElementRecheck(live: moved, hit: .target, pressable: true, title: "Save")
+    let covered = ElementRecheck(live: moved, hit: .other, pressable: true, title: "Save")
+    let pressFirst: [(ElementRecheck, Bool, Bool, String?, [String], [String])] = [
+        (ready, true, true, nil, [], ["Save"]), (ready, true, false, nil, ["click:340,415"], ["Save"]),
+        (covered, true, false, ClickCheck.covered, [], ["Save"]), (ready, false, true, nil, ["click:340,415"], []),
+    ]
+    for (check, on, works, failure, clicks, presses) in pressFirst {
+        let i = FakeInput(), e = FakeElements()
+        var config = AppConfig()
+        config.pressFirst = on
+        let x = ActionExecutor(input: i, ax: FakeElements(), overlay: FakeOverlay(), config: config, labelWalker: e)
+        e.rechecked = check
+        e.pressWorks = works
+        #expect(await x.execute([.click(.label(1), button: .left, count: 1)], labels: [1: save]) == failure)
+        #expect(i.calls == clicks && e.pressedElements == presses, "\(check.hit) on \(on) works \(works)")
+    }
 }
 
 /// A keyboard the user is typing on right now.

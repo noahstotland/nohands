@@ -71,14 +71,17 @@ public enum ClickCheck {
     /// Clicks where the element is now when nothing else is on top of it there. A covered (or off-screen) element is
     /// pressed with its own action only for a plain left click, in the app in front, under a cover from that same app,
     /// and with the title the step chose it by (`title`, so the press guard judged what is pressed); otherwise the step
-    /// fails so the screen is read again.
-    public static func choose(_ r: ElementRecheck, title: String, button: MouseButton, count: Int, screens: [CGRect]) -> ClickChoice {
+    /// fails so the screen is read again. With `pressFirst` (NH-387) an element that may be pressed is pressed even in
+    /// plain view, so the pointer stays where the user left it.
+    public static func choose(_ r: ElementRecheck, title: String, button: MouseButton, count: Int, screens: [CGRect],
+                              pressFirst: Bool = false) -> ClickChoice {
         guard let live = r.live else { return .fail(gone) }
+        let mayPress = r.pressable && button == .left && count == 1 && r.inFrontApp && r.hit != .otherApp && r.title == title
+        if pressFirst, mayPress { return .press }
         let onScreen = screens.isEmpty || screens.contains { $0.intersects(live) }
         if onScreen, r.hit != .other, r.hit != .otherApp {
             return .click(UIElementInfo(id: 0, frame: live, title: "", role: "").clickPoint(screens: screens))
         }
-        let mayPress = r.pressable && button == .left && count == 1 && r.inFrontApp && r.hit != .otherApp && r.title == title
         return mayPress ? .press : .fail(covered)
     }
 }

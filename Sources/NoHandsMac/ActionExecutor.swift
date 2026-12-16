@@ -690,14 +690,16 @@ extension OverlayController: OverlayPresenting {
                 if Task.isCancelled { return Self.cancelled }   // a spoken stop during the settle wait must not click
                 let screens = ax.screenRectsCG()
                 var resolution = resolveClick(target, elements: named)
-                var checked = clickCheck(target, resolution, named: named, button: button, count: count, screens: screens)
+                var checked = clickCheck(target, resolution, named: named, button: button, count: count, screens: screens,
+                                         pressFirst: config.pressFirst)
                 // A name found on the kept read is clicked only when the recheck confirms it live; on any doubt, read again.
                 if fromKept, case .element = target, KeptRead.mustReadAgain(checked?.choice) {
                     PipelineLog.info("lookup: kept read not confirmed, reading again")
                     named = await freshElements()
                     if Task.isCancelled { return Self.cancelled }
                     resolution = resolveClick(target, elements: named)
-                    checked = clickCheck(target, resolution, named: named, button: button, count: count, screens: screens)
+                    checked = clickCheck(target, resolution, named: named, button: button, count: count, screens: screens,
+                                         pressFirst: config.pressFirst)
                 }
                 switch resolution {
                 case .failure(let m): return m
@@ -709,12 +711,18 @@ extension OverlayController: OverlayPresenting {
                         case .click(let live): at = live
                         case .press:
                             if let refusal = pressRefusal(c.element, at: nil, pointLike: false) { return refusal }
-                            guard c.provider.pressElement(c.element, allowMoved: ClickCheck.mayFollowMove(c.element, among: c.seen)) else {
+                            if c.provider.pressElement(c.element, allowMoved: ClickCheck.mayFollowMove(c.element, among: c.seen)) {
+                                if let live = c.check.live { overlay.markClick(at: CGPoint(x: live.midX, y: live.midY)) }
+                                if usedOverlay { overlay.hide() }
+                                return nil
+                            }
+                            // A failed press on an element in plain view (`pressFirst`) falls back to the pointer
+                            // click it would have had; a covered one still fails.
+                            guard case .click(let live) = ClickCheck.choose(c.check, title: c.element.title, button: button,
+                                                                             count: count, screens: screens) else {
                                 return ClickCheck.covered
                             }
-                            if let live = c.check.live { overlay.markClick(at: CGPoint(x: live.midX, y: live.midY)) }
-                            if usedOverlay { overlay.hide() }
-                            return nil
+                            at = live
                         }
                     }
                     let known = checked?.element ?? knownElement(target, named: named)
