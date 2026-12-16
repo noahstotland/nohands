@@ -40,12 +40,6 @@ private func decode(_ action: String) -> Result<Action, IntentDecodeError> {
             #expect(error == .rejected(intent: "x", reason: "action 1: \(reason ?? "")"), "\(json)")
         }
     }
-    // The router's answer (fields as strings) becomes the same typed call.
-    let routed = RouterResult.skill("messages.read_thread", fields: ["recipient": "emily", "count": "5"])
-    #expect(try routed.skillCall()?.fields == ["recipient": .text("emily"), "count": .integer(5)])
-    #expect(throws: SkillRejection.wrongType(skill: "messages.read_thread", field: "count")) {
-        try RouterResult.skill("messages.read_thread", fields: ["recipient": "emily", "count": "five"]).skillCall()
-    }
 }
 
 @Test func theSkillGuardDecidesByClassAndPolicyNeverByWords() throws {

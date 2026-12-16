@@ -1,0 +1,72 @@
+import Foundation
+
+/// One router request (plan L2): the words, the app in front and the grammar commands offered, made into the one
+/// constrained call (`RouterPrompt`) and decoded back (`RouterResult.decode`).
+public struct RouterRequest: Sendable, Equatable {
+    /// The most near commands one request offers: enough for a misheard command's rivals, few enough to keep the
+    /// request short.
+    public static let maxCandidates = 5
+
+    public var say: String
+    public var app: String
+    public var candidates: [String]
+
+    public init(say: String, app: String, candidates: [String]) {
+        self.say = say; self.app = app; self.candidates = Array(candidates.prefix(Self.maxCandidates))
+    }
+
+    /// The candidates from `grammar` for `say` with the app whose bundle ID is `frontmost` in front.
+    public init(say: String, app: String, grammar: CommandGrammar, frontmost: String?) {
+        self.init(say: say, app: app, candidates: grammar.routerCandidates(say, frontmost: frontmost))
+    }
+
+    public var prompt: ModelPrompt { RouterPrompt.prompt(say: say, app: app, candidates: candidates) }
+
+    /// The model's JSON text as a checked result.
+    public func decode(_ payload: String, catalog: [SkillDefinition] = SkillCatalog.all) throws(ModelAnswerError) -> RouterResult {
+        try RouterResult.decode(try ModelPrompt.object(payload), candidates: candidates, catalog: catalog)
+    }
+}
+
+/// What the pipeline does with one router answer (L2). Pure, so the mapping is tested without a model.
+public enum RouterStep: Equatable, Sendable {
+    /// Run through `SkillRunner.run`, behind `SkillGuard`.
+    case runSkill(SkillCall)
+    /// Run the grammar command as if it had been heard right, its guards and asking first included.
+    case runCommand(String)
+    /// Text the writer (L3) must compose: a `write_only` answer, or a skill whose `wording` is `reported`. `call` is
+    /// the skill to run with the written text in `body`, nil for text to put in the field in front.
+    case write(body: String, wording: String, call: SkillCall?)
+    /// One line on the prompt's row and nothing run.
+    case tell(String)
+    /// Nothing at all: speech not meant for the computer.
+    case nothing
+
+    /// No skill or offered command fits: the line names what would make it work. L6 hands such a request to Claude
+    /// when a key is set.
+    public static let notSupportedLine = "can't do that on the local model: a Claude key can"
+    /// A required field the request did not say.
+    public static func missingLine(_ field: String) -> String {
+        field == "recipient" ? "say who it's for" : "say the \(field) too"
+    }
+
+    public static func from(_ result: RouterResult, catalog: [SkillDefinition] = SkillCatalog.all) -> RouterStep {
+        switch result {
+        case .ignore: return .nothing
+        case .notSupported: return .tell(notSupportedLine)
+        case .command(let phrase): return .runCommand(phrase)
+        case .writeOnly(let body, let wording): return .write(body: body, wording: wording, call: nil)
+        case .skill(let call):
+            do throws(SkillRejection) {
+                _ = try call.checked(catalog: catalog)
+            } catch {
+                if case .missingField(_, let field) = error { return .tell(missingLine(field)) }
+                return .tell(error.reason)
+            }
+            if call.text("wording") == "reported" {
+                return .write(body: call.text("body") ?? "", wording: "reported", call: call)
+            }
+            return .runSkill(call)
+        }
+    }
+}

@@ -118,8 +118,8 @@ func runEval(_ rest: [String]) async throws -> Int32 {
 private func describe(_ got: Result<RouterResult, any Error>) -> String {
     switch got {
     case .failure(let e): return "error: \(e)"
-    case .success(.skill(let name, let fields)):
-        return name + " " + fields.sorted { $0.key < $1.key }.map { "\($0.key)=\"\(sanitized($0.value))\"" }.joined(separator: " ")
+    case .success(.skill(let call)):
+        return call.name + " " + call.strings.sorted { $0.key < $1.key }.map { "\($0.key)=\"\(sanitized($0.value))\"" }.joined(separator: " ")
     case .success(.command(let c)): return "command \"\(c)\""
     case .success(.writeOnly(let body, let wording)): return "write_only \(wording) \"\(sanitized(body))\""
     case .success(.notSupported(let reason)): return "not_supported (\(sanitized(reason)))"

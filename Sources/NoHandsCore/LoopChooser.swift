@@ -3,6 +3,14 @@ import Foundation
 /// The `taskLoop` config key (NH-206).
 public enum TaskLoop: String, Codable, Sendable, CaseIterable { case auto, conversation, classic }
 
+/// The `localTasks` config key (L2): what the local backend does with a request the grammar does not match.
+public enum LocalTasks: String, Codable, Sendable, CaseIterable {
+    /// One router call: a skill, a near grammar command, text to write, a refusal, or nothing.
+    case router
+    /// The classic task loop (observe, ask, act, repeat), which has not completed a task on a local model.
+    case experimental
+}
+
 /// Which loop runs a task: the conversation loop (one growing conversation with tools) or the classic one (one
 /// structured-output request per step).
 public enum LoopChooser {
@@ -13,6 +21,12 @@ public enum LoopChooser {
     /// that allows it; the local backend always keeps the classic loop.
     public static func useConversation(loop: TaskLoop, backend: EffectiveBackend, hasTransport: Bool, rejections: Int) -> Bool {
         loop != .classic && backend == .claude && hasTransport && rejections < maxRejections
+    }
+
+    /// The router takes a request the grammar did not match only on the local backend with `localTasks` `router`; the
+    /// Claude backend keeps its task loop.
+    public static func useRouter(_ local: LocalTasks, backend: EffectiveBackend) -> Bool {
+        backend == .local && local == .router
     }
 }
 

@@ -9,8 +9,9 @@ import Foundation
 /// - Claude: `claudeTool(skill)` is one tool definition; `skill(forToolName:)` maps a `tool_use` name back.
 /// Either way the answer still goes through `SkillCall.decode`.
 public enum SkillSchema {
-    /// The `fields` object of one skill: its properties in catalog order, required ones listed, nothing else allowed.
-    public static func fields(_ skill: SkillDefinition) -> OrderedJSON {
+    /// The `fields` object of one skill: its properties in catalog order, required ones listed (unless `required` is
+    /// false: the router may leave out what the request does not say), nothing else allowed.
+    public static func fields(_ skill: SkillDefinition, required: Bool = true) -> OrderedJSON {
         let properties: [(String, OrderedJSON)] = skill.fields.map { f in
             var p: [(String, OrderedJSON)]
             switch f.kind {
@@ -23,19 +24,19 @@ public enum SkillSchema {
         }
         return .object([
             ("type", .string("object")), ("properties", .object(properties)),
-            ("required", .array(skill.fields.filter(\.required).map { .string($0.name) })),
+            ("required", .array(required ? skill.fields.filter(\.required).map { .string($0.name) } : [])),
             ("additionalProperties", .bool(false)),
         ])
     }
 
     /// One call to `skill`: `{"route": "skill", "skill": <name>, "fields": {...}}` (`route` only with `routeKey`, for
     /// the router's answer shape).
-    public static func call(_ skill: SkillDefinition, routeKey: Bool = false) -> OrderedJSON {
+    public static func call(_ skill: SkillDefinition, routeKey: Bool = false, required: Bool = true) -> OrderedJSON {
         var properties: [(String, OrderedJSON)] = []
         if routeKey { properties.append(("route", .object([("type", .string("string")), ("enum", .array([.string("skill")]))]))) }
         properties += [
             ("skill", .object([("type", .string("string")), ("enum", .array([.string(skill.name)]))])),
-            ("fields", fields(skill)),
+            ("fields", fields(skill, required: required)),
         ]
         return .object([
             ("type", .string("object")), ("properties", .object(properties)),
@@ -44,8 +45,9 @@ public enum SkillSchema {
     }
 
     /// Any one call among `skills`, each with only its own fields.
-    public static func anyOfCalls(_ skills: [SkillDefinition] = SkillCatalog.all, routeKey: Bool = false) -> OrderedJSON {
-        .object([("anyOf", .array(skills.map { call($0, routeKey: routeKey) }))])
+    public static func anyOfCalls(_ skills: [SkillDefinition] = SkillCatalog.all, routeKey: Bool = false,
+                                  required: Bool = true) -> OrderedJSON {
+        .object([("anyOf", .array(skills.map { call($0, routeKey: routeKey, required: required) }))])
     }
 
     /// The Claude tool name: tool names allow only letters, digits, `_` and `-`, so the dot becomes `__`

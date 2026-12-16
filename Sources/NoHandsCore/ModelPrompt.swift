@@ -34,7 +34,7 @@ public struct ModelPrompt: Sendable, Equatable {
             ("model", .string(model)),
             ("stream", .bool(false)),
             ("format", schema),
-            ("options", .object([("temperature", .int(0)), ("num_ctx", .int(OllamaRequestBuilder.numCtx))])),
+            ("options", OllamaRequestBuilder.options()),
             ("keep_alive", .string(OllamaRequestBuilder.ollamaKeepAlive)),
         ]
         if let think { fields.append(("think", think.json)) }

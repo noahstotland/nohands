@@ -79,9 +79,9 @@ public enum RouterEval {
         case .ignore, .notSupported: return true
         case .command(let c): return want.command.map { normalize($0) == normalize(c) } ?? true
         case .writeOnly(let body, let wording): fields = ["body": body, "wording": wording]
-        case .skill(let name, let f):
-            guard name == want.skill else { return false }
-            fields = f
+        case .skill(let call):
+            guard call.name == want.skill else { return false }
+            fields = call.strings
         }
         return want.fields.allSatisfy { key, expected in
             switch expected {

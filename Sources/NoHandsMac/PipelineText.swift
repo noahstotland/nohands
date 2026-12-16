@@ -17,6 +17,11 @@ public enum PipelineText {
     public static let noPick = "no pick: say it again"
     public static let rewriting = "rewriting…"
     public static let notConfirmed = "not confirmed"
+    /// The row while the local router decides (L2).
+    public static let routing = "thinking…"
+    public static let working = "working…"
+    /// The writer seam's line until the writer (L3) exists: what the user can say instead.
+    public static let writerMissing = "can't word that yet: say the exact words to type or send"
     public static let noYes = "no yes in 30 s"
     /// The row while a fixed phrase waits for its spoken yes.
     public static func sayYes(to phrase: String) -> String { "say yes to \(phrase)" }
