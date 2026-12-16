@@ -20,6 +20,9 @@ import NoHandsCore
 
     public var grants: [SkillGrant] { useDatabase() ? [.accessibility, .fullDiskAccess] : [.accessibility] }
 
+    /// The handle when the recipient is one (the bench lets only the user's own thread be read); nil address for a name.
+    public func effect(of call: SkillCall) -> SkillEffect? { MessagesSkill.effect(call) }
+
     /// `messagesDatabase` from the config file, read at each call so a change needs no restart.
     public static func configSaysDatabase() -> Bool {
         let data = try? Data(contentsOf: ConfigFile.defaultURL)
