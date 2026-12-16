@@ -259,7 +259,8 @@ private func today() -> String {
                 // The model's own steps in an assistant scenario never send from the screen; cleanup is fixed code.
                 executor.benchFence = sc.assistant != nil
                 let began = Date()
-                _ = overlay.takeShownAnswer()   // only this run's answers are judged
+                _ = overlay.takeShownAnswer()   // only this run's answers and teach steps are judged
+                _ = overlay.takeShownTeach()
                 let result = await TaskBenchDriver.attempt(
                     runner: runner, scenario: sc, run: n, model: loaded.model,
                     judge: {
@@ -271,10 +272,11 @@ private func today() -> String {
                         if let a = sc.assistant, let sinks, let reader = a.sink.reader.flatMap({ sinkReaders[$0.rawValue] }) {
                             items = await reader.items(in: a.sink, settings: sinks, since: began)
                         }
-                        // The answers the run put on the answer panel (C6); U2 adds its teach panel's text here.
+                        // The answers the run put on the answer panel (C6); a teach scenario's step lines and mark
+                        // labels instead (U2).
+                        let panel = sc.assistant?.kind == .teach ? overlay.takeShownTeach() : overlay.takeShownAnswer()
                         return ScenarioEvidence(observation: seen.observation, files: scratchFiles(scratchURL),
-                                                clipboard: clipboard.readText(), sinkItems: items,
-                                                panel: overlay.takeShownAnswer())
+                                                clipboard: clipboard.readText(), sinkItems: items, panel: panel)
                     },
                     stopped: { control.stop }, settings: sinks,
                     rubric: { subject in
