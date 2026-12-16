@@ -86,9 +86,10 @@ func usage() -> Never {
                                       screen, so it needs --away and stops when you touch the keyboard or mouse;
                                       --replay runs from a recorded model and screen instead: no model, nothing posted)
       nohands-cli task-bench --compare a.json b.json  (prints b minus a for two --json reports)
-      nohands-cli eval <file> [--runs N] [--model ID] [--effort LEVEL]
-                                     (scores the configured backend on a fixture set; executes nothing;
-                                      --model and --effort override the Claude settings for this run only)
+      nohands-cli eval <file> [--runs N] [--model ID] [--effort LEVEL] [--backend local|claude] [--no-rubric]
+                                     (scores a backend on a fixture set: intent, router or compose, read from the
+                                      file; executes nothing; --model picks the Claude or Ollama model and --effort
+                                      the Claude effort, for this run only; --no-rubric skips the compose judge call)
       nohands-cli listen             (mic -> VAD -> ASR; Ctrl-C to quit)
       nohands-cli claude-check       (sends one small request to Claude with your key and prints whether commands will
                                       work; exits 0 only when connected; spends about one step's input tokens)
@@ -554,49 +555,7 @@ var exitStatus: Int32 = 0
         case "record-corpus":
             exitStatus = await recordCorpus(rest)
         case "eval":
-            guard let file = rest.first else { usage() }
-            var runs = 1
-            var modelOverride: String?, effortOverride: String?
-            var args = Array(rest.dropFirst())
-            while !args.isEmpty {
-                guard args.count >= 2 else { usage() }
-                let (flag, value) = (args[0], args[1])
-                args.removeFirst(2)
-                switch flag {
-                case "--runs": guard let n = Int(value), n >= 1 else { usage() }; runs = n
-                case "--model": modelOverride = value
-                case "--effort": guard AppConfig.efforts.contains(value) else { usage() }; effortOverride = value
-                default: usage()
-                }
-            }
-            let cases = try JSONDecoder().decode([EvalCase].self, from: try Data(contentsOf: URL(fileURLWithPath: file)))
-            let (config, resolver, modelName) = try loadResolver(model: modelOverride, effort: effortOverride)
-            var results: [(passed: Bool, ms: Int)] = []
-            for c in cases {
-                for _ in 1...runs {
-                    let t0 = ContinuousClock.now
-                    var got: [Action] = []
-                    var status: StepStatus?
-                    var errText: String?
-                    do {
-                        let step = try await resolver.resolve(IntentEval.request(for: c))
-                        got = step.actions
-                        status = step.status
-                    } catch { errText = "\(error)" }
-                    let ms = Int(t0.duration(to: .now) / .milliseconds(1))
-                    let ok: Bool
-                    if errText == nil, let status { ok = IntentEval.matches(got, status: status, anyOf: c.accept) } else { ok = false }
-                    results.append((passed: ok, ms: ms))
-                    if ok {
-                        print("PASS \(ms)ms  \(c.say)")
-                    } else {
-                        print("FAIL \(ms)ms  \(c.say)  got: \(errText.map { "error: \($0)" } ?? "\(status.map { "status=\($0.rawValue) " } ?? "")\(got)")")
-                    }
-                }
-            }
-            let isClaude = config.effectiveBackend == .claude
-            let summary = EvalSummary(results: results, dropFirst: isClaude ? 0 : 2)
-            print("\(summary.line) model=\(modelName)\(isClaude ? " effort=\(config.intentEffort)" : "")")
+            exitStatus = try await runEval(rest)
         case "listen":
             try await listen()
         default:

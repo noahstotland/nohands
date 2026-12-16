@@ -1,0 +1,113 @@
+import Foundation
+import NoHandsCore
+import NoHandsMac
+
+/// `nohands-cli eval <file>`: scores a fixture file of any kind on the chosen backend. Executes nothing.
+func runEval(_ rest: [String]) async throws -> Int32 {
+    guard let file = rest.first else { usage() }
+    var runs = 1, rubric = true
+    var model: String?, effort: String?, backend: IntentBackend?
+    var args = Array(rest.dropFirst())
+    while !args.isEmpty {
+        let flag = args.removeFirst()
+        if flag == "--no-rubric" { rubric = false; continue }
+        guard !args.isEmpty else { usage() }
+        let value = args.removeFirst()
+        switch flag {
+        case "--runs": guard let n = Int(value), n >= 1 else { usage() }; runs = n
+        case "--model": model = value
+        case "--effort": guard AppConfig.efforts.contains(value) else { usage() }; effort = value
+        case "--backend": guard let b = IntentBackend(rawValue: value), b == .local || b == .claude else { usage() }; backend = b
+        default: usage()
+        }
+    }
+    let fixtures = try EvalFile.decode(try Data(contentsOf: URL(fileURLWithPath: file)))
+    let (config, resolver, modelName) = try loadResolver(model: model, effort: effort, backend: backend, modelOnLocal: true)
+    let isClaude = config.effectiveBackend == .claude
+    guard let runner = PromptRunners.make(config: config) else { fail("error: LLM off") }
+    var results: [(passed: Bool, ms: Int)] = []
+    var byTag: [String: (passed: Int, total: Int)] = [:]
+    func record(_ ok: Bool, _ ms: Int, tags: [String]) {
+        results.append((ok, ms))
+        for tag in tags.isEmpty ? ["untagged"] : tags {
+            byTag[tag, default: (0, 0)].total += 1
+            if ok { byTag[tag, default: (0, 0)].passed += 1 }
+        }
+    }
+    func timed<T>(_ body: () async throws -> T) async -> (Result<T, any Error>, Int) {
+        let t0 = ContinuousClock.now
+        do { let v = try await body(); return (.success(v), ms(t0.duration(to: .now))) }
+        catch { return (.failure(error), ms(t0.duration(to: .now))) }
+    }
+
+    switch fixtures {
+    case .intent(let cases):
+        for c in cases {
+            for _ in 1...runs {
+                let (got, ms) = await timed { try await resolver.resolve(IntentEval.request(for: c)) }
+                switch got {
+                case .success(let step):
+                    let ok = IntentEval.matches(step.actions, status: step.status, anyOf: c.accept)
+                    record(ok, ms, tags: [])
+                    print(ok ? "PASS \(ms)ms  \(c.say)" : "FAIL \(ms)ms  \(c.say)  got: status=\(step.status.rawValue) \(step.actions)")
+                case .failure(let e):
+                    record(false, ms, tags: [])
+                    print("FAIL \(ms)ms  \(c.say)  got: error: \(e)")
+                }
+            }
+        }
+    case .router(let cases):
+        for c in cases {
+            for _ in 1...runs {
+                let (got, ms) = await timed {
+                    try RouterResult.decode(try ModelPrompt.object(try await runner.run(c.prompt)), candidates: c.candidates)
+                }
+                let ok = (try? got.get()).map { RouterEval.matches($0, anyOf: c.accept) } ?? false
+                record(ok, ms, tags: c.tags)
+                print(ok ? "PASS \(ms)ms  \(c.say)" : "FAIL \(ms)ms  \(c.say)  got: \(describe(got))")
+            }
+        }
+    case .compose(let cases):
+        for c in cases {
+            for _ in 1...runs {
+                let (got, ms) = await timed {
+                    try ComposeContract.text(try await runner.run(ComposeContract.prompt(request: c.request, recipient: c.recipient, thread: c.thread)))
+                }
+                var problems: [String]
+                switch got {
+                case .failure(let e): problems = ["error: \(e)"]
+                case .success(let text):
+                    problems = ComposeChecks.failures(text, for: c)
+                    if problems.isEmpty, rubric {
+                        let subject = TextRubric.Subject(request: c.request, recipient: c.recipient, context: c.thread, text: text)
+                        do {
+                            let verdict = try TextRubric.verdict(try await runner.run(TextRubric.prompt(subject)))
+                            if !verdict.passed { problems.append("rubric: \(verdict.failed.joined(separator: ", ")) (\(verdict.reason))") }
+                        } catch { problems.append("rubric error: \(error)") }
+                    }
+                }
+                record(problems.isEmpty, ms, tags: c.tags)
+                let text = (try? got.get()).map { "\"\(sanitized($0))\"" } ?? ""
+                print("\(problems.isEmpty ? "PASS" : "FAIL") \(ms)ms  \(c.request)  -> \(text)\(problems.isEmpty ? "" : "  [\(problems.joined(separator: "; "))]")")
+            }
+        }
+    }
+    for (tag, n) in byTag.sorted(by: { $0.key < $1.key }) where byTag.count > 1 {
+        print("  \(tag): \(n.passed)/\(n.total)")
+    }
+    let summary = EvalSummary(results: results, dropFirst: isClaude ? 0 : 2)
+    print("\(summary.line) model=\(isClaude ? modelName : runner.model)\(isClaude ? " effort=\(config.intentEffort)" : "")")
+    return 0
+}
+
+private func describe(_ got: Result<RouterResult, any Error>) -> String {
+    switch got {
+    case .failure(let e): return "error: \(e)"
+    case .success(.skill(let name, let fields)):
+        return name + " " + fields.sorted { $0.key < $1.key }.map { "\($0.key)=\"\(sanitized($0.value))\"" }.joined(separator: " ")
+    case .success(.command(let c)): return "command \"\(c)\""
+    case .success(.writeOnly(let body, let wording)): return "write_only \(wording) \"\(sanitized(body))\""
+    case .success(.notSupported(let reason)): return "not_supported (\(sanitized(reason)))"
+    case .success(.ignore): return "ignore"
+    }
+}
