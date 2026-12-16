@@ -377,6 +377,7 @@ private func printSweep(_ rows: [AcousticSweep.Row], current: AcousticSetting, r
     if let best = AcousticSweep.recommend(rows, current: current), let s = best.setting {
         print("recommended: acousticScoring true, acousticMargin \(s.transcript), acousticRunnerUpMargin \(s.runnerUp)"
               + (s.tokenBonus == current.tokenBonus ? "" : ", AcousticChoice.tokenBonus \(s.tokenBonus) (a code change)"))
+        print(line(best))
     } else {
         print("recommended: keep acousticScoring false (no setting is more often correct without more wrong commands or false accepts)")
     }
