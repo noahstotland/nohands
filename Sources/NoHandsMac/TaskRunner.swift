@@ -62,6 +62,11 @@ public enum TaskOutcome: Equatable, Sendable {
     let screenshots: (any ScreenshotProviding)?
     /// Takes the conversation loop's pictures (NH-206); nil when `taskScreenshots` is off or the backend is local.
     let conversationShots: (any ScreenshotProviding)?
+    /// Live view (plan V1): the capture stream of a task on the agent harness; made on first use. Test hook.
+    var liveView: (any LiveFrameCapturing)?
+    /// The agent harness is selected (plan A1's `agentHarness` key at `agent`). False until A1 wires its key here, so
+    /// no stream starts and the classic conversation loop is unchanged.
+    var agentHarnessSelected = false
     /// The session's malformed-request count that keeps tasks on the classic loop (NH-206). Test hook.
     var conversationLedger = ConversationLedger.shared
     /// The agent harness's model and budget (plan A3), set from `config.agentSettings` when `agentHarness` is `agent`;
@@ -256,6 +261,7 @@ public enum TaskOutcome: Equatable, Sendable {
             return false
         }
         pauseRequested = true
+        stopLiveView()   // the user has the screen: no frames while paused
         interruptReply()
         // An action already running outside a streamed reply (a confirm turn's held acts) stops too, as before: the
         // user has the mouse or the keyboard now.
@@ -315,6 +321,7 @@ public enum TaskOutcome: Equatable, Sendable {
     /// Stops the running task at the next check (before a resolve or execute) and aborts the in-flight one.
     public func cancel() {
         cancelled = true
+        stopLiveView()
         executor.draftCard.stop()   // a draft or question the task put up closes unsent
         inFlight?.cancel()
         endCaptureWait(with: .failed)

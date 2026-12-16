@@ -50,6 +50,10 @@ func usage() -> Never {
       nohands-cli thread-dump [--app Messages|Mail|Slack] [--out <file>] [--count N] | --from <file>
                                      (waits 3 s, writes the front conversation's Accessibility tree to a fixture file,
                                       mode 600, and prints the turns the thread reader parses; --from parses a file again)
+      nohands-cli live-capture [--seconds N]
+                                     (runs the live-view stream alone on the display under the focused window for N s,
+                                      default 10, and prints its cost: frames, kept, withheld, buffer peak, app CPU;
+                                      needs Screen Recording for the terminal; frames stay in memory)
       nohands-cli write-dry-run "<utterance>" --contacts <file> [--thread <file>] [--results <file>] [--model ID] [--app NAME] [--answer "<reply>"]
                                      (the local router and the writer on the local model, with Contacts and the Messages
                                       thread from fixture files: prints the recipient, the draft and the timings; sends,
@@ -578,6 +582,8 @@ var exitStatus: Int32 = 0
             exitStatus = corrections(rest)
         case "thread-dump":
             exitStatus = threadDump(rest)
+        case "live-capture":
+            exitStatus = await liveCapture(rest)
         case "eval":
             exitStatus = try await runEval(rest)
         case "write-dry-run":
