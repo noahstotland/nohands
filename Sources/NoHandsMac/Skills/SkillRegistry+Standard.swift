@@ -21,6 +21,7 @@ extension SkillRegistry {
             MailDraftReply(),
             MailSendDraft(),
             NotesCreate(folder: sinks?.scratchNotesFolder),
+            FilesFind(),
             CalendarList(events),
             CalendarCreate(events),
             CalendarMove(events),

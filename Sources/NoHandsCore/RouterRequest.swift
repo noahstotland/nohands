@@ -25,6 +25,23 @@ public struct RouterRequest: Sendable, Equatable {
 
     public var prompt: ModelPrompt { RouterPrompt.prompt(say: say, app: app, candidates: candidates, note: note) }
 
+    /// The second call for a request the router said is a chain (`RouterResult.plansChain`).
+    public var planPrompt: ModelPrompt { ChainPrompt.prompt(say: say, app: app) }
+
+    /// The planner's JSON text as a checked result: a chain, a refused chain or `not_supported`, never another plan.
+    public func decodePlan(_ payload: String, catalog: [SkillDefinition] = SkillCatalog.all) throws(ModelAnswerError) -> RouterResult {
+        try RouterRequest.plan(try ModelPrompt.object(payload), catalog: catalog)
+    }
+
+    static func plan(_ o: [String: Any], catalog: [SkillDefinition]) throws(ModelAnswerError) -> RouterResult {
+        switch try RouterResult.decode(o, candidates: [], catalog: catalog) {
+        case .chain(let c): return .chain(c)
+        case .refusedChain(let r): return .refusedChain(r)
+        case .notSupported(let r): return .notSupported(reason: r)
+        default: return .refusedChain(ChainRejection.notSteps.reason)
+        }
+    }
+
     /// The model's JSON text as a checked result.
     public func decode(_ payload: String, catalog: [SkillDefinition] = SkillCatalog.all) throws(ModelAnswerError) -> RouterResult {
         try RouterResult.decode(try ModelPrompt.object(payload), candidates: candidates, catalog: catalog)
@@ -40,6 +57,10 @@ public enum RouterStep: Equatable, Sendable {
     /// Text the writer (L3) must compose: a `write_only` answer, or a skill whose `wording` is `reported`. `call` is
     /// the skill to run with the written text in `body`, nil for text to put in the field in front.
     case write(body: String, wording: String, call: SkillCall?)
+    /// Two or three skills in order (L4), run by the chain's flow: each step through `SkillRunner.run`.
+    case runChain(SkillChain)
+    /// The router said the request is a chain: make the second call (`RouterRequest.planPrompt`), then map its answer.
+    case planChain
     /// One line on the prompt's row and nothing run.
     case tell(String)
     /// Nothing at all: speech not meant for the computer.
@@ -53,8 +74,16 @@ public enum RouterStep: Equatable, Sendable {
         field == "recipient" ? "say who it's for" : "say the \(field) too"
     }
 
+    /// A chain the code refused: nothing of it ran.
+    public static func refusedLine(_ reason: String) -> String { "can't chain that: \(reason)" }
+
     public static func from(_ result: RouterResult, catalog: [SkillDefinition] = SkillCatalog.all) -> RouterStep {
         switch result {
+        case .refusedChain(let reason): return .tell(refusedLine(reason))
+        case .plansChain: return .planChain
+        case .chain(let chain):
+            if let gap = chain.missing(catalog: catalog) { return .tell(missingLine(gap.field)) }
+            return .runChain(chain)
         case .ignore: return .nothing
         case .notSupported: return .tell(notSupportedLine)
         case .command(let phrase): return .runCommand(phrase)

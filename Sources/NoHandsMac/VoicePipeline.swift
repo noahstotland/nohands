@@ -1822,7 +1822,13 @@ import NoHandsCore
                                     grammar: mergeGrammar.withLock { $0 }, frontmost: frontmostBundleID())
         let result: RouterResult
         do {
-            result = try request.decode(try await routerModel(config).run(request.prompt))
+            var routed = try request.decode(try await routerModel(config).run(request.prompt))
+            if routed == .plansChain {
+                // A chain (L4): a second call plans its steps.
+                overlay.report(id, text: text, status: .running(PipelineText.routing))
+                routed = try request.decodePlan(try await routerModel(config).run(request.planPrompt))
+            }
+            result = routed
         } catch {
             let line = (error as? IntentError).map(PipelineText.hud(for:)) ?? PipelineText.didntCatch
             let status: PromptStatus = line.map { .failed($0) } ?? .stopped(PipelineText.stopped)
@@ -1852,6 +1858,12 @@ import NoHandsCore
         case .write(let body, let wording, let call):
             let status = await runWriter(pending, request: said, body: body, wording: wording, call: call, config: config)
             finishRouted(pending, status: status, kind: "write", began: began, clock: clock)
+        case .planChain:
+            finishRouted(pending, status: .failed(RouterStep.notSupportedLine), kind: "chain", began: began, clock: clock)
+        case .runChain(let chain):
+            let status = await runChain(chain, said: said, row: id, text: text, config: config)
+            finishRouted(pending, status: status, kind: "chain(\(chain.steps.map(\.skill).joined(separator: ",")))",
+                         began: began, clock: clock)
         case .runSkill(let call) where Writer.needsRecipient(call):
             // A literal send names a person: the writer's flow resolves them and shows the draft, and writes nothing.
             let status = await runWriter(pending, request: said, body: call.text("body") ?? "", wording: "literal", call: call,
@@ -1913,15 +1925,20 @@ import NoHandsCore
     private func runWriter(_ pending: PendingTask, request: String, body: String, wording: String, call: SkillCall?,
                            config: AppConfig) async -> PromptStatus {
         let id = pending.id, text = pending.transcript
-        let flow = WriterFlow(skills: executor.skills, card: skillConsent, writer: writerModel(config), memory: memory,
-                              ask: { [weak self] line in await self?.askUser(line) },
-                              type: { [weak self] words in await self?.executor.execute(WriterFlow.typing(words)) })
+        let flow = makeWriterFlow(config)
         flow.onProgress = { [weak self] line in self?.overlay.report(id, text: text, status: .running(line)) }
         switch await flow.run(request: request, body: body, wording: wording, call: call) {
         case .done(let line): return .done(line)
         case .failed(let line): return .failed(line)
         case .stopped: return .stopped(PipelineText.stopped)
         }
+    }
+
+    /// The writer's flow on the pipeline's skills, draft card, models and memory; a question goes to the user by voice.
+    func makeWriterFlow(_ config: AppConfig) -> WriterFlow {
+        WriterFlow(skills: executor.skills, card: skillConsent, writer: writerModel(config), memory: memory,
+                   ask: { [weak self] line in await self?.askUser(line) },
+                   type: { [weak self] words in await self?.executor.execute(WriterFlow.typing(words)) })
     }
 
     /// Speaks a question (which person) and waits for the spoken answer, which `busy` hands to `writerAnswer`; nil on a

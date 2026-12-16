@@ -11,8 +11,13 @@ import Foundation
 public enum SkillSchema {
     /// The `fields` object of one skill: its properties in catalog order, required ones listed (unless `required` is
     /// false: the router may leave out what the request does not say), nothing else allowed.
-    public static func fields(_ skill: SkillDefinition, required: Bool = true) -> OrderedJSON {
-        let properties: [(String, OrderedJSON)] = skill.fields.map { f in
+    ///
+    /// `chain` is a step of a chain (L4): a field that can take an earlier step's result (`ChainFit`) may instead be
+    /// `{"from": n}`, and a field only a result fills (`SkillField.fromStepOnly`) can only be that. Without `chain`
+    /// such a field is left out.
+    public static func fields(_ skill: SkillDefinition, required: Bool = true, chain: Bool = false) -> OrderedJSON {
+        let shown = skill.fields.filter { chain || !$0.fromStepOnly }
+        let properties: [(String, OrderedJSON)] = shown.map { f in
             var p: [(String, OrderedJSON)]
             switch f.kind {
             case .text: p = [("type", .string("string"))]
@@ -20,11 +25,13 @@ public enum SkillSchema {
             case .choice(let values): p = [("type", .string("string")), ("enum", .array(values.map(OrderedJSON.string)))]
             }
             p.append(("description", .string(f.about)))
-            return (f.name, .object(p))
+            guard chain, ChainFit.takesResult(f.name) else { return (f.name, .object(p)) }
+            if f.fromStepOnly { return (f.name, reference) }
+            return (f.name, .object([("anyOf", .array([.object(p), reference]))]))
         }
         return .object([
             ("type", .string("object")), ("properties", .object(properties)),
-            ("required", .array(required ? skill.fields.filter(\.required).map { .string($0.name) } : [])),
+            ("required", .array(required ? shown.filter(\.required).map { .string($0.name) } : [])),
             ("additionalProperties", .bool(false)),
         ])
     }
@@ -41,6 +48,25 @@ public enum SkillSchema {
         return .object([
             ("type", .string("object")), ("properties", .object(properties)),
             ("required", .array(properties.map { .string($0.0) })), ("additionalProperties", .bool(false)),
+        ])
+    }
+
+    /// `{"from": n}`: the result of step `n` of a chain.
+    static let reference: OrderedJSON = .object([
+        ("type", .string("object")),
+        ("properties", .object([("from", .object([("type", .string("integer")), ("enum", .array([.int(1), .int(2)]))]))])),
+        ("required", .array([.string("from")])), ("additionalProperties", .bool(false)),
+    ])
+
+    /// One step of a chain: `{"skill": <name>, "fields": {...}}`, fields as `fields(chain: true)`, none required.
+    public static func step(_ skill: SkillDefinition) -> OrderedJSON {
+        .object([
+            ("type", .string("object")),
+            ("properties", .object([
+                ("skill", .object([("type", .string("string")), ("enum", .array([.string(skill.name)]))])),
+                ("fields", fields(skill, required: false, chain: true)),
+            ])),
+            ("required", .array([.string("skill"), .string("fields")])), ("additionalProperties", .bool(false)),
         ])
     }
 

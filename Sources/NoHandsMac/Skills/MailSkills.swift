@@ -11,7 +11,7 @@ import NoHandsCore
 ///
 /// Every value reaches a script only as an `osascript` argument after `--`, never in its source.
 public enum MailScript: String, Sendable, CaseIterable {
-    /// argv: address, subject, body. Prints id, subject, address.
+    /// argv: address, subject, body, attachment path (empty for none). Prints id, subject, address.
     case draft
     /// No argv. Prints id, sender, subject of the one selected message.
     case selected
@@ -39,9 +39,13 @@ public enum MailScript: String, Sendable, CaseIterable {
                 set theAddress to item 1 of argv
                 set theSubject to item 2 of argv
                 set theBody to item 3 of argv
+                set theAttachment to item 4 of argv
                 tell application "Mail"
                     set theDraft to make new outgoing message with properties {subject:theSubject, content:theBody, visible:true}
                     tell theDraft to make new to recipient at end of to recipients with properties {address:theAddress}
+                    if theAttachment is not "" then
+                        tell content of theDraft to make new attachment with properties {file name:(POSIX file theAttachment)} at after last paragraph
+                    end if
                     save theDraft
                     activate
                     return ((id of theDraft) as text) & fs & (subject of theDraft) & fs & theAddress
@@ -262,17 +266,33 @@ private func automationMail() -> [SkillGrant] { [.automation(app: MailSkill.app)
     let app: any MailScripting
     let ledger: MailDraftLedger
 
-    public init(app: any MailScripting = MacMailApp(), ledger: MailDraftLedger = .shared) { self.app = app; self.ledger = ledger }
+    /// Whether a path is an existing regular file (a symbolic link or a folder is not).
+    let isRegularFile: @Sendable (String) -> Bool
+
+    public init(app: any MailScripting = MacMailApp(), ledger: MailDraftLedger = .shared,
+                isRegularFile: @escaping @Sendable (String) -> Bool = MailDraft.isRegularFile) {
+        self.app = app; self.ledger = ledger; self.isRegularFile = isRegularFile
+    }
 
     public func effect(of call: SkillCall) -> SkillEffect? { MailSkill.effect(call) }
+
+    public nonisolated static func isRegularFile(_ path: String) -> Bool {
+        (try? FileManager.default.attributesOfItem(atPath: path)[.type] as? FileAttributeType) == .typeRegular
+    }
 
     public func run(_ cleared: ClearedSkillCall) async -> SkillResult {
         let recipient = cleared.call.text("recipient")
         guard let to = MailSkill.address(recipient) else { return .failed(MailSkill.unresolvedLine(recipient)) }
         let body = cleared.call.text("body") ?? ""
         guard !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return .failed(MailSkill.emptyLine) }
+        // An attachment comes only from a chain's `files.find` step (`SkillField.fromStepOnly`); it must still be an
+        // absolute path, already standard, to an existing regular file.
+        let attachment = cleared.call.text("attachment") ?? ""
+        if !attachment.isEmpty {
+            guard MailSkill.isAttachablePath(attachment), isRegularFile(attachment) else { return .failed(MailSkill.attachmentLine) }
+        }
         if Task.isCancelled { return .failed(ActionExecutor.cancelled) }
-        switch MailSkill.draftOutcome(await app.run(.draft, [to, cleared.call.text("subject") ?? "", body])) {
+        switch MailSkill.draftOutcome(await app.run(.draft, [to, cleared.call.text("subject") ?? "", body, attachment])) {
         case .failure(let f): return .failed(f.line)
         case .success(let d): ledger.record(d); return .done(MailSkill.draftedLine(to: to))
         }

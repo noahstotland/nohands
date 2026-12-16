@@ -100,8 +100,10 @@ public struct MailReplyContext: ReplyContextSource {
     }
 
     /// `request` is what the user said (the writer's request); `body` and `wording` are the router's; `call` is the
-    /// skill to run with the text in `body`, nil to type it where the user is typing (`write_only`).
-    public func run(request: String, body: String, wording: String, call: SkillCall?) async -> Outcome {
+    /// skill to run with the text in `body`, nil to type it where the user is typing (`write_only`). `context` is
+    /// what an earlier step of a chain read (L4): the writer sees it instead of reading the recipient's thread.
+    public func run(request: String, body: String, wording: String, call: SkillCall?,
+                    context: [SkillTurn]? = nil) async -> Outcome {
         marks = []
         // "Tell Emily …" goes the way the user said Emily prefers; "text Emily …" names its own service.
         var call = call.map { memory?.book().preferringService($0, said: request) ?? $0 }
@@ -122,8 +124,8 @@ public struct MailReplyContext: ReplyContextSource {
             // The user's own words; a link, address or number they did not say came from somewhere else (H1).
             return await send(call, text: body, recipient: recipient, written: UserWords.foreign(in: body, said: request).isEmpty)
         }
-        var turns: [SkillTurn] = []
-        if let call, let source = contexts[call.name] {
+        var turns: [SkillTurn] = context ?? []
+        if context == nil, let call, let source = contexts[call.name] {
             onProgress(Self.readingLine)
             turns = await source.turns(for: call, recipient: recipient, skills: skills)
             if Task.isCancelled { return .stopped }

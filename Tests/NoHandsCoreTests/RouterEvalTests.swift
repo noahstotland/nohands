@@ -54,11 +54,14 @@ private func object(_ json: String) -> [String: Any] {
               let branches = schema["anyOf"] as? [[String: Any]] else { Issue.record("no anyOf"); continue }
         func routes(_ b: [String: Any]) -> [String] { (((b["properties"] as? [String: Any])?["route"] as? [String: Any])?["enum"] as? [String]) ?? [] }
         #expect(branches.contains { routes($0) == ["command"] } == offersCommand)
-        #expect(branches.count == SkillCatalog.all.count + (offersCommand ? 4 : 3))
+        // A skill that is only a chain's step (files.find) is no route; a field only a step fills is not offered.
+        let routable = SkillCatalog.all.filter { !$0.stepOnly }
+        #expect(branches.count == routable.count + (offersCommand ? 5 : 4))
         for skill in SkillCatalog.all {
             let branch = branches.first { (($0["properties"] as? [String: Any])?["skill"] as? [String: Any])?["enum"] as? [String] == [skill.name] }
             let fields = ((branch?["properties"] as? [String: Any])?["fields"] as? [String: Any])?["properties"] as? [String: Any]
-            #expect(fields.map { Set($0.keys) } == Set(skill.fields.map(\.name)), "\(skill.name)")
+            let offered = skill.stepOnly ? nil : Set(skill.fields.filter { !$0.fromStepOnly }.map(\.name))
+            #expect(fields.map { Set($0.keys) } == offered, "\(skill.name)")
         }
     }
     // The cached prefix is the same for every request, with an app note or without (plan S8).
@@ -128,9 +131,13 @@ private func object(_ json: String) -> [String: Any] {
     guard case .router(let router) = try EvalFile.decode(try scripts("router-eval.json")) else { Issue.record("router file"); return }
     guard case .compose(let compose) = try EvalFile.decode(try scripts("compose-eval.json")) else { Issue.record("compose file"); return }
     #expect(router.count >= 150 && compose.count >= 40)
-    let used = Set(router.flatMap { $0.accept.compactMap(\.skill) })
+    // Chains (L4) have their own file; with it every skill and every route is covered.
+    guard case .router(let chains) = try EvalFile.decode(try scripts("chain-eval.json")) else { Issue.record("chain file"); return }
+    #expect(chains.count >= 30)
+    let all = router + chains
+    let used = Set(all.flatMap { $0.accept.flatMap { [$0.skill].compactMap { $0 } + ($0.steps ?? []).map(\.skill) } })
     #expect(Set(SkillCatalog.all.map(\.name)).subtracting(used).isEmpty)
-    for route in RouterResult.Route.allCases { #expect(router.contains { $0.accept.contains { $0.route == route } }, "\(route)") }
+    for route in RouterResult.Route.allCases { #expect(all.contains { $0.accept.contains { $0.route == route } }, "\(route)") }
     #expect(router.allSatisfy { c in c.accept.allSatisfy { $0.command.map(c.candidates.contains) ?? true } })
     #expect(compose.allSatisfy { !$0.must.isEmpty })
     // Every answer case says what a right answer holds, and every skill named is a read.
