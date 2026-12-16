@@ -519,7 +519,7 @@ var exitStatus: Int32 = 0
         case "task":
             guard rest.count == 1, !rest[0].trimmingCharacters(in: .whitespaces).isEmpty else { usage() }
             let goal = rest[0]
-            let (config, resolver, modelName) = try loadResolver()
+            let (config, resolver, modelName) = try loadResolver(tasks: true)
             guard Permissions.accessibilityGranted(prompt: false) else {
                 fail("Accessibility permission is not granted to this process (or its terminal). Enable it in System Settings > Privacy & Security > Accessibility, then rerun.")
             }

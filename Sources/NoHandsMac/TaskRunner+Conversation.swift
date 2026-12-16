@@ -45,6 +45,10 @@ import NoHandsCore
     var checkMs = 0
     var firstActionMs: Int?
     var readings: [String] = []
+    /// The agent harness (plan A2): what a call read goes back in its own result, so no `Read:` lines on the next screen.
+    var readsInResults = false
+    /// The readings the next screen shows: none when they went back in the results.
+    var screenReadings: [String] { readsInResults ? [] : readings }
     var found: UIElementInfo?
     var ended: (outcome: TaskOutcome, hud: String?)?
     var begun = false
@@ -67,8 +71,8 @@ import NoHandsCore
         if !acted { valid = 0 }
     }
 
-    func answer(_ id: String, _ text: String, error: Bool = false) {
-        results[id] = ToolResult(id: id, text: text, isError: error)
+    func answer(_ id: String, _ text: String, error: Bool = false, data: [CallData] = []) {
+        results[id] = ToolResult(id: id, text: text, isError: error, data: data)
     }
 
     /// The first failure stops the batch.
@@ -97,9 +101,11 @@ extension TaskRunner {
         var note: String?
         /// The agent harness's element text (plan V5) in place of the classic list; nil on the classic loop.
         var elements: String?
+        /// The agent harness's date line on the first turn (plan A2); nil on the classic loop and on results turns.
+        var today: String?
         var content: [OrderedJSON] {
             results.map { ConversationTurns.results($0, request: request, note: note, elements: elements) }
-                ?? ConversationTurns.first(request, note: note, elements: elements)
+                ?? ConversationTurns.first(request, note: note, elements: elements, today: today)
         }
         var hasPicture: Bool { if case .image? = request.vision { true } else { false } }
     }
@@ -117,7 +123,19 @@ extension TaskRunner {
                          labels firstLabels: [Int: UIElementInfo], settled firstSettle: Duration,
                          startStep: Int = 0) async -> ConversationEnd {
         inConversation = true
-        defer { inConversation = false; streaming = false; stopLiveView(); turnNumbering = nil }
+        // The agent harness (plan A2): what a call read goes back in its result, and a person named in a skill call is
+        // resolved in code from the user's words. The classic loop keeps neither.
+        if agent != nil {
+            executor.collectsCallData = true
+            executor.resolveRecipient = { [weak self] call, said in
+                await self?.resolveRecipient(call, said: said) ?? .failure(ActionFailure(ActionExecutor.cancelled))
+            }
+        }
+        _ = executor.takeCallData()
+        defer {
+            inConversation = false; streaming = false; stopLiveView(); turnNumbering = nil
+            executor.collectsCallData = false; executor.resolveRecipient = nil; _ = executor.takeCallData()
+        }
         await startLiveView()
         // The guards read the goal plus the words the user added while the task ran (NH-227).
         var goal = goal
@@ -139,6 +157,7 @@ extension TaskRunner {
                                        vision: picture, earlier: earlier, pastRoute: lastMatched, recent: runRecent, misread: runMisread)
         firstRequest.memory = runMemory
         var pending = PendingTurn(request: firstRequest)
+        if agent != nil { let (date, zone) = today(); pending.today = AgentClock.line(date, zone: zone) }
         var repeats = RepeatDetector(limit: 3)
         var badReplies = 0
         var askedAgainForMedia = false
@@ -220,6 +239,7 @@ extension TaskRunner {
             let turn = ConversationTurn(n: n, labels: labels, observation: observation, picture: picture,
                                         holding: confirming != nil, started: now())
             turn.listing = listing
+            turn.readsInResults = agent != nil
             let reply: TurnEnd
             let modelMs: Int
             switch await streamTurn(transport, builder: builder, convo: &convo, pending: &pending, turn: turn, goal: goal, mode: mode) {
@@ -394,7 +414,7 @@ extension TaskRunner {
                 }
                 // A goal to play something is done when it plays, not when the page loaded.
                 let start = beginSettle()
-                (observation, labels) = await settle(mode: mode, readings: turn.readings, found: turn.found)
+                (observation, labels) = await settle(mode: mode, readings: turn.screenReadings, found: turn.found)
                 settled = start.duration(to: .now)
                 lastSeen = observation
                 if isCancelled { return .ended(await finish(.stopped)) }
@@ -417,7 +437,7 @@ extension TaskRunner {
             // The fresh screen for the results turn.
             let acted = observation
             let start = beginSettle()
-            (observation, labels) = await settle(mode: mode, readings: turn.readings, after: turn.ran.isEmpty ? nil : turn.ran,
+            (observation, labels) = await settle(mode: mode, readings: turn.screenReadings, after: turn.ran.isEmpty ? nil : turn.ran,
                                                  found: turn.found)
             if isCancelled { return .ended(await finish(.stopped)) }
             await annotateTabs(&observation)
@@ -599,15 +619,16 @@ extension TaskRunner {
             turn.actMs += ms
             turn.ran += actions
             turn.readings += executor.takeReadings()
+            let data = executor.takeCallData()
             turn.found = executor.takeFound() ?? turn.found
             if let failure { turn.fail(id, "FAILED: \(failure)"); turn.failure = failure; return }
-            guard let expect else { turn.answer(id, "ok"); return }
+            guard let expect else { turn.answer(id, "ok", data: data); return }
             let checking = now()
-            let fresh = await settle(mode: mode, readings: turn.readings, after: actions, found: turn.found)
+            let fresh = await settle(mode: mode, readings: turn.screenReadings, after: actions, found: turn.found)
             turn.checkMs += Self.ms(checking.duration(to: now()))
             switch expect.check(fresh.observation) {
-            case .met: turn.answer(id, "ok; the expected screen is showing")
-            case .unchecked(let why): turn.answer(id, "ok; expectation not checked: \(why)")
+            case .met: turn.answer(id, "ok; the expected screen is showing", data: data)
+            case .unchecked(let why): turn.answer(id, "ok; expectation not checked: \(why)", data: data)
             case .missed(let why): turn.fail(id, "expectation missed: \(why)")
             }
         }
@@ -627,6 +648,7 @@ extension TaskRunner {
         let reply = await awaitAnswer(.question, timeout: Self.answerTimeout)
         if isCancelled { return nil }
         guard let said = reply?.trimmingCharacters(in: .whitespacesAndNewlines), !said.isEmpty else { return nil }
+        taskAnswers.append(said)
         trail.end(number: n, failure: nil)
         onTrail?(trail)
         return said
@@ -641,7 +663,7 @@ extension TaskRunner {
             stepsRun = n
         }
         _ = beginSettle()
-        var screen = await settle(mode: mode, readings: turn.readings, after: turn.ran.isEmpty ? nil : turn.ran, found: turn.found)
+        var screen = await settle(mode: mode, readings: turn.screenReadings, after: turn.ran.isEmpty ? nil : turn.ran, found: turn.found)
         if isCancelled { return .ended(await finish(.stopped)) }
         await annotateTabs(&screen.observation)
         return .fallBack(steps: turn.acted ? n : n - 1, screen: screen)

@@ -477,6 +477,19 @@ public struct AppConfig: Codable, Equatable, Sendable {
     public var resolvedLocalModel: String {
         localModel ?? AppConfig.defaultLocalModel(physicalMemoryBytes: ProcessInfo.processInfo.physicalMemory)
     }
+
+    /// The model a task runs on (`id`, what prices it) and how a bench report names the run (`label`): the agent harness
+    /// runs `agentModel` at `agentEffort`, the classic Claude loop `intentModel`, the local backend its model (plan A2).
+    public var taskModel: (id: String, label: String) {
+        switch effectiveBackend {
+        case .local: return (resolvedLocalModel, resolvedLocalModel + " (local)")
+        case .off: return ("-", "-")
+        case .claude:
+            guard agentHarness == .agent else { return (intentModel, intentModel + " (classic harness)") }
+            let a = agentSettings
+            return (a.model, a.model + " (agent harness, effort \(a.effort)" + (a.speed == nil ? ")" : ", fast)"))
+        }
+    }
 }
 
 /// The `skillAutonomy` key: `{"sends": "countdown", "reads_private": "auto", ...}`, a consequence class to `ask`,

@@ -69,7 +69,8 @@ private func swiftFiles() -> [(path: String, text: String)] {
 /// Local memory (plan S9) never leaves the Mac except as `MemoryBook.promptLines` in a request to the configured
 /// backend, and nothing but the user's words writes it: only these files name the store, none reaches the network or
 /// the pack submitter, a memory phrase is matched only in the mode machine (the user's transcript), and only the
-/// recipient step (a send's or a read's) makes an edit from what the user answered.
+/// recipient step (a send's or a read's) makes an edit from what the user answered. The task runner only hands the store
+/// to that step (the agent harness's recipients, plan A2).
 @Test func theMemoryFileStaysOnTheMacAndOnlyTheUserWritesIt() throws {
     let files = swiftFiles()
     func naming(_ pattern: String) throws -> Set<String> {
@@ -79,7 +80,7 @@ private func swiftFiles() -> [(path: String, text: String)] {
     let store = try naming(#"\b(MemoryStore|MemoryKeeping)\b|memory\.json"#)
     let allowed: Set<String> = ["NoHandsMac/MemoryStore.swift", "NoHandsMac/VoicePipeline.swift", "NoHandsMac/Skills/WriterFlow.swift",
                                 "NoHandsMac/Skills/RecipientStep.swift", "NoHandsMac/Skills/ContactsFind.swift", "NoHands/AppDelegate.swift", "NoHandsCore/Memory.swift",
-                                "NoHandsMac/Skills/ChainFlow.swift"]
+                                "NoHandsMac/Skills/ChainFlow.swift", "NoHandsMac/TaskRunner.swift"]
     #expect(store.contains("NoHandsMac/MemoryStore.swift") && store.isSubset(of: allowed), "\(store.subtracting(allowed))")
     for file in files where ["NoHandsMac/MemoryStore.swift", "NoHandsCore/Memory.swift"].contains(file.path) {
         #expect(!["URLSession", "URLRequest", "PackSubmitter", "Resolver", "PromptRunning"].contains { file.text.contains($0) }, "\(file.path)")

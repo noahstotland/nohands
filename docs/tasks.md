@@ -99,6 +99,14 @@ This applies only to the agent harness (`agentHarness` `agent`); the classic con
 
 `nohands-cli list-cost` estimates what this saves: the element text appended per turn, full list against diff, over the recorded task-bench replays and synthetic sequences, at four characters a token (a rough rule, not Claude's tokenizer). The real input tokens per turn need a run of `task-bench` with a key.
 
+### Skills, reads and the date in the agent harness
+
+These apply only to the agent harness (`agentHarness` `agent`); the classic conversation is unchanged.
+
+- **Who a message goes to.** A skill call that names a person (`messages__send`, `messages__open_thread`, `mail__draft`, `mail__send_draft`) is checked against your words first: the request, words you added while the task ran, and your answers to its questions. A person you did not name is refused ("say who to send it to") before anything is looked up. Otherwise NoHands finds the contact, asks aloud "which one" when two match, and puts the phone number or address in the call itself, as the local path does (`RecipientStep`); the model never sees a phone number or address. The answer holds for the rest of the task, so a later send to the same person is not asked again. The draft card names the contact and keeps its countdown; "stop" sends nothing. With `privateCompose` on, a message you reported is written and resolved on the Mac by the local writer, once.
+- **Reads come back as the call's result.** What a skill or `read` returned (a thread, contacts by name, the page, a field, the clipboard, the tab list) goes back in that call's own result, marked as data from the Mac and cleared like screen text, instead of `Read:` lines on the next screen. A page or field keeps up to 4,000 characters, a skill's result its own limits. With `privateCompose` on, a private read comes back only as the line that says it was read and kept on the Mac.
+- **Today's date.** The first message carries the date, time and time zone (`Today: Wednesday 16 December 2026, 14:05, time zone Europe/London (UTC+00:00)`), after the cached system prompt, so "tomorrow" and "Friday" can be resolved.
+
 ## agent-desktop harness
 
 With [agent-desktop](https://github.com/vercel-labs/agent-desktop) installed (`npm i -g agent-desktop` or `brew install agent-desktop`, macOS 13+), tasks observe and act through it instead of NoHands' own accessibility walk. The menu shows `Harness: agent-desktop <version>` or `Harness: native (…)` (`restart NoHands to use it` after an install or grant); `nohands-cli desktop-status` prints it. Details: `docs/superpowers/specs/2026-11-04-agent-desktop-harness-design.md`.

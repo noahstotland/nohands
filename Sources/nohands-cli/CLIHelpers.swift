@@ -9,8 +9,10 @@ import NoHandsMac
 /// `model` and `effort` override the Claude settings for this run only (the config file is not touched).
 /// The resolver for the configured backend. `backend` overrides the config's for this run. `model` and `effort` override
 /// the Claude settings; on the local backend `model` picks the Ollama model when `modelOnLocal`, and is an error otherwise.
+/// `tasks`: the caller runs whole tasks, so on the agent harness `model` sets `agentModel` and the model returned is the
+/// one the harness runs (plan A2); a one-shot caller (eval) keeps `intentModel`.
 func loadResolver(model: String? = nil, effort: String? = nil, backend: IntentBackend? = nil,
-                  modelOnLocal: Bool = false) throws -> (config: AppConfig, resolver: any IntentResolving, model: String) {
+                  modelOnLocal: Bool = false, tasks: Bool = false) throws -> (config: AppConfig, resolver: any IntentResolving, model: String) {
     let cfgURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config/nohands/config.json")
     var config = try AppConfig.load(from: try? Data(contentsOf: cfgURL), environment: ProcessInfo.processInfo.environment)
     if let backend { config.intentBackend = backend }
@@ -18,11 +20,16 @@ func loadResolver(model: String? = nil, effort: String? = nil, backend: IntentBa
         if effort != nil || (model != nil && !modelOnLocal) { fail("error: --model and --effort apply to the Claude backend") }
         if let model { config.localModel = model }
     } else {
-        if let model { config.intentModel = model }
+        if let model, tasks, config.agentHarness == .agent {
+            config.agentModel = model
+            // Through the same checks as the config file's value.
+            config.agentModel = AgentSettings.resolve(model: model, effort: config.agentEffort, fastMode: config.agentFastMode,
+                                                      maxSteps: config.maxAgentSteps, taskTokenCap: config.agentTaskTokenCap).settings.model
+        } else if let model { config.intentModel = model }
         if let effort { config.intentEffort = effort }
     }
     switch config.effectiveBackend {
-    case .claude: return (config, ClaudeIntentResolver(config: config), config.intentModel)
+    case .claude: return (config, ClaudeIntentResolver(config: config), tasks ? config.taskModel.id : config.intentModel)
     case .local: return (config, OllamaIntentResolver(config: config), config.resolvedLocalModel)
     case .off: fail("error: LLM off")
     }

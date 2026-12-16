@@ -72,6 +72,14 @@ public enum TaskOutcome: Equatable, Sendable {
     /// The agent harness's numbering for a screen read again inside a turn (plan V5, `ElementListing.numbering`): set
     /// by the conversation loop for its turn, nil elsewhere, where the read's own numbers are the model's.
     var turnNumbering: ((ScreenObservation, [Int: UIElementInfo]) -> [Int: UIElementInfo])?
+    /// Local memory (plan S9) for the agent harness's recipient step; set by the pipeline. Nil: nothing is kept or asked.
+    weak var memory: (any MemoryKeeping)?
+    /// The agent harness's recipients resolved this task (plan A2), by service and words, so "which Emily?" is asked once.
+    var resolvedRecipients: [String: ResolvedRecipient] = [:]
+    /// What the user said back to this task's questions: their words, as much as the goal is (H1).
+    var taskAnswers: [String] = []
+    /// The wall clock and time zone for the agent harness's date line. Test hook.
+    var today: @MainActor () -> (Date, TimeZone) = { (Date(), .current) }
     /// Claude's running totals (plan H2): a task on Claude starts the task sum, and each request first checks today's
     /// spend against `claudeDailyCapUSD`.
     var meter: ClaudeUsageMeter = .shared
@@ -361,6 +369,8 @@ public enum TaskOutcome: Equatable, Sendable {
         executor.keepsPrivateReads = keepsPrivate
         defer { executor.keepsPrivateReads = false }
         runMisread = misread
+        resolvedRecipients = [:]
+        taskAnswers = []
         steered = []
         pauseRequested = false
         interrupting = false
