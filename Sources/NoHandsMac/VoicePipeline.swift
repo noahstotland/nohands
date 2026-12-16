@@ -45,6 +45,8 @@ import NoHandsCore
         var confirm: HeldPhrase?
         /// Set when the fast reading named something that is not there (NH-240): the model is told what was tried.
         var misread: Misread?
+        /// Set for "forget everything" (plan S9): it waits in the task slot for a spoken yes.
+        var memory: MemoryCommand?
     }
 
     let config: AppConfig
@@ -83,6 +85,9 @@ import NoHandsCore
     private let commandLog: CommandLogStore?
     /// Watches the commands the command log gets for corrections (NH-267); off unless `correctionLog`.
     private let corrections: CorrectionLogStore?
+    /// Local memory (plan S9): the memory phrases, the writer's relations and preferences, and the lines a Claude
+    /// conversation carries. Nil: the phrases say memory is off.
+    let memory: MemoryStore?
     /// Saved routes (NH-46), handed to every runner this pipeline builds; "forget all routes" clears it.
     private let routes: (any RouteStoring)?
     /// Which model a task is attributed to in the log. The app sets it when it builds or switches the resolver.
@@ -373,8 +378,9 @@ import NoHandsCore
                 executor: ActionExecutor, overlay: any OverlayPresenting, ax: any ElementProviding = AXQuery(),
                 observer: ScreenObserver? = nil, taskRunner: TaskRunner? = nil, harness: (any DesktopHarness)? = nil,
                 commandLog: CommandLogStore? = nil, routes: (any RouteStoring)? = nil,
-                corrections: CorrectionLogStore? = nil) {
+                corrections: CorrectionLogStore? = nil, memory: MemoryStore? = nil) {
         self.config = config
+        self.memory = memory
         self.corrections = corrections
         self.speakLevel = config.speakFeedback
         self.commandLog = commandLog
@@ -1268,6 +1274,20 @@ import NoHandsCore
             }
         case .forgetRoutes(let all):
             overlay.report(job.id, text: text, status: .done(forgetRoutes(all: all)))
+        case .memory(let command):
+            guard let memory else { overlay.report(job.id, text: text, status: .failed(PipelineText.memoryOff)); break }
+            let step = memory.run(command)
+            if step.needsYes {
+                overlay.report(job.id, text: text, status: .heard)
+                return PendingTask(id: job.id, goal: "", transcript: text, trace: trace, memory: command)
+            }
+            if let panel = step.panel, executor.answerPanel.show(title: MemoryStep.panelTitle, answer: panel) {
+                overlay.report(job.id, text: text, status: .done(AnswerPanelContent.rowLine))
+            } else if [MemoryStore.unreadableLine, MemoryStore.unwritableLine].contains(step.line) {
+                overlay.report(job.id, text: text, status: .failed(step.line))
+            } else {
+                overlay.report(job.id, text: text, status: .done(step.line))
+            }
         case .resolveWithLLM(let phrase):
             overlay.report(job.id, text: text, status: .heard)
             if runner == nil {
@@ -1294,9 +1314,9 @@ import NoHandsCore
     /// Runs `first` in `activeTask`, then the held job (if any) inside the same task so it stays serialized; a held
     /// job that routes to the LLM runs as the next task.
     private func startTask(_ first: PendingTask) {
-        guard runner != nil || first.rewrite != nil || first.macro != nil || first.confirm != nil else { return }
+        guard runner != nil || first.rewrite != nil || first.macro != nil || first.confirm != nil || first.memory != nil else { return }
         closePick(.ignored(PipelineText.dropped))
-        if first.confirm != nil { confirming = true }
+        if first.confirm != nil || first.memory != nil { confirming = true }
         defer { syncBusy() }
         activeTask = Task { [self] in
             var next: PendingTask? = first
@@ -1308,6 +1328,8 @@ import NoHandsCore
                     await runRewrite(pending, how)
                 } else if let held = pending.confirm {
                     await runConfirm(held, pending: pending)
+                } else if let command = pending.memory {
+                    await runMemoryConfirm(command, pending: pending)
                 } else if let macro = pending.macro {
                     await runMacro(macro, pending: pending)
                 } else if let runner, pending.misread == nil,
@@ -1387,6 +1409,8 @@ import NoHandsCore
         let began = Date(), clock = ContinuousClock.now
         let earlier = FollowUp.memory(lastTask, endedAt: lastTaskEnded, now: .now, windowMs: config.followUpWindowMs, goal: pending.goal)
         let before = recentCommands
+        // Only the Claude conversation sends these (D5); the local loop ignores them.
+        let remembered = memory?.book().promptLines ?? []
         let app = ax.frontmostAppName()
         let generation = runnerGeneration, stops = stopGeneration
         tookOver = false
@@ -1395,14 +1419,16 @@ import NoHandsCore
         let outcome: TaskOutcome
         if pausable {
             outcome = await watchingTask(row: id, text: text, runner: runner) {
-                await runner.run(goal: pending.goal, mode: mode, earlier: earlier, recent: before, misread: pending.misread)
+                await runner.run(goal: pending.goal, mode: mode, earlier: earlier, recent: before, misread: pending.misread,
+                                 memory: remembered)
             }
         } else {
             outcome = await executor.watchingForTakeover(row: id, text: text, stop: { [weak self] in
                 self?.tookOver = true   // the watch calls this only when the user took over
                 runner.cancel()
             }) {
-                await runner.run(goal: pending.goal, mode: mode, earlier: earlier, recent: before, misread: pending.misread)
+                await runner.run(goal: pending.goal, mode: mode, earlier: earlier, recent: before, misread: pending.misread,
+                                 memory: remembered)
             }
         }
         // Words added to the task that it ended before sending (its reply in flight was the last): held, to run next,
@@ -1590,6 +1616,7 @@ import NoHandsCore
                 }
             case .reject(let message): failure = message
             case .forgetRoutes(let all): _ = forgetRoutes(all: all)
+            case .memory: failure = PipelineText.didntCatch   // never a macro step: `routeStep` does not match them
             case .confirm(let held):
                 overlay.report(id, text: text, status: .running(at(n, PipelineText.sayYes(to: held.phrase))))
                 say(.confirm(verb: held.phrase), kind: "confirm")
@@ -1632,6 +1659,26 @@ import NoHandsCore
         var trace = pending.trace
         trace.actionsDone = .now
         PipelineLog.utterance(trace: trace, transcript: text, outcome: "macro(\(kind))", detail: "macro(\(result.text))")
+        publishStatus()
+    }
+
+    /// "forget everything" (plan S9) after its spoken yes; anything else leaves memory as it was.
+    private func runMemoryConfirm(_ command: MemoryCommand, pending: PendingTask) async {
+        overlay.report(pending.id, text: pending.transcript, status: .running(MemoryStep.askAllLine))
+        say(.question(MemoryStep.askAllLine), kind: "confirm")
+        let status: PromptStatus
+        switch await awaitConfirm() {
+        case .yes:
+            let line = memory?.run(command, confirmed: true).line ?? PipelineText.memoryOff
+            status = line == MemoryStep.forgotAllLine ? .done(line) : .failed(line)
+        case .stopped: status = .stopped(PipelineText.stopped)
+        case .no: status = .dropped(PipelineText.notConfirmed)
+        case .timeout: status = .dropped(PipelineText.noYes)
+        }
+        overlay.report(pending.id, text: pending.transcript, status: status)
+        var trace = pending.trace
+        trace.actionsDone = .now
+        PipelineLog.utterance(trace: trace, transcript: pending.transcript, outcome: "memory", detail: "memory(forget everything)")
         publishStatus()
     }
 
@@ -1832,7 +1879,7 @@ import NoHandsCore
     private func runWriter(_ pending: PendingTask, request: String, body: String, wording: String, call: SkillCall?,
                            config: AppConfig) async -> PromptStatus {
         let id = pending.id, text = pending.transcript
-        let flow = WriterFlow(skills: executor.skills, card: skillConsent, writer: writerModel(config),
+        let flow = WriterFlow(skills: executor.skills, card: skillConsent, writer: writerModel(config), memory: memory,
                               ask: { [weak self] line in
                                   guard let self else { return nil }
                                   self.say(.question(line), kind: "prompt")

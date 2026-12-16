@@ -28,8 +28,9 @@ public struct ContactRecord: Equatable, Sendable {
 
 /// Ranks contacts by how well a spoken name matches them, by spelling and by sound (plan S4). The recognizer misspells
 /// names ("Shivon" for Siobhan, "Katelyn" for Caitlin), so a name that sounds the same counts, below one spelled the
-/// same. Only names: given, family, nickname, "given family", "nickname family" and the organisation; relations such
-/// as "my boss" are not names and match nothing here.
+/// same. Only names: given, family, nickname, "given family", "nickname family" and the organisation. A relation or
+/// nickname the user told NoHands about ("my boss" is Dana Whitfield, plan S9) is ranked as the name it stands for, so
+/// it resolves only to a contact the user named; without that, "my boss" matches nothing.
 ///
 /// Scores (0 to 100) per word, the weakest word deciding a full name:
 /// - `exact` 100: the same letters (case, accents and punctuation aside).
@@ -52,9 +53,9 @@ public enum ContactMatch {
     public static let limit = 5
 
     /// The contacts the spoken name matches, best first (ties by name), each with its handles and score. Empty when
-    /// none matches.
-    public static func rank(_ spoken: String, in records: [ContactRecord]) -> [SkillCandidate] {
-        let heard = words(spoken, possessive: true)
+    /// none matches. `memory` maps a relation to its name and narrows a person's handles to the one the user prefers.
+    public static func rank(_ spoken: String, in records: [ContactRecord], memory: MemoryBook = MemoryBook()) -> [SkillCandidate] {
+        let heard = words(memory.name(for: spoken) ?? spoken, possessive: true)
         guard !heard.isEmpty else { return [] }
         var scored: [(ContactRecord, Int)] = []
         for record in records {
@@ -80,7 +81,10 @@ public enum ContactMatch {
         return scored.filter { $0.1 >= top - dropGap }
             .sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0.displayName.localizedCaseInsensitiveCompare($1.0.displayName) == .orderedAscending }
             .prefix(limit)
-            .map { SkillCandidate(id: $0.0.id, label: $0.0.displayName, handles: $0.0.handles, score: $0.1) }
+            .map { r, score in
+                let handles = memory.preferredHandles(r.handles, spoken: spoken, label: r.displayName)
+                return SkillCandidate(id: r.id, label: r.displayName, handles: handles, score: score)
+            }
     }
 
     /// The candidates within `closeGap` of the best one (ranked as `rank` returns them).

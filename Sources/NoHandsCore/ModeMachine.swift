@@ -11,6 +11,9 @@ public enum Routing: Equatable, Sendable {
     /// "forget that route" (`all: false`) or "forget all routes" (`all: true`): route memory is the pipeline's, not the
     /// executor's. Command mode only; never sent to the model.
     case forgetRoutes(all: Bool)
+    /// A memory phrase (plan S9): "remember that my boss is …", "forget that", "what do you remember". The pipeline
+    /// keeps memory; command mode only, never in a macro step, never sent to the model.
+    case memory(MemoryCommand)
     /// A marked phrase: it runs only after a spoken yes. The pipeline holds it in the task slot.
     case confirm(HeldPhrase)
 }
@@ -172,6 +175,7 @@ public struct ModeMachine: Sendable {
                                        lookUpMacro: Bool = true) -> Routing {
         let phrase = CommandGrammar.normalize(transcript).joined(separator: " ")
         if let all = CommandGrammar.forgetsRoutes(phrase) { return .forgetRoutes(all: all) }
+        if lookUpMacro, let command = MemoryCommand.parse(transcript) { return .memory(command) }
         guard let match = grammar.match(transcript, frontmost: bundleID, textFocused: textFocused) else {
             if let message = grammar.rejection(transcript) { return .reject(message) }
             if lookUpMacro, let macro = macros.match(transcript) { return .macro(macro) }

@@ -57,6 +57,9 @@ public enum PipelineText {
     /// Short description of a routing decision for the one-line log.
     /// `detailed: false` (the default) is payload-free and safe for public logs; `true` includes payloads
     /// (typed text, element and app names) and belongs only in private log fields or a terminal.
+    /// A memory phrase when the app runs without a memory store.
+    public static let memoryOff = "memory isn't available here"
+
     public static func summary(_ routing: Routing, detailed: Bool = false) -> String {
         switch routing {
         case .execute(let actions): "execute \(detailed ? describe(actions) : ActionSummary.kinds(actions))"
@@ -65,6 +68,7 @@ public enum PipelineText {
         case .reject(let message): detailed ? "reject(\(message))" : "reject"
         case .macro(let macro): detailed ? "macro(\(macro.name), \(macro.steps.count) steps)" : "macro"
         case .forgetRoutes(let all): all ? "forget all routes" : "forget that route"
+        case .memory: "memory"
         case .confirm(let held): detailed ? "confirm(\(held.phrase))" : "confirm"
         }
     }

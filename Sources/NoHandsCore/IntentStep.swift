@@ -147,6 +147,9 @@ public struct StepRequest: Sendable {
     /// The fast reading of the goal that found nothing (NH-240); nil for every other request. Sent on every step,
     /// under the goal.
     public var misread: Misread? = nil
+    /// What the user told NoHands to remember (plan S9), as `MemoryBook.promptLines`; set by the Claude conversation
+    /// only, sent on its first turn as data.
+    public var memory: [String] = []
     public init(goal: String, step: Int, maxSteps: Int, history: [StepRecord], observation: ScreenObservation,
                 vision: VisionInput? = nil, earlier: EarlierTask? = nil, pastRoute: Route? = nil,
                 recent: [RecentCommand] = [], misread: Misread? = nil) {

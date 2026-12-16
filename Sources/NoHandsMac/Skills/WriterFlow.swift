@@ -79,6 +79,9 @@ public struct MailReplyContext: ReplyContextSource {
     let card: any DraftWriting
     let writer: (any PromptRunning)?
     let contexts: [String: any ReplyContextSource]
+    /// Local memory (plan S9): a preferred service and the mail sign-off apply here, and the user's answer to "who is
+    /// your boss?" is kept. Nil: nothing is read or kept.
+    let memory: (any MemoryKeeping)?
     /// Puts a question to the user and waits for the spoken answer; nil on a stop or no answer.
     let ask: @MainActor (String) async -> String?
     /// Types text where the user is typing, through the executor's typing path; nil when it worked, else the line.
@@ -90,8 +93,9 @@ public struct MailReplyContext: ReplyContextSource {
 
     public init(skills: SkillRunner, card: any DraftWriting, writer: (any PromptRunning)?,
                 contexts: [any ReplyContextSource] = [MessagesReplyContext(), MailReplyContext()],
+                memory: (any MemoryKeeping)? = nil,
                 ask: @escaping @MainActor (String) async -> String?, type: @escaping @MainActor (String) async -> String?) {
-        self.skills = skills; self.card = card; self.writer = writer; self.ask = ask; self.type = type
+        self.skills = skills; self.card = card; self.writer = writer; self.ask = ask; self.type = type; self.memory = memory
         var map: [String: any ReplyContextSource] = [:]
         for c in contexts where map[c.skill] == nil { map[c.skill] = c }
         self.contexts = map
@@ -101,7 +105,8 @@ public struct MailReplyContext: ReplyContextSource {
     /// skill to run with the text in `body`, nil to type it where the user is typing (`write_only`).
     public func run(request: String, body: String, wording: String, call: SkillCall?) async -> Outcome {
         marks = []
-        var call = call
+        // "Tell Emily …" goes the way the user said Emily prefers; "text Emily …" names its own service.
+        var call = call.map { memory?.book().preferringService($0, said: request) ?? $0 }
         var recipient: ResolvedRecipient?
         if let c = call, Writer.needsRecipient(c) {
             // Only the user's words pick who it goes to (H1): a recipient they did not say came from text a model read.
@@ -153,23 +158,45 @@ public struct MailReplyContext: ReplyContextSource {
         let words = call.text("recipient") ?? ""
         var outcome = RecipientResolution.resolve(words: words, candidates: [], service: service)
         if case .notFound = outcome, !words.trimmingCharacters(in: .whitespaces).isEmpty {
-            onProgress(Writer.findingLine(words))
-            let found = await skills.run(Writer.findContact(words), consent: nil)
-            if Task.isCancelled { return .stopped }
-            let candidates: [SkillCandidate]
-            switch found {
-            case .value(.candidates(let c), _), .needsChoice(_, let c): candidates = c
-            case .failed(let line): return line == ActionExecutor.cancelled ? .stopped : .failed(line)
-            case .done, .value: candidates = []
+            switch await find(words, service: service) {
+            case .resolved(let next): outcome = next
+            case .failed(let line): return .failed(line)
+            case .stopped: return .stopped
             }
-            outcome = RecipientResolution.resolve(words: words, candidates: candidates, service: service)
         }
         var asked = 0
+        // "my boss" that no contact or memory matches: ask who, and keep the answer (plan S9).
+        var relation: String?
+        if case .notFound = outcome, memory != nil, let r = MemoryOffer.relation(words) {
+            asked += 1
+            let question = MemoryOffer.question(r)
+            onProgress(question)
+            let answer = await ask(question)
+            if Task.isCancelled { return .stopped }
+            guard let answer, !StopWords.isStop(answer) else { return .failed(Self.noAnswerLine) }
+            relation = r
+            switch await find(answer, service: service) {
+            case .resolved(let next): outcome = next
+            case .failed(let line): return .failed(line)
+            case .stopped: return .stopped
+            }
+        }
+        var chose = false
         while true {
             switch outcome {
-            case .resolved(let r): return .resolved(r)
+            case .resolved(let r):
+                if let name = r.contact?.label {
+                    if let relation, let edit = MemoryOffer.answered(relation, name: name), let line = memory?.keep(edit) {
+                        onProgress(line)
+                    } else if chose {
+                        memory?.offer(MemoryOffer.choice(said: words, name: name))
+                    }
+                }
+                return .resolved(r)
             case .notFound(let line): return .failed(line)
             case .ask(let question):
+                // A choice among contacts (not among one contact's handles) may be kept with "remember that".
+                if question.options.count == 1 || Set(question.options.map(\.id)).count > 1 { chose = true }
                 var reply: RecipientQuestion.Reply = .retry
                 while case .retry = reply {
                     guard asked < Self.maxQuestions else { return .failed(Self.noAnswerLine) }
@@ -187,6 +214,22 @@ public struct MailReplyContext: ReplyContextSource {
             }
         }
     }
+
+    /// `contacts.find` for `words`, then `RecipientResolution` over what it found.
+    private func find(_ words: String, service: RecipientService) async -> Found {
+        onProgress(Writer.findingLine(words))
+        let found = await skills.run(Writer.findContact(words), consent: nil)
+        if Task.isCancelled { return .stopped }
+        let candidates: [SkillCandidate]
+        switch found {
+        case .value(.candidates(let c), _), .needsChoice(_, let c): candidates = c
+        case .failed(let line): return line == ActionExecutor.cancelled ? .stopped : .failed(line)
+        case .done, .value: candidates = []
+        }
+        return .resolved(RecipientResolution.resolve(words: words, candidates: candidates, service: service))
+    }
+
+    private enum Found { case resolved(RecipientOutcome), failed(String), stopped }
 
     // MARK: Writing
 
@@ -231,6 +274,7 @@ public struct MailReplyContext: ReplyContextSource {
     /// Runs the call with `text` in its body through `SkillRunner`: a `sends` skill shows the draft card (the open
     /// writing card takes the final text) and counts down; text that failed the checks waits for "send it".
     private func send(_ call: SkillCall, text: String, recipient: ResolvedRecipient?, written clean: Bool) async -> Outcome {
+        let text = call.fields["body"] == nil ? text : memory?.book().signed(text, skill: call.name) ?? text
         let ready = call.fields["body"] == nil ? call : call.replacing("body", with: text)
         if SkillCatalog.named(call.name)?.consequence == .sends {
             // The card names the person, not the handle; it was opened while writing, else it opens now.
