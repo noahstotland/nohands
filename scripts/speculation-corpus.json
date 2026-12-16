@@ -1,0 +1,14 @@
+[
+  {"text": "text emily that i'm running about ten minutes late", "expect": "model", "family": "compose"},
+  {"text": "tell sam the meeting moved to three o'clock", "expect": "model", "family": "compose"},
+  {"text": "let emily know i'll pick up the kids today", "expect": "model", "family": "compose"},
+  {"text": "write a note that the budget is due on friday", "expect": "model", "family": "compose"},
+  {"text": "what's on my calendar tomorrow afternoon", "expect": "model", "family": "read"},
+  {"text": "what did emily say about the trip", "expect": "model", "family": "read"},
+  {"text": "look for the pdf i downloaded yesterday", "expect": "model", "family": "read"},
+  {"text": "what's on my clipboard right now", "expect": "model", "family": "read"},
+  {"text": "remind me to call the dentist on monday morning", "expect": "model", "family": "create"},
+  {"text": "add lunch with sam to my calendar on thursday", "expect": "model", "family": "create"},
+  {"text": "search the web for the best pizza near me", "expect": "model", "family": "create"},
+  {"text": "show me the conversation with emily", "expect": "model", "family": "create"}
+]

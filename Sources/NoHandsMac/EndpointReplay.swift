@@ -49,6 +49,9 @@ public enum EndpointReplay {
         /// The file was cut off (NH-228): a close was acted on before the true end of speech, or more than one utterance
         /// was released, so the speaker's words were split.
         public var cutOff = false
+        /// Every partial the passes over the open utterance heard, in order, each with when it was ready: the audio time
+        /// of its pass minus `trueEnd`, plus its decode time, in ms (speculative start, plan P1).
+        public var partials: [(partial: PartialTranscript, atMs: Double)] = []
     }
 
     /// `early` covers the short-pause close too: both close the utterance before the VAD's full silence.
@@ -179,6 +182,7 @@ public enum EndpointReplay {
         var accepted = false
         var earlyReady: Double?
         var fastStop: Double?
+        var heard: [(partial: PartialTranscript, atMs: Double)] = []
         // Every close the pipeline acted on: the accepted early passes and the full passes that transcribed audio.
         var closes: [(kind: CloseKind, chunkEnd: Double, text: String, ms: Double)] = []
         var usedByEarly: [Int: Int] = [:]   // segment id -> samples an accepted early close already used
@@ -189,6 +193,9 @@ public enum EndpointReplay {
             guard let idx = events[cursor...].firstIndex(where: { if case .call(let n, _, _, _) = $0 { return n == pass.samples }; return false }),
                   case .call(_, let text, let ms, _) = events[idx] else { continue }
             cursor = idx + 1
+            if idx + 1 < events.count, case .partial(let partial) = events[idx + 1] {
+                heard.append((partial, (pass.chunkEnd - trueEndSec) * 1000 + ms))
+            }
             let next = events[(idx + 1)...].first { if case .partial = $0 { return false }; return true }
             if fastStop == nil, idx + 1 < events.count, case .partial(let partial) = events[idx + 1],
                StopFastPath.shouldStop(partial, state: taskRunning, attention: attention) {
@@ -273,6 +280,7 @@ public enum EndpointReplay {
         report.asrTotalMs = asrTotal
         report.audioSeconds = Double(original.count) / 16000
         report.fastStopMs = fastStop
+        report.partials = heard
         report.cutOff = emitted.count > 1 || closes.contains { $0.kind == .early && $0.chunkEnd < trueEndSec }
         return report
     }
