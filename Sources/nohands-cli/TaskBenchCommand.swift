@@ -150,7 +150,7 @@ private func today() -> String {
 @MainActor private func runLiveBench(_ scenarios: [TaskScenario], runs: Int, modelOverride: String?,
                                      scratch: String, sinks: SinkSettings?) async -> (runs: [BenchRun], model: String, stopped: Bool) {
     let loaded: (config: AppConfig, resolver: any IntentResolving, model: String)
-    do { loaded = try loadResolver(model: modelOverride) } catch { fail("error: \(error)") }
+    do { loaded = try loadResolver(model: modelOverride, tasks: true) } catch { fail("error: \(error)") }
     let config = loaded.config
     let judgeRunner = PromptRunners.make(config: config)
     guard Permissions.accessibilityGranted(prompt: false) else {
@@ -163,7 +163,7 @@ private func today() -> String {
     // To the Trash, not deleted: anything the model moved in there can still be got back.
     defer { try? FileManager.default.trashItem(at: scratchURL, resultingItemURL: nil) }
 
-    print("task-bench: \(scenarios.count) scenarios x \(runs) runs (model=\(loaded.model), mac=\(macModel()), scratch ~/\(scratch))")
+    print("task-bench: \(scenarios.count) scenarios x \(runs) runs (model=\(config.taskModel.label), mac=\(macModel()), scratch ~/\(scratch))")
     let harness = await loadHarness(config)
     print("touch the keyboard or mouse to stop; starting in 3 s...")
     try? await Task.sleep(for: .seconds(3))
@@ -286,7 +286,8 @@ private func today() -> String {
             }
         }
     }
-    return (out, loaded.model, control.stop)
+    // Runs carry the model id (it prices them); the report names the model and the harness that ran (plan A2).
+    return (out, config.taskModel.label, control.stop)
 }
 
 /// What cleanup needs to know about a scenario's start.

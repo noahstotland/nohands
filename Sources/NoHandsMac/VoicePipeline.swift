@@ -502,6 +502,7 @@ import NoHandsCore
         executor.draftCard.spokenLine = spokenLine
         writerAnswer.spokenLine = spokenLine
         runner?.spokenLine = spokenLine
+        runner?.memory = memory
         if config.acousticScoring, !config.attentionGate.isOn {   // candidates carry no attention word
             let mergeGrammar = self.mergeGrammar
             acoustic = AcousticRescorer(
@@ -586,6 +587,7 @@ import NoHandsCore
     /// Takes `new` at once when no task is running; otherwise holds it (the newest wins) until the task loop is between runs.
     func replaceRunner(_ new: TaskRunner) {
         new.packs = packs
+        new.memory = memory
         lastTask = nil
         recent.clear()
         runnerGeneration += 1
@@ -2219,6 +2221,7 @@ import NoHandsCore
                                      observer: local.observer.capped(claude.observedElementCap), overlay: overlay, harness: harness,
                                      screenshots: claude.visionEnabled ? WindowScreenshotter(ax: ax) : nil, routes: routes)
             handoff.packs = packs
+            handoff.memory = memory
             PipelineLog.info("router: handed to Claude")
             // The Claude runner is the running one for the task's length: a stop, an answer it asks for and added
             // words reach it. A backend switch meanwhile waits in `pendingRunner`, as for any task.

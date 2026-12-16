@@ -226,6 +226,14 @@ extension OverlayController: OverlayPresenting {
     public var localCompose: (@MainActor (SkillCall, String) async -> SkillResult)?
     /// Answers the user's question from a private read on the local model; true when an answer was shown.
     public var localAnswer: (@MainActor (SkillCall, SkillResult, String) async -> Bool)?
+    /// The agent harness (plan A2) collects what each call read, for its own `tool_result`; off, nothing is kept.
+    public var collectsCallData = false
+    /// What was read since the last `takeCallData()`, while `collectsCallData` is on.
+    public private(set) var callData: [CallData] = []
+    /// The agent harness's recipient step (plan A2): a skill call that names a person is checked against the user's
+    /// words and resolved to one handle before it runs, or refused with the line. Nil (the classic loop, the pipeline)
+    /// runs the call as given.
+    var resolveRecipient: (@MainActor (SkillCall, _ said: String) async -> Result<SkillCall, ActionFailure>)?
     /// Each skill run since the last `takeSkillResults()`, in order: what L3 and L4 feed into the next call.
     public private(set) var skillResults: [(skill: String, result: SkillResult)] = []
     public var onModeChange: ((Mode) -> Void)?
@@ -350,6 +358,11 @@ extension OverlayController: OverlayPresenting {
         return found
     }
 
+    public func takeCallData() -> [CallData] {
+        defer { callData = [] }
+        return callData
+    }
+
     public func takeSkillResults() -> [(skill: String, result: SkillResult)] {
         defer { skillResults = [] }
         return skillResults
@@ -374,7 +387,8 @@ extension OverlayController: OverlayPresenting {
         guard PrivateCompose.isPrivate(call) else {
             switch result {
             case .done: return nil
-            case .value(let data, let line): addReading(call.name, Self.readingText(data, line: line)); return nil
+            case .value(let data, let line):
+                addReading(call.name, Self.readingText(data, line: line), data: .skill(call.name, result)); return nil
             case .needsChoice(let line, _), .failed(let line): return line
             }
         }
@@ -391,7 +405,10 @@ extension OverlayController: OverlayPresenting {
     }
 
     /// A result the model reads as it is ("opened a file"), with no label.
-    func addResult(_ text: String) { readings.append(text) }
+    func addResult(_ text: String) {
+        readings.append(text)
+        if collectsCallData { callData.append(.note(text)) }
+    }
 
     /// A skill's data as one reading for the task loop; `SkillResult.promptBlock` is the full form for later prompts.
     static func readingText(_ data: SkillData, line: String) -> String {
@@ -405,17 +422,20 @@ extension OverlayController: OverlayPresenting {
         return ([line] + items).joined(separator: " | ")
     }
 
-    func addReading(_ label: String, _ text: String) {
+    /// `data` is the call's full result for the agent harness, when it is more than the reading.
+    func addReading(_ label: String, _ text: String, data: CallData? = nil) {
         // A label can come from the page (an element's title), so it can never spell the page reading's `page: `
         // prefix: colons go, and a bare "page" is renamed.
         var safe = label.replacingOccurrences(of: ":", with: " ").trimmingCharacters(in: .whitespaces)
         if safe.lowercased() == PageText.readingLabel { safe = "\(safe) value" }
         readings.append(String("\(safe): \(text)".prefix(Self.readingLimit)))
+        if collectsCallData { callData.append(data ?? .reading("\(safe): \(text)")) }
     }
 
     /// The page reading, the only long one. Only code calls this, so page content can't choose the long limit.
     func addPageReading(_ text: String) {
         readings.append(String("\(PageText.readingLabel): \(text)".prefix(PageText.limit)))
+        if collectsCallData { callData.append(.reading("\(PageText.readingLabel): \(text)")) }
     }
 
     /// Executes in order; stops at the first failure. Returns the failure message if any (the caller shows it on
@@ -791,7 +811,15 @@ extension OverlayController: OverlayPresenting {
                 hideStaleOverlay()
             case .ignore, .look:
                 break
-            case .skill(let call):
+            case .skill(var call):
+                // The agent harness resolves a spoken recipient first (plan A2). A reported message under
+                // `privateCompose` goes to the local writer, which resolves it itself: never twice.
+                if let resolveRecipient, Writer.needsRecipient(call), !(keepsPrivateReads && PrivateCompose.composesLocally(call)) {
+                    switch await resolveRecipient(call, pressGuard?.goal ?? "") {
+                    case .success(let resolved): call = resolved
+                    case .failure(let f): return f.line
+                    }
+                }
                 if keepsPrivateReads {
                     if let failure = await runPrivately(call) { return failure }
                     break
@@ -802,7 +830,7 @@ extension OverlayController: OverlayPresenting {
                 switch result {
                 case .done: break
                 // Data for the task loop's next observation; the builder sanitizes every reading (`screenText`).
-                case .value(let data, let line): addReading(call.name, Self.readingText(data, line: line))
+                case .value(let data, let line): addReading(call.name, Self.readingText(data, line: line), data: .skill(call.name, result))
                 case .needsChoice(let line, _), .failed(let line): return line
                 }
             case .readPage:

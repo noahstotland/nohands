@@ -99,7 +99,7 @@ A compose case gives the request, the recipient, the thread before it (`me` is t
 |---|---|
 | `--runs N` | Runs each scenario N times (1 to 100; default 1). More runs show how much results vary |
 | `--only a,b` / `--tag T` | Runs only the named scenarios, or those with a tag (`finder`, `web`, `form`, `stuck`, `ask`, …) |
-| `--model ID` | Uses this Claude model for this run only (as `eval --model`); with `--replay`, only the model the cost is priced at |
+| `--model ID` | Uses this Claude model for this run only (as `eval --model`); on the agent harness (`agentHarness` `agent`) it sets `agentModel`. The report names the model and the harness that ran (`claude-opus-5-5 (agent harness, effort low)`, `claude-sonnet-5-5 (classic harness)`, `qwen3.5:9b (local)`), and each run is priced at its model. With `--replay`, only the model the cost is priced at |
 | `--loop LABEL` | A name for the build under test (a branch or commit), stored in the report so `--compare` shows which build each report measured |
 | `--prices FILE` | Prices to use over the built-in table: `{"readOn": "2027-01-01", "models": {"<id>": {"input": 4, "output": 20, "cacheWrite": 5, "cacheRead": 0.2}}}` (USD per million tokens) |
 | `--json OUT` | Also writes the report as JSON |

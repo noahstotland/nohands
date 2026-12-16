@@ -110,7 +110,7 @@ struct Seen {
     }
 
     let loaded: (config: AppConfig, resolver: any IntentResolving, model: String)
-    do { loaded = try loadResolver() } catch { fail("error: \(error)") }
+    do { loaded = try loadResolver(tasks: true) } catch { fail("error: \(error)") }
     let config = loaded.config, resolver = loaded.resolver, modelName = loaded.model
     guard Permissions.accessibilityGranted(prompt: false) else {
         fail("Accessibility permission is not granted to this process (or its terminal). Enable it in System Settings > Privacy & Security > Accessibility, then rerun.")
