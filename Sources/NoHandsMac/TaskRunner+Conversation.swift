@@ -13,7 +13,11 @@ import NoHandsCore
 
 /// One turn of the conversation as it streams: what ran, what each call got back, and how the turn ends.
 @MainActor final class ConversationTurn {
-    enum Terminal { case done(String, id: String), stuck(String), ask(String, id: String), answer(String, id: String), ignore }
+    enum Terminal {
+        case done(String, id: String), stuck(String), ask(String, id: String), answer(String, id: String), ignore
+        /// A teach step (plan U2): its line is shown and the turn waits for the user.
+        case teach(TeachStep, id: String)
+    }
 
     let n: Int
     let labels: [Int: UIElementInfo]
@@ -50,6 +54,8 @@ import NoHandsCore
     /// The readings the next screen shows: none when they went back in the results.
     var screenReadings: [String] { readsInResults ? [] : readings }
     var found: UIElementInfo?
+    /// The marks this turn's `annotate` calls put up (plan U2); cleared when the step ends.
+    var marks: [ScreenMark] = []
     var ended: (outcome: TaskOutcome, hud: String?)?
     var begun = false
 
@@ -123,7 +129,7 @@ extension TaskRunner {
     func runConversation(_ transport: any ConversationTransport, goal: String, mode: Mode, earlier: EarlierTask?,
                          maxSteps: Int, playbackGoal: String, observation first: ScreenObservation,
                          labels firstLabels: [Int: UIElementInfo], settled firstSettle: Duration,
-                         startStep: Int = 0) async -> ConversationEnd {
+                         startStep: Int = 0, teach: Bool = false) async -> ConversationEnd {
         inConversation = true
         (surprise, surprisesInARow, surprisesInTask, lastActionEndMs) = (nil, 0, 0, nil)
         // The agent harness (plan A2): what a call read goes back in its result, and a person named in a skill call is
@@ -137,13 +143,16 @@ extension TaskRunner {
         _ = executor.takeCallData()
         defer {
             inConversation = false; streaming = false; stopLiveView(); turnNumbering = nil
+            annotator?.hideMarks()   // a teach walk's marks never outlive the task, however it ended
             executor.collectsCallData = false; executor.resolveRecipient = nil; _ = executor.takeCallData()
         }
         await startLiveView()
         // The guards read the goal plus the words the user added while the task ran (NH-227).
         var goal = goal
         var observation = first, labels = firstLabels, settled = firstSettle
-        let builder = conversationBuilder(harness: taskHarness)
+        let builder = conversationBuilder(harness: taskHarness, teach: teach)
+        teachWalk = TeachWalk()
+        defer { teachWalk.apply(.finish) }
         // The agent harness's token cap (plan A3); the classic loop has none.
         var spend = agent?.taskSpend
         // The agent harness sends the element list as a diff with stable numbers (plan V5); the classic loop, nil,
@@ -325,7 +334,8 @@ extension TaskRunner {
             // A held act that failed: the `done` or question after it does not stand.
             if turn.failure != nil || heldSkipped {
                 switch turn.terminal {
-                case .done(_, let id)?, .ask(_, let id)?, .answer(_, let id)?: turn.answer(id, ToolResult.notRun, error: true); turn.terminal = nil
+                case .done(_, let id)?, .ask(_, let id)?, .answer(_, let id)?, .teach(_, let id)?:
+                    turn.answer(id, ToolResult.notRun, error: true); turn.terminal = nil
                 default: break
                 }
             }
@@ -408,6 +418,13 @@ extension TaskRunner {
                 record(StepRecord(intent: question, actions: turn.ran, failure: turn.failure, userAnswer: String(said.prefix(Self.answerLimit)),
                                   targets: turn.targets), names: names)
                 turn.results[id] = ToolResult(id: id, text: "asked", answer: said)
+            case .teach(let step, let id)?:
+                record(StepRecord(intent: step.line, actions: turn.ran, failure: turn.failure, targets: turn.targets), names: names)
+                guard let result = await teachStep(step, id: id, turn: turn, goal: goal, mode: mode) else {
+                    return .ended(await finish(isCancelled ? .stopped : .stuck(Self.noAnswer)))
+                }
+                if let ended = turn.ended { return .ended(await finish(ended.outcome, hud: ended.hud)) }
+                turn.results[id] = result
             case .done(let summary, let id)?:
                 if n > maxSteps, !(turn.ran.isEmpty || confirms) { return .ended(await finish(.stuck(Self.stepLimit))) }
                 let verdict = confirms ? .accept(saveRoute: true) : DoneCheck.verdict(actions: turn.ran, confirmEnabled: config.confirmDone)
@@ -456,6 +473,8 @@ extension TaskRunner {
                 record(StepRecord(intent: intent, actions: turn.ran, failure: turn.failure, targets: turn.targets), names: names)
                 if n >= maxSteps { return .ended(await finish(.stuck(Self.stepLimit))) }
             }
+            // The step is over: its marks come down before the fresh screen is read.
+            if !turn.marks.isEmpty { turn.marks = []; annotator?.hideMarks() }
             // The fresh screen for the results turn.
             let acted = observation
             let start = beginSettle()
@@ -626,6 +645,11 @@ extension TaskRunner {
         case .zoom(let region):
             turn.valid += 1
             await runZoom(call.id, region, turn: turn)
+        case .annotate(let mark):
+            turn.valid += 1
+            putUp(call.id, mark, turn: turn)
+        case .showStep(let step):
+            turn.valid += 1; turn.terminal = .teach(step, id: call.id); turn.stopped = true
         }
     }
 
@@ -654,7 +678,7 @@ extension TaskRunner {
     }
 
     /// One `act` call through the shared guards and executor, then its expectation on the fresh screen.
-    private func runAct(_ id: String, _ called: [Action], _ expect: ExpectedOutcome?, turn: ConversationTurn,
+    func runAct(_ id: String, _ called: [Action], _ expect: ExpectedOutcome?, turn: ConversationTurn,
                         goal: String, mode: Mode) async {
         // The turn's earlier calls count, as a classic step's earlier actions do: a bare Return right after an address
         // the guard opened instead of typing is dropped.
@@ -781,7 +805,7 @@ extension TaskRunner {
         switch terminal {
         case .done?: .done
         case .stuck?: .stuck
-        case .ask?: .ask
+        case .ask?, .teach?: .ask
         case .answer?: .done
         case .ignore?: .ignore
         case nil: .continue
