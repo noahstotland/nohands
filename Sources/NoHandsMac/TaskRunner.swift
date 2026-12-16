@@ -75,6 +75,12 @@ public enum TaskOutcome: Equatable, Sendable {
     /// The agent harness's numbering for a screen read again inside a turn (plan V5, `ElementListing.numbering`): set
     /// by the conversation loop for its turn, nil elsewhere, where the read's own numbers are the model's.
     var turnNumbering: ((ScreenObservation, [Int: UIElementInfo]) -> [Int: UIElementInfo])?
+    /// Teach mode (plan U2): the walk's steps, the user's own input while a step waits, and why code ended the wait.
+    var teachWalk = TeachWalk()
+    var learnerActed = false
+    var teachAdvanced: TeachAdvance.Why?
+    /// How often a waiting teach step reads the screen to see whether the user did it. Test hook.
+    var teachPoll: Duration = .milliseconds(700)
     /// Local memory (plan S9) for the agent harness's recipient step; set by the pipeline. Nil: nothing is kept or asked.
     weak var memory: (any MemoryKeeping)?
     /// The agent harness's recipients resolved this task (plan A2), by service and words, so "which Emily?" is asked once.
@@ -93,12 +99,12 @@ public enum TaskOutcome: Equatable, Sendable {
     }
 
     /// The conversation request for the task's harness: the agent settings when set, else the classic keys.
-    func conversationBuilder(harness kind: HarnessKind) -> ConversationRequestBuilder {
+    func conversationBuilder(harness kind: HarnessKind, teach: Bool = false) -> ConversationRequestBuilder {
         agent.map { settings in
             // Pixel tools point at the turn's picture: with task screenshots off there is none, so none are offered.
             var settings = settings
             if conversationShots == nil { settings.pixelTools = false }
-            return ConversationRequestBuilder(agent: settings, harness: kind)
+            return ConversationRequestBuilder(agent: settings, harness: kind, teach: teach)
         } ?? ConversationRequestBuilder(model: config.intentModel, effort: config.intentEffort, harness: kind)
     }
     /// Saved routes (NH-46); nil (the CLI, most tests) means no task is hinted with a route or saves one.
@@ -114,7 +120,8 @@ public enum TaskOutcome: Equatable, Sendable {
     private var answerWait: CheckedContinuation<String?, Never>?
     /// What the open answer wait is for, so the pipeline can route a question's answer differently from a confirm.
     /// `resume`: a task paused because the user took over waits for "continue" (NH-227).
-    public enum AnswerKind: Equatable, Sendable { case confirm, question, resume }
+    /// `teach`: a teach step waits for the user to do it (plan U2); code may end the wait (`endAnswerWait`).
+    public enum AnswerKind: Equatable, Sendable { case confirm, question, resume, teach }
     public private(set) var awaitedAnswer: AnswerKind?
     /// Set when the user did not say yes to a skill's question or draft: the task ends there, as for a guarded button.
     var skillDeclined = false
@@ -290,6 +297,8 @@ public enum TaskOutcome: Equatable, Sendable {
     /// The user took over the mouse or keyboard. In the conversation loop (pausing on, no answer awaited) the task
     /// pauses at the next turn boundary, cutting off a reply in flight (true); anywhere else it is cancelled (false).
     public func takeOver() -> Bool {
+        // A teach step waits for exactly this (plan U2): noted, and the task goes on; the watch starts again after it.
+        if awaitedAnswer == .teach, !isCancelled { learnerActed = true; return true }
         guard inConversation, config.takeoverPauseSeconds > 0, awaitedAnswer == nil, !isCancelled else {
             cancel()
             return false
@@ -473,11 +482,20 @@ public enum TaskOutcome: Equatable, Sendable {
             lastMatched = RouteMemory.match(goal: goal, currentHost: RouteMemory.host(of: observation.url), in: routes.routes)
         }
         taskStart = observation
+        // Teach mode (plan U2) points and waits, which only the agent harness's conversation does: it never runs as an
+        // ordinary task, which would do the steps instead of showing them.
+        let teaching = TeachRequest.topic(goal) != nil
+        if teaching {
+            let conversation = agent != nil && resolver.conversation != nil
+                && LoopChooser.useConversation(loop: config.taskLoop, backend: config.effectiveBackend, hasTransport: true,
+                                               rejections: conversationLedger.rejections)
+            guard conversation else { return await finish(.failed(TeachRequest.needsAgentLine)) }
+        }
 
         // A saved route that matches the goal exactly runs first, without the model (NH-213); on a miss the loop below
         // (or the conversation) goes on from the current screen with the replayed steps in History.
         var startStep = 0
-        if let match = routeToReplay(goal: goal, observation: observation, earlier: earlier, maxSteps: maxSteps) {
+        if !teaching, let match = routeToReplay(goal: goal, observation: observation, earlier: earlier, maxSteps: maxSteps) {
             switch await runReplay(match, goal: goal, mode: mode, playbackGoal: playbackGoal, observation: observation,
                                    labels: labels, settled: settled) {
             case .ended(let outcome):
@@ -504,8 +522,9 @@ public enum TaskOutcome: Equatable, Sendable {
                                        rejections: conversationLedger.rejections) {
             switch await runConversation(transport, goal: goal, mode: mode, earlier: earlier, maxSteps: maxSteps,
                                          playbackGoal: playbackGoal, observation: observation, labels: labels, settled: settled,
-                                         startStep: startStep) {
+                                         startStep: startStep, teach: teaching) {
             case .ended(let outcome): return outcome
+            case .fallBack where teaching: return await finish(.failed(TeachRequest.needsAgentLine))
             case .fallBack(let used, let screen):
                 startStep = used
                 (observation, labels) = screen
@@ -1188,7 +1207,7 @@ public enum TaskOutcome: Equatable, Sendable {
         return isCancelled ? nil : reply
     }
 
-    private func endAnswerWait(id: Int? = nil, with reply: String?) {
+    func endAnswerWait(id: Int? = nil, with reply: String?) {
         guard id == nil || id == answerWaitID, let wait = answerWait else { return }
         answerWait = nil
         awaitedAnswer = nil

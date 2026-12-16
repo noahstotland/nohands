@@ -606,3 +606,42 @@ private struct NoASR: Transcribing { func transcribe(_ samples: [Float]) async t
     #expect(await task.value == .stopped)
     #expect(!input.calls.contains { $0.hasPrefix("click") })
 }
+
+/// Plan U2: a teach walk of three steps. Code advances each one: the step's expect met on the screen, the user's own
+/// input and then a changed screen, and "do it for me", which runs the step's do_it through the guards. The walk acts
+/// only on that last one.
+@MainActor @Test func aTeachWalkAdvancesWhenTheUserActsAndActsOnlyWhenAsked() async {
+    let reload = UIElementInfo(id: 1, frame: CGRect(x: 100, y: 40, width: 80, height: 30), title: "Reload", role: "AXButton")
+    let settings = UIElementInfo(id: 2, frame: CGRect(x: 200, y: 40, width: 80, height: 30), title: "Settings", role: "AXButton")
+    let name = UIElementInfo(id: 3, frame: CGRect(x: 300, y: 40, width: 80, height: 30), title: "Name", role: "AXTextField")
+    let claude = ScriptedClaude([
+        .calls([("annotate", #"{"shape":"circle","number":1,"label":"Reload"}"#),
+                ("show_step", #"{"line":"Click Reload.","expect":{"element":"Settings"}}"#)]),
+        .calls([("show_step", #"{"line":"Click in the Name field."}"#)]),
+        .calls([("show_step", #"{"line":"Click Reload again.","do_it":{"tool":"click","input":{"number":1}}}"#)]),
+        .calls([("done", #"{"summary":"That is how."}"#)]),
+    ])
+    let input = FakeInput(), ax = FakeElements()
+    let r = runner(claude, input: input, ax: ax, harness: .agent,
+                   sleep: { d in if d >= .seconds(30) { try? await Task.sleep(for: .seconds(3600)) } })
+    let task = Task { await r.run(goal: "teach me how to reload", mode: .command) }
+    await until { r.awaitedAnswer == .teach }
+    ax.elements = [reload, settings]                       // step 1: the expected screen
+    await until { await claude.bodies.count == 2 }
+    await until { r.awaitedAnswer == .teach }
+    ax.elements = [reload, settings]
+    #expect(r.takeOver())                                  // step 2: the user's own click, then a new screen
+    ax.elements = [reload, settings, name]
+    await until { await claude.bodies.count == 3 }
+    await until { r.awaitedAnswer == .teach }
+    #expect(!input.calls.contains { $0.hasPrefix("click") })
+    r.answer("do it for me")                               // step 3: done for them
+    #expect(await task.value == .done("That is how."))
+    let bodies = await claude.bodies
+    #expect(bodies.count == 4)
+    #expect(bodies[0].contains(#""name":"show_step""#) && !bodies[0].contains(#""name":"type_text""#))
+    #expect(bodies[1].contains(TaskRunner.teachExpected) && bodies[2].contains(TaskRunner.teachLearner))
+    #expect(bodies[3].contains("the user asked you to do this step; ok"))
+    #expect(input.calls.filter { $0.hasPrefix("click") }.count == 1)
+    #expect(r.teachWalk.state == .done && r.teachWalk.step == 3)
+}

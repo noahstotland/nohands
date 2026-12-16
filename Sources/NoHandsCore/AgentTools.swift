@@ -58,7 +58,19 @@ public enum AgentTools {
                                                                 + "is the status line.")),
         ])
 
-    public static func decode(name: String, input: String) -> ConversationCall {
+    /// `teach`: the request offered `teachDefinitions` (plan U2), so an acting tool is refused here, whatever the
+    /// model sends. A step is done for the user only through `show_step`'s `do_it`, and only when they ask.
+    public static func decode(name: String, input: String, teach: Bool = false) -> ConversationCall {
+        if teach {
+            guard teachOffered.contains(name) else { return .rejected(teachOnly) }
+            switch name {
+            case annotate: return decodeAnnotate(input)
+            case showStep: return decodeShowStep(input)
+            default: break
+            }
+        } else if name == annotate || name == showStep {
+            return .rejected("unknown tool")
+        }
         switch name {
         case ConversationTools.answer, ConversationTools.askUser, ConversationTools.done, ConversationTools.stuck:
             return ConversationCall.decode(name: name, input: input, limits: .agent)

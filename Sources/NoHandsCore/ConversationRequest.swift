@@ -37,23 +37,28 @@ public struct ConversationRequestBuilder: Sendable {
     public let agent: AgentHarness
     /// The computer-use toolset (plan V6), offered with the agent harness only; off leaves its request as before.
     public let pixels: Bool
+    /// Teach mode (plan U2), agent harness only: `teachDefinitions` in place of the tools, and no toolset.
+    public let teach: Bool
 
     public init(model: String, effort: String, harness: HarnessKind, speed: String? = nil, agent: AgentHarness = .classic,
-                pixels: Bool = false) {
+                pixels: Bool = false, teach: Bool = false) {
         self.model = model; self.effort = effort; self.harness = harness; self.speed = speed; self.agent = agent
-        self.pixels = agent == .agent && pixels
+        self.teach = agent == .agent && teach
+        self.pixels = agent == .agent && pixels && !self.teach
     }
 
     /// The cached system text: one stable string per harness and `HarnessKind`, nothing per request in it.
     /// Seam: a different backend driving this loop would bring its own system text and tools here.
     public var systemText: String {
         agent == .agent ? AgentPrompt.system(for: harness) + (pixels ? "\n\n" + AgentPrompt.pixels : "")
+            + (teach ? "\n\n" + AgentPrompt.teach : "")
             : ConversationPrompt.system(for: harness)
     }
 
     /// The harness's fixed tool list (plan A2): the classic five, or the agent's typed tools. Seam: where a tool is added.
     public var tools: OrderedJSON {
         guard agent == .agent else { return ConversationTools.definitions }
+        if teach { return AgentTools.teachDefinitions }
         guard pixels, case .array(let defined) = AgentTools.definitions else { return AgentTools.definitions }
         return .array(defined + [PixelTools.definition])
     }
@@ -66,16 +71,16 @@ public struct ConversationRequestBuilder: Sendable {
             guard pixels, set == PixelTools.toolsetName else { return .rejected("tool not offered") }
             return PixelTools.decode(name: call.name, input: call.input)
         }
-        return agent == .agent ? AgentTools.decode(name: call.name, input: call.input) : ConversationCall.decode(name: call.name, input: call.input)
+        return agent == .agent ? AgentTools.decode(name: call.name, input: call.input, teach: teach) : ConversationCall.decode(name: call.name, input: call.input)
     }
 
     /// The note after a reply that called no tool, naming this harness's tools.
     public var nudge: String { agent == .agent ? ConversationTurns.agentNudge : ConversationTurns.nudge }
 
     /// The agent harness's request (plans A1, A3): its prompt, its model, its effort (always sent) and fast mode when on.
-    public init(agent: AgentSettings, harness: HarnessKind) {
+    public init(agent: AgentSettings, harness: HarnessKind, teach: Bool = false) {
         self.init(model: agent.model, effort: agent.effort, harness: harness, speed: agent.speed, agent: .agent,
-                  pixels: agent.pixelTools)
+                  pixels: agent.pixelTools, teach: teach)
     }
 
     /// `speed` as a body field, or nothing. A speed change invalidates the prompt cache, so the warm-up sends it too.

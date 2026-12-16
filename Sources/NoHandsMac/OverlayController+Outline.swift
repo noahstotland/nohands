@@ -50,3 +50,86 @@ private final class OutlineView: NSView {
         path.stroke()
     }
 }
+
+extension OverlayController: Annotating {
+    static let markInset: CGFloat = 8
+    static let arrowSide: CGFloat = 64
+
+    /// One click-through, non-activating panel per mark, at `.screenSaver` level like the outline. The live frames and
+    /// the window pictures sent to the model leave NoHands' own windows out, so the marks are never in them.
+    public func showMarks(_ marks: [ScreenMark], line: String?) {
+        hideMarks()
+        for mark in marks where mark.frame.width > 0 && mark.frame.height > 0 {
+            let ring = mark.frame.insetBy(dx: -Self.markInset, dy: -Self.markInset)
+            switch mark.shape {
+            case .circle: addMark(ring, MarkView(frame: CGRect(origin: .zero, size: ring.size), kind: .circle))
+            case .arrow:
+                let s = Self.arrowSide
+                let box = CGRect(x: ring.minX - s, y: ring.minY - s, width: s, height: s)
+                addMark(box, MarkView(frame: CGRect(origin: .zero, size: box.size), kind: .arrow))
+            case .label: break
+            }
+            if let text = mark.label { addLabel(text, under: ring) }
+        }
+        if let line { teachShown.append(([line] + marks.compactMap(\.label)).joined(separator: " · ")) }
+    }
+
+    public func hideMarks() {
+        for p in markPanels { p.orderOut(nil) }
+        markPanels = []
+    }
+
+    private func addMark(_ rectCG: CGRect, _ view: NSView) {
+        let panel = Self.makeOutlinePanel()
+        panel.setFrame(CoordinateMapper.toAppKit(rectCG, primaryScreenHeight: Self.primaryHeight), display: false)
+        panel.contentView = view
+        panel.orderFrontRegardless()
+        markPanels.append(panel)
+    }
+
+    private func addLabel(_ text: String, under ring: CGRect) {
+        let font = NSFont.systemFont(ofSize: 15, weight: .semibold)
+        let size = (text as NSString).size(withAttributes: [.font: font])
+        let box = CGRect(x: ring.minX, y: ring.maxY + 4, width: ceil(size.width) + 16, height: ceil(size.height) + 8)
+        let field = NSTextField(labelWithString: text)
+        field.font = font
+        field.textColor = .white
+        field.frame = CGRect(x: 8, y: 4, width: box.width - 16, height: box.height - 8)
+        let back = NSView(frame: CGRect(origin: .zero, size: box.size))
+        back.wantsLayer = true
+        back.layer?.backgroundColor = NSColor.systemOrange.cgColor
+        back.layer?.cornerRadius = 6
+        back.addSubview(field)
+        addMark(box, back)
+    }
+}
+
+private final class MarkView: NSView {
+    enum Kind { case circle, arrow }
+    let kind: Kind
+    init(frame: CGRect, kind: Kind) { self.kind = kind; super.init(frame: frame) }
+    required init?(coder: NSCoder) { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.systemOrange.setStroke()
+        switch kind {
+        case .circle:
+            let path = NSBezierPath(ovalIn: bounds.insetBy(dx: 3, dy: 3))
+            path.lineWidth = 4
+            path.stroke()
+        case .arrow:
+            // From the top-left corner down to the bottom-right one, where the target starts (AppKit's y is up).
+            let tip = CGPoint(x: bounds.maxX - 2, y: bounds.minY + 2)
+            let path = NSBezierPath()
+            path.move(to: CGPoint(x: bounds.minX + 4, y: bounds.maxY - 4))
+            path.line(to: tip)
+            path.move(to: tip)
+            path.line(to: CGPoint(x: tip.x - 16, y: tip.y + 2))
+            path.move(to: tip)
+            path.line(to: CGPoint(x: tip.x - 2, y: tip.y + 16))
+            path.lineWidth = 5
+            path.lineCapStyle = .round
+            path.stroke()
+        }
+    }
+}
