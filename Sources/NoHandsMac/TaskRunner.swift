@@ -128,6 +128,10 @@ public enum TaskOutcome: Equatable, Sendable {
     var observedMs = 0
     /// Whether the `done` the task is ending on may save a route (`DoneCheck`).
     var routeAllowed = false
+    /// Set by `replayRoute` for one run (plan L9): the run ends after the replay attempt and never asks the model.
+    var replayOnly = false
+    /// How that run's replay ended.
+    var localReplay: LocalReplay = .none
 
     /// Which browser tabs and windows are the user's and which the task opened; one per task.
     private var ledger = TabLedger()
@@ -452,13 +456,22 @@ public enum TaskOutcome: Equatable, Sendable {
         if let match = routeToReplay(goal: goal, observation: observation, earlier: earlier, maxSteps: maxSteps) {
             switch await runReplay(match, goal: goal, mode: mode, playbackGoal: playbackGoal, observation: observation,
                                    labels: labels, settled: settled) {
-            case .ended(let outcome): return outcome
+            case .ended(let outcome):
+                if replayOnly { localReplay = .ended(outcome) }
+                return outcome
+            case .handOver(let used, _) where replayOnly:
+                // The local path (plan L9) asks no model: the replay stops here and the router takes the request.
+                localReplay = .handedOver(steps: used)
+                executor.releaseAll()
+                return await endReplayOnly()
             case .handOver(let used, let screen):
                 startStep = used
                 (observation, labels) = screen
                 settled = .zero
             }
         }
+        // `replayRoute` with no route that fits this screen: nothing ran, and no model is asked.
+        if replayOnly { return await endReplayOnly() }
 
         // On the Claude backend the task runs as one conversation (NH-206); a request the API calls malformed hands
         // the rest of the task to the loop below, from the current screen and step.
@@ -1265,6 +1278,17 @@ public enum TaskOutcome: Equatable, Sendable {
     }
 
     /// `hud` overrides the outcome's usual finish line.
+    /// A `replayRoute` run that did not end the request: no final line (the router path goes on), the session closed.
+    private func endReplayOnly() async -> TaskOutcome {
+        observer.resetBrowserTokens()
+        trail.phase = nil
+        if let id = sessionID, let harness {
+            sessionID = nil
+            await Task { await harness.endSession(id) }.value
+        }
+        return .ignored
+    }
+
     func finish(_ outcome: TaskOutcome, hud: String? = nil) async -> TaskOutcome {
         // Spec Safety: a held mouse button is released on any exit; a successful `done` keeps what it did.
         if case .done = outcome {} else { executor.releaseAll() }

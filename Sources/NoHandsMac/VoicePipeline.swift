@@ -2030,10 +2030,25 @@ import NoHandsCore
     /// first, a rewrite).
     private func runRouted(_ pending: PendingTask, config: AppConfig) async -> PendingTask? {
         let id = pending.id, text = pending.transcript
-        let began = Date(), clock = ContinuousClock.now
-        overlay.report(id, text: text, status: .running(PipelineText.routing))
+        var config = config
         var said = text
         if case .addressed(let rest) = attention.check(text) { said = rest }
+        // A route compiled from a task finished before, on Claude or locally, replays here with no model (plan L9).
+        // Only now, after the end of speech: a speculative start (P1) runs the router call alone, never a replay.
+        if pending.misread == nil, let runner {
+            switch await replayRoute(pending, goal: said, runner: runner) {
+            case .ended: return nil
+            // It stopped short and acted: a hand-off from here must not replay the same route again.
+            case .handedOver(let steps) where steps > 0: config.routeReplay = false
+            case .handedOver, .none: break
+            }
+            if !canExecute {
+                overlay.report(id, text: text, status: .stopped(PipelineText.stopped))
+                return nil
+            }
+        }
+        let began = Date(), clock = ContinuousClock.now
+        overlay.report(id, text: text, status: .running(PipelineText.routing))
         var request = RouterRequest(say: said, app: ax.frontmostAppName() ?? "Finder",
                                     grammar: mergeGrammar.withLock { $0 }, frontmost: frontmostBundleID())
         request.unsure = UnsureWord.line(unsureWords.withLock { $0 }, said: said)
@@ -2128,6 +2143,31 @@ import NoHandsCore
             return nil
         }
         return nil
+    }
+
+    /// Replays a saved route for `goal` on the local path (plan L9), on the row, in the task slot: a stop cancels it.
+    /// Every step goes through the runner's guards and checks; nothing asks a model. Logged and recorded only when the
+    /// replay ended the request.
+    private func replayRoute(_ pending: PendingTask, goal: String, runner: TaskRunner) async -> TaskRunner.LocalReplay {
+        guard runner.mayReplay(goal: goal) else { return .none }
+        let id = pending.id, text = pending.transcript
+        runner.onStatus = { [weak self] status in
+            self?.overlay.report(id, text: text, status: status)
+            self?.say(.status(status, carriesPrivateText: true), kind: "status", row: id)
+        }
+        runner.onPrompt = { [weak self] cue in self?.say(cue, kind: "prompt") }
+        defer { runner.onStatus = nil; runner.onPrompt = nil }
+        let began = Date(), clock = ContinuousClock.now
+        let end = await runner.replayRoute(goal: goal, mode: modeMachine.mode)
+        guard case .ended(let outcome) = end else { return end }
+        let durationMs = CommandLogEntry.milliseconds(clock.duration(to: .now))
+        recordTask(pending, runner: runner, outcome: outcome, kind: .grammar, began: began, durationMs: durationMs, usage: [])
+        var trace = pending.trace
+        trace.actionsDone = .now
+        PipelineLog.utterance(trace: trace, transcript: text, outcome: "route(\(Self.kind(outcome)), steps=\(runner.stepsRun))",
+                              detail: "route(\(Self.kind(outcome, detailed: true)), steps=\(runner.stepsRun))")
+        publishStatus()
+        return end
     }
 
     /// A short task (L8) in the task slot: the runner observes and acts through the task guards, the router's model
