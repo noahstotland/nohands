@@ -32,6 +32,10 @@ public final class OverlayController {
     private var shownAnswer: (content: DraftCardContent, size: CGSize)?
     /// Every answer shown since the last `takeShownAnswer()`, newest last: what `task-bench` judges.
     private var answersShown: [String] = []
+    /// Teach marks on screen (plan U2), one click-through panel each.
+    var markPanels: [NSPanel] = []
+    /// Every teach step line (with its marks' labels) shown since the last `takeShownTeach()`: what `task-bench` judges.
+    var teachShown: [String] = []
 
     /// Where the status bar sits; changing it redraws at once.
     public var statusBarPosition: StatusBarPosition = .corner {
@@ -212,6 +216,12 @@ public final class OverlayController {
     public func takeShownAnswer() -> String? {
         defer { answersShown = [] }
         return answersShown.isEmpty ? nil : answersShown.joined(separator: "\n")
+    }
+
+    /// The teach steps shown since the last call, joined, and forgets them; nil when none was shown.
+    public func takeShownTeach() -> String? {
+        defer { teachShown = [] }
+        return teachShown.isEmpty ? nil : teachShown.joined(separator: "\n")
     }
 
     static let boardWidth: CGFloat = 720
