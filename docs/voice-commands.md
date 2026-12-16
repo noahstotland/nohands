@@ -142,6 +142,16 @@ Before NoHands sends a message it wrote or changed for you, it shows a draft car
 
 With a countdown (the default for sending a message, 4 s) the message goes when it ends unless you speak. Anything else you say stops the countdown, and the card then waits for `send it`. When sending is set to ask first, the card always waits for `send it`, and closes unsent after a minute of silence. The text that is sent is always the text on the card. Edits send only the draft and your change to Claude or the local model, under the same writing rules as the first draft ([Privacy](privacy.md)); they need a model, and a failed edit leaves the text as it was and waits for `send it`. With an attention word set, card replies need it too.
 
+### The answer panel
+
+An answer to a question ("what did Emily say about Friday") shows on a panel in the draft card's look. It never takes the keyboard, and only these words are its own; anything else runs as usual while it stays up.
+
+| Say | Does |
+|---|---|
+| `close`, `close it`, `close the answer`, `dismiss`, `dismiss it`, `hide it`, `got it`, `thanks`, `thank you`, `stop` | Closes the panel (and stops a spoken answer) |
+
+Without a word the panel closes after 8 seconds plus about a second for every 16 characters, at most 45 seconds. A new answer replaces it.
+
 ## Per-app commands
 
 An app can have phrases that work only while it is in front and win on a shared phrase. Leading `open`, `go to` and `a` / `the` are ignored in lookup (`open a new tab`, `go to a new tab`, `new tab` are the same; `open the new tab` first looks for a tab that just opened, see the tab rows above, and falls back to the app's own `new tab` key, as `go to the new tab` does in an app whose pack has that phrase); where the app lacks the phrase, `open <phrase>` (two or more words) runs the global one (`open a new tab` presses command-T). A phrase can also start with a lead some apps define (Slack's `jump to <name>`). Each app adds its rows below. Details: `docs/superpowers/specs/2026-11-15-nh-76-per-app-commands-design.md`.

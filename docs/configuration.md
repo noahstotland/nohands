@@ -42,6 +42,7 @@ Optional file `~/.config/nohands/config.json`; every key may be omitted. Changes
 | `localMaxObservedElements` | `40` | 10 to 300 |
 | `echoCancellation` | `true` | |
 | `speakFeedback` | `off` | `off`, `outcomes`, `all` |
+| `speakAnswers` | `false` | `true` reads an answer aloud when the answer panel shows it, whatever `speakFeedback` says; an answer over 240 characters is not read (NoHands says `The answer is on screen.`); your speech cuts it off |
 | `attentionWord` | `""` | up to three words |
 | `speakerThreshold` | `0.55` | 0 to 1; used only with an enrolled voice; see Speaker verification below |
 | `speakerShortThreshold` | `0.5` | 0 to 1, at most `speakerThreshold`; the bar for under a second of speech |

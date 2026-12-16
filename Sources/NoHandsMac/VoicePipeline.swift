@@ -228,9 +228,9 @@ import NoHandsCore
     }
 
     /// Never in dictation (the words would be typed), sleep or while paused. Logged by kind and length; the words only
-    /// with the private marker.
-    private func speak(_ line: String, kind: String) {
-        guard !stopped, modeMachine.mode == .command, speakLevel != .off else { return }
+    /// with the private marker. `always`: spoken whatever `speakFeedback` says (an answer with `speakAnswers` on).
+    func speak(_ line: String, kind: String, always: Bool = false) {
+        guard !stopped, modeMachine.mode == .command, speakLevel != .off || always else { return }
         let voice = speaker ?? speakerFactory?() ?? FeedbackSpeaker(capture: { [weak self] in self?.mic })
         speaker = voice
         voice.speak(line)
@@ -401,6 +401,7 @@ import NoHandsCore
             self.publishStatus()
         }
         executor.onSpokenFeedbackChange = { [weak self] level in self?.spokenFeedbackRequested(level) }
+        executor.answerPanel.onShown = { [weak self] answer in self?.answerShown(answer) }
         if config.acousticScoring, !config.attentionGate.isOn {   // candidates carry no attention word
             let mergeGrammar = self.mergeGrammar
             acoustic = AcousticRescorer(
@@ -828,6 +829,7 @@ import NoHandsCore
         stopped = true
         closePick(.stopped(PipelineText.cancelled))
         executor.draftCard.stop()
+        executor.answerPanel.close()
         speaker?.cut()
         mic?.stop()
         mic = nil
@@ -894,7 +896,7 @@ import NoHandsCore
     }
 
     /// Checked immediately before every executor call: a job in flight at Pause must never execute afterwards.
-    private var canExecute: Bool { !Task.isCancelled && !stopped }
+    var canExecute: Bool { !Task.isCancelled && !stopped }
 
     private func publishStatus() {
         onStatus?(modeMachine.mode, lastTranscript)
@@ -979,6 +981,7 @@ import NoHandsCore
         if handledByStopLane(text, trace: trace, row: row) { return }
         speaker?.cut()   // anything else, a stop included, is the user: NoHands stops talking
         let job = Job(id: row ?? newPromptID(), transcript: text, trace: trace, shown: row != nil, busy: busy)
+        if activeTask == nil, !executor.draftCard.isOpen, answerPanelHeard(text, trace: trace, row: job.id) { return }
         // The draft card hears speech first, even when no task slot holds it (L2 may run a skill outside one).
         if activeTask != nil || executor.draftCard.isOpen { self.busy(job); return }
         if let pending = await process(job) { startTask(pending) }
@@ -1071,6 +1074,7 @@ import NoHandsCore
     /// the held job.
     private func stopTask(_ job: Job) {
         executor.draftCard.stop()   // nothing on the card is sent
+        executor.answerPanel.close()
         executor.releaseHeldButton()
         if let held = heldJob {
             // Shown as stopped, not dropped: the corner panel must stay clear after a stop (`TaskPanelText`).
@@ -1790,14 +1794,9 @@ import NoHandsCore
                 return nil
             }
             overlay.report(id, text: text, status: .running(PipelineText.working))
-            let result = await executor.skills.run(call, consent: skillConsent)
-            let status: PromptStatus
-            switch result {
-            case .done(let line), .value(_, let line): status = .done(line)
-            case .failed(let line) where line == ActionExecutor.cancelled: status = .stopped(PipelineText.stopped)
-            case .needsChoice(let line, _), .failed(let line): status = .failed(line)
-            }
-            finishRouted(pending, status: status, kind: "skill(\(call.name))", began: began, clock: clock)
+            let (status, answered) = await runRoutedSkill(call, said: said, row: id, text: text)
+            finishRouted(pending, status: status, kind: answered ? "answer(\(call.name))" : "skill(\(call.name))",
+                         began: began, clock: clock, speak: !answered)
         case .runCommand(let phrase):
             // As if the user had said the phrase: the grammar's own guards, near-miss rules and asking first apply.
             // The attention word goes first when one is set, as the user had addressed this request.
@@ -1819,10 +1818,11 @@ import NoHandsCore
     }
 
     /// The row, the spoken line, the command log and the log line for a routed request that ran no grammar command.
+    /// `speak` false: the answer panel speaks for itself (`answerShown`).
     private func finishRouted(_ pending: PendingTask, status: PromptStatus, kind: String, began: Date,
-                              clock: ContinuousClock.Instant) {
+                              clock: ContinuousClock.Instant, speak: Bool = true) {
         overlay.report(pending.id, text: pending.transcript, status: status)
-        say(.status(status, carriesPrivateText: true), kind: "status", row: pending.id)
+        if speak { say(.status(status, carriesPrivateText: true), kind: "status", row: pending.id) }
         let outcome: CommandLogEntry.Outcome
         switch status {
         case .done: outcome = .done

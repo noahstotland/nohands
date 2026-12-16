@@ -219,6 +219,11 @@ final class FakeElements: ElementProviding, @unchecked Sendable {
         return true
     }
     func hideDraftCard() { cardUp = false }
+    /// Every answer panel drawn, in order, and whether one is up.
+    var answers: [AnswerPanelContent] = []
+    var answerUp = false
+    func showAnswerPanel(_ content: AnswerPanelContent) -> Bool { answers.append(content); answerUp = true; return true }
+    func hideAnswerPanel() { answerUp = false }
 }
 
 @MainActor func make() -> (ActionExecutor, FakeInput, FakeElements, FakeOverlay) {

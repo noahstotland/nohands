@@ -23,6 +23,7 @@ public enum AssistantBench {
         "clipboard.read", "clipboard.set", "app.open", "app.quit",
         "calendar.list", "calendar.create", "calendar.move", "reminders.list", "reminders.create", "reminders.move",
         "reminders.complete", "read:calendar", "read:reminders",
+        "answerPanel",
     ]
 
     /// Whether a name is a capability a scenario may need.
