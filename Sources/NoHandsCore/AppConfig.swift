@@ -152,6 +152,9 @@ public struct AppConfig: Codable, Equatable, Sendable {
     /// Which task loop runs (NH-206): `auto` runs the conversation loop on the Claude backend and the classic loop on
     /// the local one; `conversation` and `classic` pick one (the local backend always gets the classic loop).
     public var taskLoop: TaskLoop = .auto
+    /// Which harness the Claude conversation loop uses (plan A1): `classic` sends today's prompt and tools exactly;
+    /// `agent` sends `AgentPrompt` (and, from A2, the typed tools). Classic stays the default until M1 runs with a key.
+    public var agentHarness: AgentHarness = .classic
     /// What the local backend does with a request the grammar does not match (L2): `router` asks the model once to pick
     /// a skill, a near command or a refusal; `experimental` runs the classic task loop instead.
     public var localTasks: LocalTasks = .router
@@ -210,7 +213,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         case localLlmDeadlineMs, localMaxObservedElements
         case desktopHarness, agentDesktopPath, agentDesktopTimeoutMs, agentDesktopSnapshotMs, agentDesktopHeadedFallback, agentDesktopTrace
         case echoCancellation, speakFeedback, speakAnswers, readDrafts, attentionWord, visionFallback, vocabulary, macros, followUpWindowMs, routeMemory, routeReplay, commandLog, correctionLog, messagesDatabase, recentMemory, autoPacks, submitPacks
-        case confirmDone, taskLoop, taskScreenshots, localTasks, shortTasks
+        case confirmDone, taskLoop, agentHarness, taskScreenshots, localTasks, shortTasks
         case packRegistryURL, packRegistryKey
         case partialTranscripts, shortPauseMs, endOfTurnModel
         case speakerThreshold, speakerShortThreshold, speakerConfidentThreshold
@@ -307,6 +310,8 @@ public struct AppConfig: Codable, Equatable, Sendable {
         }
         // Lenient: a missing key, an unknown string or a non-string is `auto`.
         d.taskLoop = ((try? c.decodeIfPresent(String.self, forKey: .taskLoop)) ?? nil).flatMap(TaskLoop.init(rawValue:)) ?? .auto
+        // Lenient: a missing key, an unknown string or a non-string is `classic`.
+        d.agentHarness = ((try? c.decodeIfPresent(String.self, forKey: .agentHarness)) ?? nil).flatMap(AgentHarness.init(rawValue:)) ?? .classic
         // Lenient: a missing key, an unknown string or a non-string is `router`.
         d.localTasks = ((try? c.decodeIfPresent(String.self, forKey: .localTasks)) ?? nil).flatMap(LocalTasks.init(rawValue:)) ?? .router
         d.shortTasks = ((try? c.decodeIfPresent(Bool.self, forKey: .shortTasks)) ?? nil) ?? true

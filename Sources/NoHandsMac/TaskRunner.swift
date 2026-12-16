@@ -64,7 +64,7 @@ public enum TaskOutcome: Equatable, Sendable {
     let conversationShots: (any ScreenshotProviding)?
     /// The session's malformed-request count that keeps tasks on the classic loop (NH-206). Test hook.
     var conversationLedger = ConversationLedger.shared
-    /// The agent harness's model and budget (plan A3). The harness sets it (`config.agentSettings`) when it is selected;
+    /// The agent harness's model and budget (plan A3), set from `config.agentSettings` when `agentHarness` is `agent`;
     /// nil runs the classic conversation loop exactly as before: `intentModel`, `intentEffort`, `maxTaskSteps`, no cap.
     public var agent: AgentSettings?
 
@@ -210,6 +210,8 @@ public enum TaskOutcome: Equatable, Sendable {
         self.sleep = sleep
         self.now = now
         self.random = random
+        // The agent harness (plan A1) runs on the agent's model and budget (plan A3); classic leaves `agent` nil.
+        self.agent = config.agentHarness == .agent ? config.agentSettings : nil
     }
 
     // MARK: - Steering, pausing and early start (NH-227)

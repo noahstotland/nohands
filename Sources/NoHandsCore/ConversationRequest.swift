@@ -33,14 +33,22 @@ public struct ConversationRequestBuilder: Sendable {
     public let harness: HarnessKind
     /// Top-level `speed` (`"fast"`), sent only when set (plan A3); nil leaves the body as it was before the key existed.
     public let speed: String?
+    /// `classic` sends today's prompt and tools exactly; `agent` the agent harness's (plan A1).
+    public let agent: AgentHarness
 
-    public init(model: String, effort: String, harness: HarnessKind, speed: String? = nil) {
-        self.model = model; self.effort = effort; self.harness = harness; self.speed = speed
+    public init(model: String, effort: String, harness: HarnessKind, speed: String? = nil, agent: AgentHarness = .classic) {
+        self.model = model; self.effort = effort; self.harness = harness; self.speed = speed; self.agent = agent
     }
 
-    /// The agent harness's request (plan A3): its model, its effort (always sent) and fast mode when on.
+    /// The cached system text: one stable string per harness and `HarnessKind`, nothing per request in it.
+    /// Seam: a different backend driving this loop would bring its own system text and tools here.
+    public var systemText: String {
+        agent == .agent ? AgentPrompt.system(for: harness) : ConversationPrompt.system(for: harness)
+    }
+
+    /// The agent harness's request (plans A1, A3): its prompt, its model, its effort (always sent) and fast mode when on.
     public init(agent: AgentSettings, harness: HarnessKind) {
-        self.init(model: agent.model, effort: agent.effort, harness: harness, speed: agent.speed)
+        self.init(model: agent.model, effort: agent.effort, harness: harness, speed: agent.speed, agent: .agent)
     }
 
     /// `speed` as a body field, or nothing. A speed change invalidates the prompt cache, so the warm-up sends it too.
@@ -56,7 +64,7 @@ public struct ConversationRequestBuilder: Sendable {
             ("cache_control", ephemeral),
             ("system", .array([.object([
                 ("type", .string("text")),
-                ("text", .string(ConversationPrompt.system(for: harness))),
+                ("text", .string(systemText)),
                 ("cache_control", ephemeral),
             ])])),
             ("tools", ConversationTools.definitions),
@@ -75,7 +83,7 @@ public struct ConversationRequestBuilder: Sendable {
             ("max_tokens", .int(0)),
             ("system", .array([.object([
                 ("type", .string("text")),
-                ("text", .string(ConversationPrompt.system(for: harness))),
+                ("text", .string(systemText)),
                 ("cache_control", ephemeral),
             ])])),
             ("tools", ConversationTools.definitions),
