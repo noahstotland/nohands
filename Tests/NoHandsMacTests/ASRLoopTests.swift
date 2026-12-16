@@ -37,7 +37,8 @@ private func released(_ merge: MergeBuffer, within limit: Duration = .seconds(5)
 /// and the sample counts the transcriber was given.
 private func drive(_ jobs: [VoicePipeline.ASRJob], replies: [Result<String, Error>], vocabulary: Vocabulary = Vocabulary(),
                    attention: AttentionGate = .off,
-                   rescore: VoicePipeline.Rescore? = nil) async throws -> (emitted: [String], counts: [Int], partials: [PartialTranscript]) {
+                   rescore: VoicePipeline.Rescore? = nil, names: VoicePipeline.NameFix? = nil,
+                   mode: Mode = .command) async throws -> (emitted: [String], counts: [Int], partials: [PartialTranscript]) {
     let grammar = CommandGrammar()
     let policy = EndpointPolicy(grammar: grammar, attention: attention)
     let (out, outCont) = AsyncStream<String>.makeStream(bufferingPolicy: .unbounded)
@@ -46,13 +47,14 @@ private func drive(_ jobs: [VoicePipeline.ASRJob], replies: [Result<String, Erro
         isComplete: { VoicePipeline.isComplete($0, mode: $1, grammar: grammar, attention: attention) },
         wait: { policy.wait(for: $0, mode: $1) }, heldForSafety: { policy.isHeldForSafety($0, mode: $1) },
         onHold: { _ in }, emit: { text, _ in outCont.yield(text) })
+    await merge.set(mode: mode)
     let queue = PipelineQueue<VoicePipeline.ASRJob>(capacity: 100)
     for j in jobs { queue.push(j, .normal) }
     queue.finish()
     let t = ScriptedTranscriber(replies)
     let partials = OSAllocatedUnfairLock<[PartialTranscript]>(initialState: [])
     await VoicePipeline.runASR(queue, transcriber: t, merge: merge, vocabulary: vocabulary, attention: attention, rescore: rescore,
-                               onPartial: { p, _ in partials.withLock { $0.append(p) } })
+                               names: names, onPartial: { p, _ in partials.withLock { $0.append(p) } })
     await released(merge)      // text that is not released at once waits out its merge window
     outCont.finish()
     var emitted: [String] = []
@@ -192,4 +194,13 @@ private func drive(_ jobs: [VoicePipeline.ASRJob], replies: [Result<String, Erro
     for id in 2...12 { dropped += queue.push(job(.abandoned, chunks: 0, voiced: 0, id: id), VoicePipeline.queuePriority(.abandoned)) }
     #expect(queue.popFirst()?.kind == .full)
     #expect(dropped.count == 8 && dropped.allSatisfy { $0.kind == .abandoned })
+}
+
+/// A recipient name is fixed by sound only in command mode: dictated words are typed as heard (plan P2).
+@Test func aNameIsFixedInCommandModeAndNeverInDictation() async throws {
+    let fix: VoicePipeline.NameFix = { text, _, _ in text.replacingOccurrences(of: "Shivon", with: "Siobhan") }
+    for (mode, emitted) in [(Mode.command, ["text Siobhan I'm late"]), (.dictation, ["text Shivon I'm late"])] {
+        let got = try await drive([job(.full, chunks: 4, voiced: 4)], replies: [.success("text Shivon I'm late")], names: fix, mode: mode)
+        #expect(got.emitted == emitted, "\(mode)")
+    }
 }

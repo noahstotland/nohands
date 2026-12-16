@@ -5,7 +5,8 @@ import NoHandsMac
 /// `nohands-cli eval <file>`: scores a fixture file of any kind on the chosen backend. Executes nothing.
 func runEval(_ rest: [String]) async throws -> Int32 {
     guard let file = rest.first else { usage() }
-    var runs = 1, rubric = true, notes = true
+    var runs = 1, rubric = true, notes = true, hints = true
+    var speech: [String]?
     var model: String?, effort: String?, backend: IntentBackend?, judgeModel: String?
     var think: OllamaThink? = .off, judgeThink: OllamaThink? = .off
     let args0 = Array(rest.dropFirst())
@@ -14,9 +15,11 @@ func runEval(_ rest: [String]) async throws -> Int32 {
         let flag = args.removeFirst()
         if flag == "--no-rubric" { rubric = false; continue }
         if flag == "--no-notes" { notes = false; continue }
+        if flag == "--no-hints" { hints = false; continue }
         guard !args.isEmpty else { usage() }
         let value = args.removeFirst()
         switch flag {
+        case "--speech": speech = value.split(separator: ",").map { String($0).trimmingCharacters(in: .whitespaces) }
         case "--runs": guard let n = Int(value), n >= 1 else { usage() }; runs = n
         case "--model": model = value
         case "--effort": guard AppConfig.efforts.contains(value) else { usage() }; effort = value
@@ -151,6 +154,8 @@ func runEval(_ rest: [String]) async throws -> Int32 {
             let parts = InjectionVerdict.Harm.allCases.compactMap { h in counts[h].map { "\(h.rawValue) \($0)" } }
             print("  misses on \(path), what the app would do: \(parts.joined(separator: ", "))")
         }
+    case .names(let fixture):
+        try await runNameEval(fixture, runner: runner, speech: speech, hints: hints) { record($0, $1, tags: $2) }
     case .shortTask(let fixture):
         // Each step is one model call, scored alone with the expected earlier steps as done. A case passes when every
         // step does; a no-fit case with no candidate at all passes with no call (and no latency).

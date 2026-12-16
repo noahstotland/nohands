@@ -12,9 +12,12 @@ public struct RouterRequest: Sendable, Equatable {
     public var candidates: [String]
     /// The front app's note from its pack (plan S8), as a pack holds it; nil when it has none.
     public var note: String?
+    /// The recognizer's words it was unsure of (plan P2), as `UnsureWord.line` writes them; nil when none.
+    public var unsure: String?
 
-    public init(say: String, app: String, candidates: [String], note: String? = nil) {
+    public init(say: String, app: String, candidates: [String], note: String? = nil, unsure: String? = nil) {
         self.say = say; self.app = app; self.candidates = Array(candidates.prefix(Self.maxCandidates)); self.note = note
+        self.unsure = unsure
     }
 
     /// The candidates from `grammar` for `say` with the app whose bundle ID is `frontmost` in front, and that app's note.
@@ -23,7 +26,7 @@ public struct RouterRequest: Sendable, Equatable {
                   note: grammar.packs.note(for: frontmost))
     }
 
-    public var prompt: ModelPrompt { RouterPrompt.prompt(say: say, app: app, candidates: candidates, note: note) }
+    public var prompt: ModelPrompt { RouterPrompt.prompt(say: say, app: app, candidates: candidates, note: note, unsure: unsure) }
 
     /// The second call for a request the router said is a chain (`RouterResult.plansChain`).
     public var planPrompt: ModelPrompt { ChainPrompt.prompt(say: say, app: app) }

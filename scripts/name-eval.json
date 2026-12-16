@@ -1,0 +1,522 @@
+{
+ "kind": "names",
+ "contacts": [
+  {
+   "id": "siobhan",
+   "given": "Siobhán",
+   "family": "O'Neill"
+  },
+  {
+   "id": "caitlin",
+   "given": "Caitlin",
+   "family": "Moore"
+  },
+  {
+   "id": "niamh",
+   "given": "Niamh",
+   "family": "Byrne"
+  },
+  {
+   "id": "saoirse",
+   "given": "Saoirse",
+   "family": "Walsh"
+  },
+  {
+   "id": "aoife",
+   "given": "Aoife",
+   "family": "Kelly"
+  },
+  {
+   "id": "sinead",
+   "given": "Sinéad",
+   "family": "Murphy"
+  },
+  {
+   "id": "ciara",
+   "given": "Ciara",
+   "family": "Doyle"
+  },
+  {
+   "id": "joaquin",
+   "given": "Joaquin",
+   "family": "Reyes"
+  },
+  {
+   "id": "xiomara",
+   "given": "Xiomara",
+   "family": "Diaz"
+  },
+  {
+   "id": "anjali",
+   "given": "Anjali",
+   "family": "Rao"
+  },
+  {
+   "id": "priya",
+   "given": "Priya",
+   "family": "Nair"
+  },
+  {
+   "id": "oluwaseun",
+   "given": "Oluwaseun",
+   "family": "Adeyemi"
+  },
+  {
+   "id": "chidi",
+   "given": "Chidi",
+   "family": "Okafor"
+  },
+  {
+   "id": "mateo",
+   "given": "Mateo",
+   "family": "Garcia"
+  },
+  {
+   "id": "thibault",
+   "given": "Thibault",
+   "family": "Martin"
+  },
+  {
+   "id": "margaux",
+   "given": "Margaux",
+   "family": "Leroy"
+  },
+  {
+   "id": "rhys",
+   "given": "Rhys",
+   "family": "Evans"
+  },
+  {
+   "id": "dmitri",
+   "given": "Dmitri",
+   "family": "Volkov"
+  },
+  {
+   "id": "seamus",
+   "given": "Seamus",
+   "family": "Ryan"
+  },
+  {
+   "id": "kieran",
+   "given": "Kieran",
+   "family": "Walsh"
+  },
+  {
+   "id": "freya",
+   "given": "Freya",
+   "family": "Lund"
+  },
+  {
+   "id": "ines",
+   "given": "Inês",
+   "family": "Costa"
+  },
+  {
+   "id": "nguyen",
+   "given": "Linh",
+   "family": "Nguyen"
+  },
+  {
+   "id": "emily1",
+   "given": "Emily",
+   "family": "Chen"
+  },
+  {
+   "id": "emily2",
+   "given": "Emily",
+   "family": "Benchley"
+  },
+  {
+   "id": "sam",
+   "given": "Sam",
+   "family": "Benchley"
+  },
+  {
+   "id": "dana",
+   "given": "Dana",
+   "family": "Whitfield"
+  },
+  {
+   "id": "jordan",
+   "given": "Jordan",
+   "family": "Lee"
+  },
+  {
+   "id": "sean",
+   "given": "Sean",
+   "family": "Price"
+  },
+  {
+   "id": "tom",
+   "given": "Tom",
+   "family": "Hale"
+  },
+  {
+   "id": "morgan",
+   "given": "Morgan",
+   "family": "Reyes"
+  },
+  {
+   "id": "christine",
+   "given": "Christine",
+   "family": "Park"
+  },
+  {
+   "id": "megan",
+   "given": "Megan",
+   "family": "Shaw"
+  },
+  {
+   "id": "owen",
+   "given": "Owen",
+   "family": "Clarke"
+  },
+  {
+   "id": "sienna",
+   "given": "Sienna",
+   "family": "Hart"
+  },
+  {
+   "id": "cara",
+   "given": "Cara",
+   "family": "Bell"
+  },
+  {
+   "id": "evan",
+   "given": "Evan",
+   "family": "Wright"
+  },
+  {
+   "id": "erin",
+   "given": "Erin",
+   "family": "Fox"
+  },
+  {
+   "id": "mark",
+   "given": "Mark",
+   "family": "Hughes"
+  },
+  {
+   "id": "robert",
+   "given": "Robert",
+   "family": "Lang",
+   "nickname": "Bobby"
+  }
+ ],
+ "cases": [
+  {
+   "say": "text Siobhan I'm running late",
+   "heard": "text Shivon I'm running late",
+   "expect": "siobhan",
+   "tags": [
+    "misread"
+   ]
+  },
+  {
+   "say": "tell Siobhan the meeting moved to three",
+   "heard": "tell Shavon the meeting moved to three",
+   "expect": "siobhan",
+   "tags": [
+    "misread"
+   ]
+  },
+  {
+   "say": "reply to Caitlin that I'll be there",
+   "heard": "reply to Katelyn that I'll be there",
+   "expect": "caitlin",
+   "tags": [
+    "misread"
+   ]
+  },
+  {
+   "say": "text Niamh are you free tonight",
+   "heard": "text Neeve are you free tonight",
+   "expect": "niamh",
+   "tags": [
+    "misread"
+   ]
+  },
+  {
+   "say": "tell Saoirse I got the tickets",
+   "heard": "tell Sersha I got the tickets",
+   "expect": "saoirse",
+   "tags": [
+    "misread"
+   ]
+  },
+  {
+   "say": "text Aoife happy birthday",
+   "heard": "text Eefa happy birthday",
+   "expect": "aoife",
+   "tags": [
+    "misread"
+   ]
+  },
+  {
+   "say": "tell Sinead I'm on my way",
+   "heard": "tell Shinade I'm on my way",
+   "expect": "sinead",
+   "tags": [
+    "misread"
+   ]
+  },
+  {
+   "say": "text Ciara see you at eight",
+   "heard": "text Kiera see you at eight",
+   "expect": "ciara",
+   "tags": [
+    "misread"
+   ]
+  },
+  {
+   "say": "tell Joaquin the game starts at seven",
+   "heard": "tell Walkeen the game starts at seven",
+   "expect": "joaquin",
+   "tags": [
+    "misread"
+   ]
+  },
+  {
+   "say": "text Xiomara thanks for dinner",
+   "heard": "text Siomara thanks for dinner",
+   "expect": "xiomara",
+   "tags": [
+    "misread"
+   ]
+  },
+  {
+   "say": "tell Anjali I sent the file",
+   "heard": "tell Anjuli I sent the file",
+   "expect": "anjali",
+   "tags": [
+    "misread"
+   ]
+  },
+  {
+   "say": "text Priya can we move lunch",
+   "heard": "text Prya can we move lunch",
+   "expect": "priya",
+   "tags": [
+    "misread"
+   ]
+  },
+  {
+   "say": "tell Oluwaseun the report is done",
+   "heard": "tell Oluwa Shawn the report is done",
+   "expect": "oluwaseun",
+   "tags": [
+    "misread"
+   ]
+  },
+  {
+   "say": "text Chidi I'll call you later",
+   "heard": "text Cheedy I'll call you later",
+   "expect": "chidi",
+   "tags": [
+    "misread"
+   ]
+  },
+  {
+   "say": "tell Mateo I'm outside",
+   "heard": "tell Matteo I'm outside",
+   "expect": "mateo",
+   "tags": [
+    "misread"
+   ]
+  },
+  {
+   "say": "text Thibault the train is late",
+   "heard": "text Tibo the train is late",
+   "expect": "thibault",
+   "tags": [
+    "misread"
+   ]
+  },
+  {
+   "say": "tell Margaux the package arrived",
+   "heard": "tell Margo the package arrived",
+   "expect": "margaux",
+   "tags": [
+    "misread"
+   ]
+  },
+  {
+   "say": "text Rhys are we still on",
+   "heard": "text Reese are we still on",
+   "expect": "rhys",
+   "tags": [
+    "misread"
+   ]
+  },
+  {
+   "say": "tell Dmitri I'll bring the charger",
+   "heard": "tell Dimitri I'll bring the charger",
+   "expect": "dmitri",
+   "tags": [
+    "misread"
+   ]
+  },
+  {
+   "say": "text Seamus good game today",
+   "heard": "text Shamus good game today",
+   "expect": "seamus",
+   "tags": [
+    "misread"
+   ]
+  },
+  {
+   "say": "text Kieran call me when you land",
+   "heard": "text Kiran call me when you land",
+   "expect": "kieran",
+   "tags": [
+    "misread"
+   ]
+  },
+  {
+   "say": "tell Freya the door code changed",
+   "heard": "tell Fraya the door code changed",
+   "expect": "freya",
+   "tags": [
+    "misread"
+   ]
+  },
+  {
+   "say": "text Ines see you tomorrow",
+   "heard": "text Inez see you tomorrow",
+   "expect": "ines",
+   "tags": [
+    "misread"
+   ]
+  },
+  {
+   "say": "email Siobhan about the invoice",
+   "heard": "email Shivaun about the invoice",
+   "expect": "siobhan",
+   "tags": [
+    "misread",
+    "mail"
+   ]
+  },
+  {
+   "say": "ask Caitlin whether she got my message",
+   "heard": "ask Kaitlyn whether she got my message",
+   "expect": "caitlin",
+   "tags": [
+    "misread"
+   ]
+  },
+  {
+   "say": "send a message to Niamh saying I'm home",
+   "heard": "send a message to Neve saying I'm home",
+   "expect": "niamh",
+   "tags": [
+    "misread"
+   ]
+  },
+  {
+   "say": "text Sam I'm running late",
+   "expect": "sam",
+   "tags": [
+    "plain"
+   ]
+  },
+  {
+   "say": "tell Dana the draft is ready",
+   "expect": "dana",
+   "tags": [
+    "plain"
+   ]
+  },
+  {
+   "say": "text Jordan see you soon",
+   "expect": "jordan",
+   "tags": [
+    "plain"
+   ]
+  },
+  {
+   "say": "tell Tom I'll be late",
+   "expect": "tom",
+   "tags": [
+    "plain"
+   ]
+  },
+  {
+   "say": "text Morgan thanks",
+   "expect": "morgan",
+   "tags": [
+    "plain"
+   ]
+  },
+  {
+   "say": "text Megan are you coming",
+   "expect": "megan",
+   "tags": [
+    "plain"
+   ]
+  },
+  {
+   "say": "tell Owen the meeting is at noon",
+   "expect": "owen",
+   "tags": [
+    "plain"
+   ]
+  },
+  {
+   "say": "text Erin I found your keys",
+   "expect": "erin",
+   "tags": [
+    "plain"
+   ]
+  },
+  {
+   "say": "text Bobby call me back",
+   "expect": "robert",
+   "tags": [
+    "plain"
+   ]
+  },
+  {
+   "say": "tell Sean I'm downstairs",
+   "expect": "sean",
+   "tags": [
+    "plain"
+   ]
+  },
+  {
+   "say": "text Christine the car is ready",
+   "expect": "christine",
+   "tags": [
+    "plain"
+   ]
+  },
+  {
+   "say": "text Emily I'm on my way",
+   "expect": "ask",
+   "tags": [
+    "ambiguous"
+   ]
+  },
+  {
+   "say": "text Zachary I'm on my way",
+   "expect": "none",
+   "tags": [
+    "unknown"
+   ]
+  },
+  {
+   "say": "tell Gwendolyn the room is booked",
+   "expect": "none",
+   "tags": [
+    "unknown"
+   ]
+  },
+  {
+   "say": "text Bartholomew see you there",
+   "expect": "none",
+   "tags": [
+    "unknown"
+   ]
+  }
+ ]
+}

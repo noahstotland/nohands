@@ -43,7 +43,7 @@ func phraseMismatches(_ phrases: [SpeechPhrase], grammar: CommandGrammar, macros
 }
 
 /// Runs a program with arguments (no shell) and returns its exit status.
-private func run(_ tool: String, _ arguments: [String], output: Pipe? = nil) async throws -> Int32 {
+func run(_ tool: String, _ arguments: [String], output: Pipe? = nil) async throws -> Int32 {
     try await withCheckedThrowingContinuation { cont in
         let process = Process()
         process.executableURL = URL(fileURLWithPath: tool)

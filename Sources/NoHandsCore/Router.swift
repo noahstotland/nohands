@@ -155,13 +155,16 @@ public enum RouterPrompt {
     /// one line each, so none can start a `Request:` line of its own or run into the next candidate (H1). `note` is
     /// the app's pack note (plan S8): it goes in as `AppNote.promptLine` writes it, after the fixed prefix (system and
     /// examples), so Ollama's prompt cache still holds.
-    static func user(say: String, app: String, candidates: [String], note: String? = nil) -> String {
+    /// `unsure` is the recognizer's line about words it was unsure of (`UnsureWord.line`, plan P2), also data after the
+    /// fixed prefix. The line says what it is, so the system prompt (and the prompt of every request without it) stays
+    /// byte for byte the same.
+    static func user(say: String, app: String, candidates: [String], note: String? = nil, unsure: String? = nil) -> String {
         let shown = candidates.map { ClaudeRequestBuilder.screenText($0, limit: 80).replacingOccurrences(of: "|", with: "/") }
         return """
         App in front: \(ClaudeRequestBuilder.screenText(app, limit: 60))
         \(AppNote.promptLine(note).map { $0 + "\n" } ?? "")Commands: \(shown.isEmpty ? "none" : shown.joined(separator: " | "))
         Request: \(ComposeContract.oneLine(say))
-        """
+        """ + (unsure.map { "\n" + ComposeContract.oneLine($0) } ?? "")
     }
 
     /// Made-up requests that are not in `scripts/router-eval.json`.
@@ -216,8 +219,8 @@ public enum RouterPrompt {
         ])
     }
 
-    public static func prompt(say: String, app: String, candidates: [String], note: String? = nil) -> ModelPrompt {
-        ModelPrompt(system: system, examples: examples, user: user(say: say, app: app, candidates: candidates, note: note),
+    public static func prompt(say: String, app: String, candidates: [String], note: String? = nil, unsure: String? = nil) -> ModelPrompt {
+        ModelPrompt(system: system, examples: examples, user: user(say: say, app: app, candidates: candidates, note: note, unsure: unsure),
                     schema: schema(candidates: candidates), maxTokens: 512)
     }
 }
