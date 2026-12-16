@@ -80,6 +80,8 @@ public struct NamePlan: Equatable, Sendable {
     public var heard: String
     /// Whether the recognizer was unsure of it.
     public var unsure: Bool
+    /// The word heard is a known name (scored only because the recognizer was unsure of it).
+    public var isName: Bool
     public var variants: [NameVariant]
 }
 
@@ -178,7 +180,7 @@ public enum HeardNames {
                 variants.append(NameVariant(name: name, span: span, text: text))
             }
         }
-        return variants.isEmpty ? nil : NamePlan(heard: heard, unsure: unsure, variants: variants)
+        return variants.isEmpty ? nil : NamePlan(heard: heard, unsure: unsure, isName: isKnown, variants: variants)
     }
 
     /// Whitespace-separated tokens of `text`.
@@ -202,6 +204,8 @@ public enum NameReason: String, Sendable, Codable {
     case belowHeard
     /// Another name fits nearly as well.
     case runnerUpClose
+    /// The word heard is itself a known name: it is told, never replaced.
+    case heardIsName
 }
 
 public struct NameVerdict: Equatable, Sendable {
@@ -249,26 +253,33 @@ public enum NameChoice {
     static func total(_ s: AcousticScore) -> Double { s.raw + tokenBonus * Double(s.tokens) }
 
     /// `heardWord` is the recipient word as heard; `heard` the transcript's score, `scored` each variant's.
-    public static func decide(heardWord: String, heard: AcousticScore, unsure: Bool, scored: [(NameVariant, AcousticScore)]) -> NameVerdict {
+    public static func decide(heardWord: String, heard: AcousticScore, unsure: Bool, heardIsName: Bool = false,
+                              scored: [(NameVariant, AcousticScore)]) -> NameVerdict {
         let base = total(heard)
         let ranked = scored.filter { $0.1.raw.isFinite }.map { ($0.0, total($0.1)) }.sorted { $0.1 > $1.1 }
         var bestPerName: [(NameVariant, Double)] = []
         for (v, s) in ranked where !bestPerName.contains(where: { HeardNames.key($0.0.name) == HeardNames.key(v.name) }) {
             bestPerName.append((v, s))
         }
-        // An alternative fits the audio about as well as the words heard and sounds like them by `ContactMatch`'s keys:
-        // the audio alone is too weak a witness for a name spelled unlike it sounds.
+        // Only a name that sounds like the word heard, by `ContactMatch`'s keys, may replace it or be named as an
+        // alternative: the CTC audio score alone is too weak a witness for a name spelled unlike it sounds (on synthetic
+        // speech it preferred "Sean" for a well-said "Siobhan" and "Freya" for "Reese").
         let said = ContactMatch.words(heardWord, possessive: true).joined()
-        let alternatives = bestPerName.filter { v, s in
-            (!base.isFinite || s >= base - alternativeGap)
-                && ContactMatch.words(v.name, possessive: false).first.map { ContactMatch.wordScore(said, $0) != nil } ?? false
-        }.prefix(maxAlternatives).map(\.0.name)
+        func alike(_ v: NameVariant) -> Bool {
+            ContactMatch.words(v.name, possessive: false).first.map { ContactMatch.wordScore(said, $0) != nil } ?? false
+        }
+        let alternatives = bestPerName.filter { v, s in (!base.isFinite || s >= base - alternativeGap) && alike(v) }
+            .prefix(maxAlternatives).map(\.0.name)
         var verdict = NameVerdict(reason: .noCandidate, alternatives: Array(alternatives))
-        guard let (best, top) = bestPerName.first else { return verdict }
+        guard let (best, top) = bestPerName.first(where: { alike($0.0) }) else { return verdict }
         verdict.best = best
         verdict.gain = base.isFinite ? top - base : nil
-        verdict.lead = bestPerName.dropFirst().first.map { top - $0.1 }
-        if base.isFinite, top < base + (unsure ? unsureMargin : margin) {
+        // Against the best other name, alike or not: a rival that fits as well makes the audio no witness.
+        verdict.lead = bestPerName.first { HeardNames.key($0.0.name) != HeardNames.key(best.name) }.map { top - $0.1 }
+        if heardIsName {
+            // A contact's name heard as such is never swapped for another contact's: that would change who it goes to.
+            verdict.reason = .heardIsName
+        } else if base.isFinite, top < base + (unsure ? unsureMargin : margin) {
             verdict.reason = .belowHeard
         } else if let lead = verdict.lead, lead < runnerUp {
             verdict.reason = .runnerUpClose

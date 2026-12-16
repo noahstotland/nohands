@@ -44,9 +44,11 @@ import NoHandsCore
     func s(_ raw: Double) -> AcousticScore { AcousticScore(raw: raw, tokens: 4) }
     let heard = s(-100)
     let m = NameChoice.margin, u = NameChoice.unsureMargin, r = NameChoice.runnerUp
-    // (unsure, scored, reason)
+    // (unsure, scored, reason); the word heard is "Shivon"
     let rows: [(Bool, [(NameVariant, AcousticScore)], NameReason)] = [
         (false, [(v("Siobhan"), s(-100 + m + 0.1))], .accepted),
+        (false, [(v("Dana"), s(-80))], .noCandidate),                                  // fits, but sounds nothing alike
+        (false, [(v("Siobhan"), s(-100 + m + 0.1)), (v("Dana"), s(-100 + m))], .runnerUpClose),
         (false, [(v("Siobhan"), s(-100 + m - 0.1))], .belowHeard),
         (true, [(v("Siobhan"), s(-100 + u + 0.1))], .accepted),
         (false, [(v("Siobhan"), s(-90)), (v("Sean"), s(-90 - r + 0.1))], .runnerUpClose),
@@ -58,6 +60,8 @@ import NoHandsCore
         #expect(verdict.reason == reason, "\(scored.map { ($0.0.name, $0.1.raw) })")
         #expect((verdict.replacement != nil) == (reason == .accepted))
     }
+    // A known name heard is never swapped for another, however the audio scores.
+    #expect(NameChoice.decide(heardWord: "Sean", heard: heard, unsure: true, heardIsName: true, scored: [(v("Shawn"), s(-80))]).reason == .heardIsName)
     // Close in sound and in the audio: an alternative. Close in the audio only ("Dana" for "Shivon"): not.
     let close = NameChoice.decide(heardWord: "Shivon", heard: heard, unsure: true, scored: [(v("Siobhan"), s(-101)), (v("Dana"), s(-100.5))])
     #expect(close.alternatives == ["Siobhan"])

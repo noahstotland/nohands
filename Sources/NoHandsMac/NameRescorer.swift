@@ -42,7 +42,7 @@ public actor NameRescorer {
             return Outcome(text: text, unsure: asHeard, ms: elapsed())
         }
         let scores = await scorer.scores([text] + plan.variants.map(\.text), frames: frames)
-        let verdict = NameChoice.decide(heardWord: plan.heard, heard: scores[0], unsure: plan.unsure, scored: Array(zip(plan.variants, scores.dropFirst())))
+        let verdict = NameChoice.decide(heardWord: plan.heard, heard: scores[0], unsure: plan.unsure, heardIsName: plan.isName, scored: Array(zip(plan.variants, scores.dropFirst())))
         let ms = elapsed()
         func f(_ v: Double?) -> String { v.map { String(format: "%.1f", $0) } ?? "-" }
         PipelineLog.info("[names] \(verdict.reason.rawValue) gain=\(f(verdict.gain)) lead=\(f(verdict.lead)) unsure=\(plan.unsure) "
