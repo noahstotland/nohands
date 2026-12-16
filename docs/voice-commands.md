@@ -1,6 +1,6 @@
 # Voice commands
 
-Everything NoHands understands without a model. Anything else goes to Claude or the local model as a task (see [Tasks](tasks.md)). Back to the [README](../README.md); settings are in [Configuration](configuration.md).
+Everything NoHands understands without a model. Anything else goes to Claude as a task, or to the local model, which picks one skill, a command close to what it heard, or text to write, and otherwise says it can't (see [Tasks](tasks.md)). Back to the [README](../README.md); settings are in [Configuration](configuration.md).
 
 | Say | Does |
 |---|---|

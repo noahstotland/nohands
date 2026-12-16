@@ -2,9 +2,9 @@
 
 # NoHands
 
-Control your Mac with your voice and nothing else. Dictate into any app, press shortcuts, move and click the mouse, and give natural-language commands. Speech recognition runs on-device, so ordinary commands never touch the network.
+Control your Mac with your voice and nothing else. Dictate into any app, press shortcuts, move and click the mouse, and ask for things in your own words: send a message NoHands writes for you, answer a question about a thread or a page, add a reminder. Speech recognition runs on-device, so ordinary commands never touch the network.
 
-Status: early software, run and measured on an Apple Silicon Mac against real apps. Tasks work best with Claude.
+Status: early software, run and measured on an Apple Silicon Mac against real apps. Open-ended tasks need Claude; the local model handles requests one of NoHands' skills covers.
 
 ## How it works
 
@@ -12,12 +12,13 @@ Status: early software, run and measured on an Apple Silicon Mac against real ap
 mic → Silero VAD → Parakeet speech recognition (on-device)
     → mode machine ─┬─ dictation  → formatter → type text
                     ├─ command    → fast grammar (no network) → actions
-                    │                └ unmatched → Claude → actions
+                    │                └ unmatched → Claude: task over the screen → actions
+                    │                            local model: one skill, a command, text to write, or "can't" 
                     └─ sleep      → only "wake up" is honored
     → executor: keyboard/mouse events, accessibility lookups, grid and label overlays
 ```
 
-A deterministic grammar matches common commands in under a millisecond. Anything it does not understand runs as a task: the model looks at the frontmost app, picks a step, and repeats until done ([Tasks](docs/tasks.md)). Saying "stop" always halts the task. "show numbers" labels clickable elements and "grid" overlays a numbered grid, so you can click anything by number.
+A deterministic grammar matches common commands in under a millisecond. With Claude, anything it does not understand runs as a task: the model looks at the frontmost app, picks a step, and repeats until done. With the local model it is one request: the model picks a skill (send a message, read a thread, add an event, open a site…) and code runs it, or it says it can't ([Tasks](docs/tasks.md)). Saying "stop" always halts the task. "show numbers" labels clickable elements and "grid" overlays a numbered grid, so you can click anything by number.
 
 ## Download
 
@@ -30,7 +31,7 @@ The rest of this page is for building from source.
 - Apple Silicon Mac, macOS 14 or later
 - Xcode 16 / Swift 6 toolchain
 - Microphone and Accessibility permissions (plus Screen Recording for task screenshots with Claude, `taskScreenshots`, or `visionFallback`)
-- Optional, for natural-language commands: an Anthropic API key, or a local model through [Ollama](https://ollama.com) (no key, about 2-5 GB of free RAM)
+- Optional, for natural-language commands: an Anthropic API key, or a local model through [Ollama](https://ollama.com) (no key; a 2 to 8 GB download chosen by RAM, about 2 to 11 GB of memory while loaded)
 
 ## Build and first run
 
@@ -38,7 +39,7 @@ The rest of this page is for building from source.
 scripts/bundle.sh && open build/NoHands.app
 ```
 
-The first time, it asks whether to set up Ollama and the local model for natural-language commands. Press Enter to accept, and it runs `scripts/setup-local-model.sh` after the build (2-5 GB). It asks once per Mac and doesn't ask if the model is already there. `--local-model` or `--no-local-model` answers without asking.
+The first time, it asks whether to set up Ollama and the local model for natural-language commands. Press Enter to accept, and it runs `scripts/setup-local-model.sh` after the build (2 to 8 GB). It asks once per Mac and doesn't ask if the model is already there. `--local-model` or `--no-local-model` answers without asking.
 
 Build from an up-to-date `main`. The first build downloads and compiles [FluidAudio](https://github.com/FluidInference/FluidAudio), and the speech models download on first use. NoHands is a menu-bar app with no Dock icon. The menu bar shows the mode: `Listening` (for commands), `Dictating`, `Asleep`, or `Paused`.
 
@@ -66,7 +67,7 @@ Say these, one at a time:
 - `go to sleep`, then `wake up`
 - `stop`
 
-Say something the grammar does not know, such as "show me the weather in Toronto", and the model takes over. All phrases are in [Voice commands](docs/voice-commands.md).
+Say something the grammar does not know, such as "text sam that I'm running late" or "what's on my calendar tomorrow", and the model takes over. All phrases are in [Voice commands](docs/voice-commands.md).
 
 ## Claude or a local model
 
@@ -75,7 +76,7 @@ The grammar works with no setup. Natural-language commands need a model: with no
 - **Claude:** choose **Set Claude API key…** in the menu, paste your key and restart. The default model is `claude-haiku-5-5`.
 - **A local model:** say yes when `scripts/bundle.sh` asks on first install, or run `scripts/setup-local-model.sh` at any time. It installs Ollama with Homebrew if needed, pulls a model sized to your RAM and smoke tests it. Nothing leaves the Mac.
 
-The menu's **Model** item switches between Claude and the local model with no restart. Use Claude for tasks. The local model is slow and has not completed a task in testing. Details are in [Configuration](docs/configuration.md#local-model-no-api-key).
+The menu's **Model** item switches between Claude and the local model with no restart. The local model picks one skill per request (messages, mail drafts, calendar, reminders, notes, files, sites, the clipboard, apps, shortcuts), writes and answers from what it read, and repairs a misheard command; it runs no open-ended task in an app, and a request no skill covers says `can't do that on the local model: a Claude key can`. Use Claude for tasks. Details are in [Tasks](docs/tasks.md#on-the-local-model-the-router) and [Configuration](docs/configuration.md#local-model-no-api-key).
 
 ## Configuration
 
