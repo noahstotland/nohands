@@ -44,11 +44,11 @@ public actor ClaudeTextRewriter: TextRewriting {
     }
 
     public func rewrite(_ text: String, _ instruction: RewriteInstruction) async throws -> String {
-        try await rewrite(text, instruction, system: RewriteRequestBuilder.systemPrompt)
+        try await rewrite(text, instruction, system: WritingPreference.adding(to: RewriteRequestBuilder.systemPrompt, config.writingInstructions))
     }
 
     public func rewriteDraft(_ text: String, _ instruction: RewriteInstruction) async throws -> String {
-        try await rewrite(text, instruction, system: RewriteRequestBuilder.draftSystemPrompt)
+        try await rewrite(text, instruction, system: WritingPreference.adding(to: RewriteRequestBuilder.draftSystemPrompt, config.writingInstructions))
     }
 
     private func rewrite(_ text: String, _ instruction: RewriteInstruction, system: String) async throws -> String {
@@ -78,11 +78,11 @@ public actor OllamaTextRewriter: TextRewriting {
     }
 
     public func rewrite(_ text: String, _ instruction: RewriteInstruction) async throws -> String {
-        try await rewrite(text, instruction, system: RewriteRequestBuilder.systemPrompt)
+        try await rewrite(text, instruction, system: WritingPreference.adding(to: RewriteRequestBuilder.systemPrompt, config.writingInstructions))
     }
 
     public func rewriteDraft(_ text: String, _ instruction: RewriteInstruction) async throws -> String {
-        try await rewrite(text, instruction, system: RewriteRequestBuilder.draftSystemPrompt)
+        try await rewrite(text, instruction, system: WritingPreference.adding(to: RewriteRequestBuilder.draftSystemPrompt, config.writingInstructions))
     }
 
     private func rewrite(_ text: String, _ instruction: RewriteInstruction, system: String) async throws -> String {

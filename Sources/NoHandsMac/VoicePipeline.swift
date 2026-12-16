@@ -2359,6 +2359,7 @@ import NoHandsCore
     /// The writer's flow on the pipeline's skills, draft card, models and memory; a question goes to the user by voice.
     func makeWriterFlow(_ config: AppConfig) -> WriterFlow {
         WriterFlow(skills: executor.skills, card: skillConsent, writer: writerModel(config), memory: memory,
+                   writing: config.writingInstructions,
                    ask: { [weak self] line in await self?.askUser(line) },
                    type: { [weak self] words in await self?.executor.execute(WriterFlow.typing(words)) })
     }

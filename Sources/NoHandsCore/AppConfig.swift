@@ -178,6 +178,9 @@ public struct AppConfig: Codable, Equatable, Sendable {
     /// While Claude runs a task, what skills read from private context (threads, mail, contacts, calendar, clipboard)
     /// and memory stay on the Mac, and writing and answers from them run on the local model (plan L6, decision D5).
     public var privateCompose: Bool = false
+    /// The user's standing instruction for how NoHands writes for them (NH-401), added to the writer, draft-edit and
+    /// rewrite prompts only (`WritingPreference`). Trimmed and cut to `WritingPreference.maxCharacters`; nil is none.
+    public var writingInstructions: String?
     /// The conversation loop sends a downscaled picture of the focused window with each step's screen (NH-206).
     public var taskScreenshots: Bool = true
     /// Record each command in the command log (NH-156). Off, nothing new is recorded; existing entries stay until cleared.
@@ -230,7 +233,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         case localLlmDeadlineMs, localMaxObservedElements
         case desktopHarness, agentDesktopPath, agentDesktopTimeoutMs, agentDesktopSnapshotMs, agentDesktopHeadedFallback, agentDesktopTrace
         case echoCancellation, speakFeedback, speakAnswers, readDrafts, attentionWord, visionFallback, vocabulary, macros, followUpWindowMs, routeMemory, routeReplay, commandLog, correctionLog, messagesDatabase, recentMemory, autoPacks, submitPacks
-        case confirmDone, taskLoop, agentHarness, taskScreenshots, localTasks, shortTasks, privateCompose
+        case confirmDone, taskLoop, agentHarness, taskScreenshots, localTasks, shortTasks, privateCompose, writingInstructions
         case packRegistryURL, packRegistryKey
         case partialTranscripts, shortPauseMs, endOfTurnModel
         case speakerThreshold, speakerShortThreshold, speakerConfidentThreshold
@@ -339,6 +342,8 @@ public struct AppConfig: Codable, Equatable, Sendable {
         d.localTasks = ((try? c.decodeIfPresent(String.self, forKey: .localTasks)) ?? nil).flatMap(LocalTasks.init(rawValue:)) ?? .router
         d.shortTasks = ((try? c.decodeIfPresent(Bool.self, forKey: .shortTasks)) ?? nil) ?? true
         d.privateCompose = ((try? c.decodeIfPresent(Bool.self, forKey: .privateCompose)) ?? nil) ?? false
+        // Lenient: a non-string or an empty string is none.
+        d.writingInstructions = WritingPreference.normalized((try? c.decodeIfPresent(String.self, forKey: .writingInstructions)) ?? nil)
         // Lenient: a `vocabulary` that is not a list is ignored and counted as one skipped entry; each bad entry is skipped inside `Vocabulary`.
         if c.contains(.vocabulary) {
             d.vocabulary = (try? c.decode(Vocabulary.self, forKey: .vocabulary)) ?? Vocabulary(skipped: 1)
