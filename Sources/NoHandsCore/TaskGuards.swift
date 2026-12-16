@@ -33,6 +33,17 @@ public enum StopWords {
     /// of the global table; a false stop then costs a retry, a missed one a wrong action. With nothing running, never.
     public static func isStop(_ transcript: String) -> Bool { isStop(transcript, busy: false) }
 
+    /// True when any word of `transcript` is one that makes a stop phrase ("stop", "cancel", "abort", "halt", "never
+    /// mind"), or the last word may be the start of one ("never", "canc"): the words may be, or be becoming, a stop.
+    /// Speculative start (plan P1) never sends such words to a model.
+    public static func mayBeStop(_ transcript: String) -> Bool {
+        let tokens = CommandGrammar.normalize(transcript).joined(separator: " ")
+            .replacingOccurrences(of: "never mind", with: "nevermind").split(separator: " ").map(String.init)
+        if tokens.contains(where: { stopTokens.contains($0) || $0.hasPrefix("stop") }) { return true }
+        guard let last = tokens.last, last.count >= 3 else { return false }
+        return stopTokens.contains { $0.hasPrefix(last) }
+    }
+
     public static func isStop(_ transcript: String, busy: Bool) -> Bool {
         let phrase = CommandGrammar.normalize(transcript).joined(separator: " ")
         if phrases.contains(phrase) { return true }

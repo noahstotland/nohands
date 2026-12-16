@@ -314,6 +314,10 @@ import Foundation
         let c = try AppConfig.load(from: row.json.map { Data($0.utf8) }, environment: [:])
         #expect(c.earlyStart == row.early && c.takeoverPauseSeconds == row.pause, "\(row.json ?? "nil")")
     }
+    // Speculative start (plan P1): on by default; only a bool false turns it off.
+    for (json, on) in [("{}", true), (#"{"speculativeStart":false}"#, false), (#"{"speculativeStart":"off"}"#, true)] {
+        #expect(try AppConfig.load(from: Data(json.utf8), environment: [:]).speculativeStart == on, "\(json)")
+    }
 }
 
 @Test func taskLoopAndScreenshotKeys() throws {

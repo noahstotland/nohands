@@ -178,6 +178,19 @@ public struct EndpointPolicy: Sendable {
         guard mode == .command, !attention.isStop(transcript), let phrase = addressed(transcript) else { return false }
         let words = CommandGrammar.normalize(phrase)
         guard let last = words.last, words.first != "spell", !UtteranceMerger.functionWords.contains(last) else { return false }
+        if namesGuardedWord(phrase, frontmost: frontmost) { return false }
+        guard let hit = match(phrase, frontmost: frontmost, textFocused: textFocused) else { return true }
+        return hit.confirm == nil && !Self.isNear(hit)
+            && !hit.actions.contains { isDestructive($0, frontmost: frontmost) }
+    }
+
+    /// Every word the end-of-utterance rule refuses on sight: the hard words and the forms that let a step past a guard.
+    static let guardedWords = CommandGrammar.hardWords.union(allowingWords)
+
+    /// The part of `closesOnEndOfTurn` that reads only the words (also used by speculative start, plan P1): `phrase`
+    /// (without the attention word) names a guarded verb or a hard word, parsed or not, also in a macro's steps; is
+    /// something the speaker check guards; or is a spoken yes, which may be the answer that lets a held send go ahead.
+    public func namesGuardedWord(_ phrase: String, frontmost: String? = nil) -> Bool {
         func guarded(_ phrase: String) -> Bool {
             let words = CommandGrammar.normalize(phrase)
             // Split as the guards split a goal ("Send…", "check out"), every form, negated or not: stricter than they are.
@@ -187,12 +200,9 @@ public struct EndpointPolicy: Sendable {
                 || !Self.allowingWords.isDisjoint(with: tokens + joined)
                 || SpeakerRule.commandClass(phrase, mode: .command, grammar: grammar, macros: macros, frontmost: frontmost) == .guarded
         }
-        if guarded(phrase) || macros.match(phrase).map({ $0.steps.contains(where: guarded) }) == true { return false }
+        if guarded(phrase) || macros.match(phrase).map({ $0.steps.contains(where: guarded) }) == true { return true }
         // A spoken yes may be the answer that lets a held send, payment or order go ahead: it keeps the full wait.
-        if ConfirmAnswer.isYes(phrase) { return false }
-        guard let hit = match(phrase, frontmost: frontmost, textFocused: textFocused) else { return true }
-        return hit.confirm == nil && !Self.isNear(hit)
-            && !hit.actions.contains { isDestructive($0, frontmost: frontmost) }
+        return ConfirmAnswer.isYes(phrase)
     }
 
     /// `isDestructive(_:)`, plus what NH-210's guard and the irreversible guard say about the front app: a chord the

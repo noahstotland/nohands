@@ -45,6 +45,9 @@ public struct AppConfig: Codable, Equatable, Sendable {
     public var takeoverPauseSeconds: Int = 60
     /// Read the screen and warm the model while a task request is still being spoken (NH-227).
     public var earlyStart: Bool = true
+    /// Start the local router's call at the first pause or the end-of-turn signal, on the words so far; only reads run
+    /// before the end of speech is confirmed (plan P1).
+    public var speculativeStart: Bool = true
     public var intentBackend: IntentBackend = .auto
     public var localModel: String?
     public var ollamaURL: String = AppConfig.defaultOllamaURL
@@ -191,7 +194,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case anthropicAPIKey, intentModel, intentEffort, asrModelVersion, silenceMs, earlySilenceMs, mergeWindowMs, mergeWindowUnfinishedMs, mergeWindowCompleteMs
-        case gridColumns, gridRows, moveStepPx, scrollStepLines, pointerGlideMs, labelSize, overlayOpacity, stopOnUserInput, takeoverPauseSeconds, earlyStart
+        case gridColumns, gridRows, moveStepPx, scrollStepLines, pointerGlideMs, labelSize, overlayOpacity, stopOnUserInput, takeoverPauseSeconds, earlyStart, speculativeStart
         case intentBackend, localModel, ollamaURL
         case maxTaskSteps, maxMediaTaskSteps, llmDeadlineMs, settleMs, settleQuietMs, maxObservedElements
         case localLlmDeadlineMs, localMaxObservedElements
@@ -229,6 +232,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         d.stopOnUserInput = (try? c.decodeIfPresent(Bool.self, forKey: .stopOnUserInput)) ?? d.stopOnUserInput
         d.takeoverPauseSeconds = (try? c.decodeIfPresent(Int.self, forKey: .takeoverPauseSeconds)) ?? d.takeoverPauseSeconds
         d.earlyStart = (try? c.decodeIfPresent(Bool.self, forKey: .earlyStart)) ?? d.earlyStart
+        d.speculativeStart = (try? c.decodeIfPresent(Bool.self, forKey: .speculativeStart)) ?? d.speculativeStart
         // Unknown backend values fall back to .auto instead of invalidating the config.
         d.intentBackend = (try c.decodeIfPresent(String.self, forKey: .intentBackend)).flatMap(IntentBackend.init(rawValue:)) ?? .auto
         d.localModel = try c.decodeIfPresent(String.self, forKey: .localModel)
