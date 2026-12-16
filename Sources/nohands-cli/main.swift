@@ -43,6 +43,9 @@ func usage() -> Never {
       nohands-cli corrections [clear] [--file <path>] [--json <out>]
                                      (replays the corrections log, ~/.config/nohands/corrections.json, through your
                                       vocabulary and the grammar: fixed, misread or model per pair; clear deletes it)
+      nohands-cli thread-dump [--app Messages|Mail|Slack] [--out <file>] [--count N] | --from <file>
+                                     (waits 3 s, writes the front conversation's Accessibility tree to a fixture file,
+                                      mode 600, and prints the turns the thread reader parses; --from parses a file again)
       nohands-cli enroll [--files <wav>...] [--out <file>]
                                      (records you reading 5 phrases, or reads the files, and saves your voice print, numbers
                                       only, to ~/.config/nohands/voiceprint.json; NoHands then acts only on that voice,
@@ -565,6 +568,8 @@ var exitStatus: Int32 = 0
             exitStatus = await recordCorpus(rest)
         case "corrections":
             exitStatus = corrections(rest)
+        case "thread-dump":
+            exitStatus = threadDump(rest)
         case "eval":
             exitStatus = try await runEval(rest)
         case "listen":

@@ -1,0 +1,228 @@
+{
+ "app": "Slack",
+ "elements": [
+  {
+   "depth": 2,
+   "frame": {
+    "height": 16,
+    "width": 200,
+    "x": 10,
+    "y": 80
+   },
+   "role": "AXStaticText",
+   "value": "general"
+  },
+  {
+   "depth": 2,
+   "frame": {
+    "height": 16,
+    "width": 200,
+    "x": 10,
+    "y": 100
+   },
+   "role": "AXStaticText",
+   "value": "random"
+  },
+  {
+   "depth": 2,
+   "frame": {
+    "height": 660,
+    "width": 740,
+    "x": 260,
+    "y": 40
+   },
+   "role": "AXWebArea"
+  },
+  {
+   "depth": 3,
+   "frame": {
+    "height": 20,
+    "width": 200,
+    "x": 300,
+    "y": 50
+   },
+   "role": "AXStaticText",
+   "value": "general"
+  },
+  {
+   "depth": 4,
+   "frame": {
+    "height": 16,
+    "width": 80,
+    "x": 560,
+    "y": 80
+   },
+   "role": "AXButton",
+   "title": "Today"
+  },
+  {
+   "depth": 5,
+   "frame": {
+    "height": 60,
+    "width": 740,
+    "x": 260,
+    "y": 100
+   },
+   "role": "AXGroup"
+  },
+  {
+   "depth": 6,
+   "frame": {
+    "height": 16,
+    "width": 120,
+    "x": 320,
+    "y": 100
+   },
+   "role": "AXButton",
+   "title": "Emily Benchley"
+  },
+  {
+   "depth": 6,
+   "frame": {
+    "height": 16,
+    "width": 60,
+    "x": 450,
+    "y": 100
+   },
+   "role": "AXLink",
+   "title": "9:14 AM"
+  },
+  {
+   "depth": 7,
+   "frame": {
+    "height": 16,
+    "width": 400,
+    "x": 320,
+    "y": 120
+   },
+   "role": "AXStaticText",
+   "value": "Deploy is done"
+  },
+  {
+   "depth": 7,
+   "frame": {
+    "height": 16,
+    "width": 80,
+    "x": 320,
+    "y": 140
+   },
+   "role": "AXButton",
+   "title": "1 reaction, thumbs up"
+  },
+  {
+   "depth": 5,
+   "frame": {
+    "height": 30,
+    "width": 740,
+    "x": 260,
+    "y": 160
+   },
+   "role": "AXGroup"
+  },
+  {
+   "depth": 6,
+   "frame": {
+    "height": 16,
+    "width": 40,
+    "x": 270,
+    "y": 160
+   },
+   "role": "AXLink",
+   "title": "9:15 AM"
+  },
+  {
+   "depth": 7,
+   "frame": {
+    "height": 16,
+    "width": 400,
+    "x": 320,
+    "y": 160
+   },
+   "role": "AXStaticText",
+   "value": "Logs are clean"
+  },
+  {
+   "depth": 7,
+   "frame": {
+    "height": 16,
+    "width": 80,
+    "x": 320,
+    "y": 175
+   },
+   "role": "AXButton",
+   "title": "2 replies"
+  },
+  {
+   "depth": 5,
+   "frame": {
+    "height": 60,
+    "width": 740,
+    "x": 260,
+    "y": 200
+   },
+   "role": "AXGroup"
+  },
+  {
+   "depth": 6,
+   "frame": {
+    "height": 16,
+    "width": 120,
+    "x": 320,
+    "y": 200
+   },
+   "role": "AXButton",
+   "title": "Sam Benchley"
+  },
+  {
+   "depth": 6,
+   "frame": {
+    "height": 16,
+    "width": 60,
+    "x": 450,
+    "y": 200
+   },
+   "role": "AXLink",
+   "title": "9:20 AM"
+  },
+  {
+   "depth": 7,
+   "frame": {
+    "height": 16,
+    "width": 400,
+    "x": 320,
+    "y": 220
+   },
+   "role": "AXStaticText",
+   "value": "Thanks!"
+  },
+  {
+   "depth": 7,
+   "frame": {
+    "height": 16,
+    "width": 50,
+    "x": 360,
+    "y": 220
+   },
+   "role": "AXStaticText",
+   "value": "(edited)"
+  },
+  {
+   "depth": 3,
+   "editable": true,
+   "frame": {
+    "height": 40,
+    "width": 700,
+    "x": 280,
+    "y": 640
+   },
+   "role": "AXTextArea"
+  }
+ ],
+ "window": {
+  "height": 700,
+  "width": 1000,
+  "x": 0,
+  "y": 0
+ },
+ "windowTitle": "general - Acme - Slack"
+}

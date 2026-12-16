@@ -1,0 +1,140 @@
+{
+ "app": "Mail",
+ "elements": [
+  {
+   "depth": 3,
+   "frame": {
+    "height": 200,
+    "width": 680,
+    "x": 310,
+    "y": 60
+   },
+   "role": "AXGroup"
+  },
+  {
+   "depth": 4,
+   "frame": {
+    "height": 16,
+    "width": 400,
+    "x": 320,
+    "y": 60
+   },
+   "role": "AXStaticText",
+   "value": "From: Emily Benchley <emily@example.com>"
+  },
+  {
+   "depth": 4,
+   "frame": {
+    "height": 16,
+    "width": 200,
+    "x": 320,
+    "y": 80
+   },
+   "role": "AXStaticText",
+   "value": "Subject: Re: Deck"
+  },
+  {
+   "depth": 4,
+   "frame": {
+    "height": 16,
+    "width": 180,
+    "x": 800,
+    "y": 60
+   },
+   "role": "AXStaticText",
+   "value": "Yesterday at 18:02"
+  },
+  {
+   "depth": 4,
+   "frame": {
+    "height": 150,
+    "width": 680,
+    "x": 310,
+    "y": 100
+   },
+   "role": "AXWebArea"
+  },
+  {
+   "depth": 5,
+   "frame": {
+    "height": 16,
+    "width": 400,
+    "x": 320,
+    "y": 110
+   },
+   "role": "AXStaticText",
+   "value": "Can you send the deck before Friday?"
+  },
+  {
+   "depth": 3,
+   "frame": {
+    "height": 200,
+    "width": 680,
+    "x": 310,
+    "y": 270
+   },
+   "role": "AXGroup"
+  },
+  {
+   "depth": 4,
+   "frame": {
+    "height": 16,
+    "width": 50,
+    "x": 320,
+    "y": 270
+   },
+   "role": "AXStaticText",
+   "value": "From:"
+  },
+  {
+   "depth": 4,
+   "frame": {
+    "height": 16,
+    "width": 200,
+    "x": 380,
+    "y": 270
+   },
+   "role": "AXButton",
+   "title": "Sam Benchley"
+  },
+  {
+   "depth": 4,
+   "frame": {
+    "height": 16,
+    "width": 180,
+    "x": 800,
+    "y": 270
+   },
+   "role": "AXStaticText",
+   "value": "Today at 9:00 AM"
+  },
+  {
+   "depth": 4,
+   "frame": {
+    "height": 150,
+    "width": 680,
+    "x": 310,
+    "y": 300
+   },
+   "role": "AXWebArea"
+  },
+  {
+   "depth": 5,
+   "frame": {
+    "height": 16,
+    "width": 400,
+    "x": 320,
+    "y": 310
+   },
+   "role": "AXStaticText",
+   "value": "Sent it this morning."
+  }
+ ],
+ "window": {
+  "height": 700,
+  "width": 1000,
+  "x": 0,
+  "y": 0
+ },
+ "windowTitle": "Re: Deck"
+}

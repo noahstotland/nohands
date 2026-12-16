@@ -60,6 +60,7 @@ Optional file `~/.config/nohands/config.json`; every key may be omitted. Changes
 | `correctionLog` | `false` | `true` keeps, on this Mac only, each time you correct what NoHands heard: the words it heard and the words you meant, in `~/.config/nohands/corrections.json`; read with `nohands-cli corrections`, delete with `nohands-cli corrections clear`; see [Privacy](privacy.md) |
 | `skillAutonomy` | `{"none": "auto", "reads_private": "auto", "sends": "countdown", "deletes": "ask", "pays": "ask"}` | per consequence class, `ask`, `countdown` or `auto`; `deletes` and `pays` are always `ask`; see the Skill autonomy note below |
 | `skillCountdownMs` | `4000` | 2000 to 15000; how long a draft card counts down before it sends |
+| `messagesDatabase` | `false` | `true` lets the `messages.read_thread` skill read a thread you name by phone number or email from the Messages database (`~/Library/Messages/chat.db`), opened read-only, instead of the thread open on screen. Needs Full Disk Access for NoHands (System Settings > Privacy & Security). A thread named by a person's name is still read from the open Messages window. See [Privacy](privacy.md) |
 | `vocabulary` | `[]` | up to 200 entries; see Vocabulary |
 | `macros` | `{}` | up to 50 macros of 20 steps; see Macros |
 | `packRegistryURL` | the NoHands registry | an `https` address with a public host and no user or password; `""` turns the registry off; see the Pack registry note below |

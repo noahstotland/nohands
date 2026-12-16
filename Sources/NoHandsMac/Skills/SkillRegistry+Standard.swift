@@ -7,6 +7,7 @@ extension SkillRegistry {
             MessagesSend(),
             MessagesOpenThread(),
             ContactsFind(),
+            MessagesReadThread(),
         ])
     }
 }

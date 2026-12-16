@@ -1,0 +1,163 @@
+{
+ "app": "Mail",
+ "elements": [
+  {
+   "depth": 3,
+   "frame": {
+    "height": 16,
+    "width": 50,
+    "x": 320,
+    "y": 60
+   },
+   "role": "AXStaticText",
+   "value": "From:"
+  },
+  {
+   "depth": 3,
+   "frame": {
+    "height": 16,
+    "width": 300,
+    "x": 380,
+    "y": 60
+   },
+   "role": "AXStaticText",
+   "value": "Emily Benchley <emily@example.com>"
+  },
+  {
+   "depth": 3,
+   "frame": {
+    "height": 16,
+    "width": 60,
+    "x": 320,
+    "y": 80
+   },
+   "role": "AXStaticText",
+   "value": "Subject:"
+  },
+  {
+   "depth": 3,
+   "frame": {
+    "height": 16,
+    "width": 300,
+    "x": 380,
+    "y": 80
+   },
+   "role": "AXStaticText",
+   "value": "Lunch on Friday"
+  },
+  {
+   "depth": 3,
+   "frame": {
+    "height": 16,
+    "width": 30,
+    "x": 320,
+    "y": 100
+   },
+   "role": "AXStaticText",
+   "value": "To:"
+  },
+  {
+   "depth": 3,
+   "frame": {
+    "height": 16,
+    "width": 100,
+    "x": 380,
+    "y": 100
+   },
+   "role": "AXStaticText",
+   "value": "Noah"
+  },
+  {
+   "depth": 3,
+   "frame": {
+    "height": 16,
+    "width": 180,
+    "x": 800,
+    "y": 60
+   },
+   "role": "AXStaticText",
+   "value": "December 14, 2026 at 9:14 AM"
+  },
+  {
+   "depth": 3,
+   "frame": {
+    "height": 560,
+    "width": 680,
+    "x": 310,
+    "y": 130
+   },
+   "role": "AXScrollArea"
+  },
+  {
+   "depth": 4,
+   "frame": {
+    "height": 560,
+    "width": 680,
+    "x": 310,
+    "y": 130
+   },
+   "role": "AXWebArea"
+  },
+  {
+   "depth": 5,
+   "frame": {
+    "height": 40,
+    "width": 660,
+    "x": 320,
+    "y": 140
+   },
+   "role": "AXGroup"
+  },
+  {
+   "depth": 6,
+   "frame": {
+    "height": 16,
+    "width": 40,
+    "x": 320,
+    "y": 140
+   },
+   "role": "AXStaticText",
+   "value": "Hi,"
+  },
+  {
+   "depth": 6,
+   "frame": {
+    "height": 16,
+    "width": 400,
+    "x": 320,
+    "y": 160
+   },
+   "role": "AXStaticText",
+   "value": "Shall we move lunch to Friday? The new place has a"
+  },
+  {
+   "depth": 6,
+   "frame": {
+    "height": 16,
+    "width": 40,
+    "x": 720,
+    "y": 160
+   },
+   "role": "AXLink",
+   "title": "menu"
+  },
+  {
+   "depth": 3,
+   "frame": {
+    "height": 20,
+    "width": 80,
+    "x": 900,
+    "y": 660
+   },
+   "role": "AXButton",
+   "title": "Reply"
+  }
+ ],
+ "window": {
+  "height": 700,
+  "width": 1000,
+  "x": 0,
+  "y": 0
+ },
+ "windowTitle": "Lunch on Friday"
+}

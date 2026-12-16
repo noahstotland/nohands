@@ -347,13 +347,16 @@ import Foundation
     }
 }
 
-/// The corrections log is opt-in (NH-267): only a real `true` turns it on.
-@Test func correctionLogIsOffUnlessTheConfigSaysTrue() throws {
-    let table: [(String?, Bool)] = [(nil, false), ("{}", false), (#"{"correctionLog":true}"#, true),
-                                    (#"{"correctionLog":"yes"}"#, false), (#"{"correctionLog":1}"#, false), ("{", false)]
-    for (json, expected) in table {
-        let config = (try? AppConfig.load(from: json.map { Data($0.utf8) }, environment: [:])) ?? AppConfig()
-        #expect(config.correctionLog == expected, "\(json ?? "nil")")
+/// The corrections log (NH-267) and the Messages database read (NH-279) are opt-in: only a real `true` turns one on.
+@Test func optInKeysAreOffUnlessTheConfigSaysTrue() throws {
+    let keys: [(String, (AppConfig) -> Bool)] = [("correctionLog", \.correctionLog), ("messagesDatabase", \.messagesDatabase)]
+    for (key, read) in keys {
+        let table: [(String?, Bool)] = [(nil, false), ("{}", false), ("{\"\(key)\":true}", true),
+                                        ("{\"\(key)\":\"yes\"}", false), ("{\"\(key)\":1}", false), ("{", false)]
+        for (json, expected) in table {
+            let config = (try? AppConfig.load(from: json.map { Data($0.utf8) }, environment: [:])) ?? AppConfig()
+            #expect(read(config) == expected, "\(key) \(json ?? "nil")")
+        }
     }
 }
 
