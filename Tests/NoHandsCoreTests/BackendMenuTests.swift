@@ -38,24 +38,29 @@ import Testing
 }
 
 @Test func backendMenuTitleAndRows() {
-    let claudeTitles = (key: "Claude", none: "Claude (choose Set Claude API key… first)", saved: "Claude (restart NoHands to use the new key)")
-    for backend in IntentBackend.allCases {
-        for hasKey in [true, false] {
-            for saved in [true, false] {
-                var config = AppConfig()
-                config.intentBackend = backend
-                config.anthropicAPIKey = hasKey ? "sk-test" : nil
-                let name = "\(backend) key=\(hasKey) saved=\(saved)"
-                let effective = config.effectiveBackend
-                let expectedTitle = ["Model: Claude", "Model: Local", "Model: Off"][effective == .claude ? 0 : effective == .local ? 1 : 2]
-                #expect(BackendMenu.title(config: config) == expectedTitle, "\(name): title")
-                let rows = BackendMenu.rows(config: config, keySavedThisSession: saved)
-                #expect(rows.map(\.choice) == [.claude, .local], "\(name): order")
-                #expect(rows[0].title == (hasKey ? claudeTitles.key : saved ? claudeTitles.saved : claudeTitles.none), "\(name): claude title")
-                #expect(rows[0].enabled == hasKey && rows[1].enabled, "\(name): enabled")
-                #expect(rows[1].title == "Local model", "\(name): local title")
-                #expect(rows[0].checked == (effective == .claude) && rows[1].checked == (effective == .local), "\(name): checks")
-            }
+    let needs = (key: "", none: " (choose Set Claude API key… first)", saved: " (restart NoHands to use the new key)")
+    // (backend, key, title, the checked row): `auto` with a key is local first, then Claude (plan L6); the file-only
+    // `claudeFirst` shows what it resolves to.
+    let table: [(IntentBackend, Bool, String, BackendChoice?)] = [
+        (.auto, true, "Model: Local, then Claude", .auto), (.auto, false, "Model: Local", .local),
+        (.claudeFirst, true, "Model: Claude", .claude), (.claudeFirst, false, "Model: Local", .local),
+        (.claude, true, "Model: Claude", .claude), (.claude, false, "Model: Off", nil),
+        (.local, true, "Model: Local", .local), (.local, false, "Model: Local", .local),
+        (.off, true, "Model: Off", nil),
+    ]
+    for (backend, hasKey, title, checked) in table {
+        for saved in [true, false] {
+            var config = AppConfig()
+            config.intentBackend = backend
+            config.anthropicAPIKey = hasKey ? "sk-test" : nil
+            let name = "\(backend) key=\(hasKey) saved=\(saved)"
+            #expect(BackendMenu.title(config: config) == title, "\(name): title")
+            let rows = BackendMenu.rows(config: config, keySavedThisSession: saved)
+            #expect(rows.map(\.choice) == [.auto, .claude, .local], "\(name): order")
+            let suffix = hasKey ? needs.key : saved ? needs.saved : needs.none
+            #expect(rows.map(\.title) == ["Local first, then Claude" + suffix, "Claude" + suffix, "Local model only"], "\(name): titles")
+            #expect(rows.map(\.enabled) == [hasKey, hasKey, true], "\(name): enabled")
+            #expect(rows.filter(\.checked).map(\.choice) == (checked.map { [$0] } ?? []), "\(name): checks")
         }
     }
 }

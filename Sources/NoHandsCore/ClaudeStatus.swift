@@ -105,9 +105,9 @@ public enum ClaudeStatus {
         switch config.intentBackend {
         case .local, .off:
             return "Claude: not used (intentBackend = \(config.intentBackend.rawValue))"
-        case .auto, .claude:
+        case .auto, .claudeFirst, .claude:
             guard hasKey(config) else {
-                return config.intentBackend == .auto
+                return config.intentBackend != .claude
                     ? "Claude: no key, using the local model"
                     : "Claude: no key, LLM off (add anthropicAPIKey)"
             }

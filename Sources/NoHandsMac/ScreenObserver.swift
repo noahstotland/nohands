@@ -28,6 +28,12 @@ public struct ScreenObserver: Sendable {
         self.audio = audio
     }
 
+    /// The same reader with another element cap: a hand-off to Claude (plan L6) reads with Claude's cap.
+    public func capped(_ maxElements: Int) -> ScreenObserver {
+        ScreenObserver(ax: ax, maxElements: maxElements, harness: harness, snapshotTimeoutMs: snapshotTimeoutMs, audio: audio,
+                       watcher: watcher)
+    }
+
     /// `labels` holds exactly the elements listed in the observation (those `ElementRules.keeps` keeps, first
     /// `maxElements` in listing order). While number badges are shown (`overlay` is `.labels`), the badges' own
     /// elements and numbers are used, so a number the model picks is the one the user sees. Off the main actor, pass

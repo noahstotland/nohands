@@ -17,11 +17,12 @@ extension TextRewriting {
 
 /// The rewriter for the backend in effect; nil when the model is off.
 public enum TextRewriters {
-    public static func make(config: AppConfig, session: URLSession = .shared) -> (any TextRewriting)? {
-        switch config.effectiveBackend {
-        case .claude: ClaudeTextRewriter(config: config, session: session)
-        case .local: OllamaTextRewriter(config: config, session: session)
-        case .off: nil
+    /// `use` is `.rewrite` (selected text) or `.draftEdit` (the draft card, local with `privateCompose`).
+    public static func make(config: AppConfig, use: ModelUse = .rewrite, session: URLSession = .shared) -> (any TextRewriting)? {
+        switch ModelRoute.host(for: use, config: config) {
+        case .claude?: ClaudeTextRewriter(config: config, session: session)
+        case .loopback?: OllamaTextRewriter(config: config, session: session)
+        case nil: nil
         }
     }
 }

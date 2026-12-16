@@ -64,14 +64,13 @@ public enum RouterStep: Equatable, Sendable {
     case runChain(SkillChain)
     /// The router said the request is a chain: make the second call (`RouterRequest.planPrompt`), then map its answer.
     case planChain
+    /// No skill or offered command fits: a short task may (L8), then `ClaudeHandoff` decides (L6).
+    case notSupported
     /// One line on the prompt's row and nothing run.
     case tell(String)
     /// Nothing at all: speech not meant for the computer.
     case nothing
 
-    /// No skill or offered command fits: the line names what would make it work. L6 hands such a request to Claude
-    /// when a key is set.
-    public static let notSupportedLine = "can't do that on the local model: a Claude key can"
     /// A required field the request did not say.
     public static func missingLine(_ field: String) -> String {
         field == "recipient" ? "say who it's for" : "say the \(field) too"
@@ -88,7 +87,7 @@ public enum RouterStep: Equatable, Sendable {
             if let gap = chain.missing(catalog: catalog) { return .tell(missingLine(gap.field)) }
             return .runChain(chain)
         case .ignore: return .nothing
-        case .notSupported: return .tell(notSupportedLine)
+        case .notSupported: return .notSupported
         case .command(let phrase): return .runCommand(phrase)
         case .writeOnly(let body, let wording): return .write(body: body, wording: wording, call: nil)
         case .skill(let call):

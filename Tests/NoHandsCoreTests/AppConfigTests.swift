@@ -54,7 +54,12 @@ import Foundation
         try AppConfig.load(from: Data(json.utf8), environment: env)
     }
     #expect(try cfg("{}").effectiveBackend == .local)
-    #expect(try cfg(#"{"anthropicAPIKey":"k"}"#).effectiveBackend == .claude)
+    // `auto` is local first (plan L6): Claude gets only a hand-off. `claudeFirst` keeps what `auto` meant before.
+    #expect(try cfg(#"{"anthropicAPIKey":"k"}"#).effectiveBackend == .local)
+    #expect(try cfg(#"{"anthropicAPIKey":"k","intentBackend":"claudeFirst"}"#).effectiveBackend == .claude)
+    #expect(try cfg(#"{"intentBackend":"claudeFirst"}"#).effectiveBackend == .local)
+    #expect(try cfg("{}").privateCompose == false && cfg(#"{"privateCompose":true}"#).privateCompose == true)
+    #expect(try cfg(#"{"privateCompose":"yes"}"#).privateCompose == false)   // a wrong type keeps the default
     #expect(try cfg(#"{"anthropicAPIKey":"k","intentBackend":"local"}"#).effectiveBackend == .local)
     #expect(try cfg(#"{"intentBackend":"claude"}"#).effectiveBackend == .off)
     #expect(try cfg(#"{"intentBackend":"off","anthropicAPIKey":"k"}"#).effectiveBackend == .off)
@@ -111,7 +116,8 @@ import Foundation
     let local = try AppConfig.load(from: Data(#"{"llmDeadlineMs":5000,"maxObservedElements":200}"#.utf8), environment: [:])
     #expect(local.effectiveBackend == .local)
     #expect(local.observedElementCap == 40)
-    let claude = try AppConfig.load(from: Data(#"{"llmDeadlineMs":5000,"maxObservedElements":200}"#.utf8), environment: ["ANTHROPIC_API_KEY": "k"])
+    let claude = try AppConfig.load(from: Data(#"{"intentBackend":"claude","llmDeadlineMs":5000,"maxObservedElements":200}"#.utf8),
+                                    environment: ["ANTHROPIC_API_KEY": "k"])
     #expect(claude.effectiveBackend == .claude)
     #expect(claude.observedElementCap == 200)
 }
@@ -323,12 +329,12 @@ import Foundation
 @Test func taskLoopAndScreenshotKeys() throws {
     // (json, taskLoop, taskScreenshots, conversation screenshots in effect)
     let table: [(String, TaskLoop, Bool, Bool)] = [
-        (#"{"anthropicAPIKey":"k"}"#, .auto, true, true),
-        (#"{"anthropicAPIKey":"k","taskScreenshots":false}"#, .auto, false, false),
-        (#"{"anthropicAPIKey":"k","taskScreenshots":"no"}"#, .auto, true, true),
-        (#"{"anthropicAPIKey":"k","taskLoop":"classic"}"#, .classic, true, false),
-        (#"{"anthropicAPIKey":"k","taskLoop":"conversation"}"#, .conversation, true, true),
-        (#"{"anthropicAPIKey":"k","taskLoop":"fast"}"#, .auto, true, true),
+        (#"{"intentBackend":"claude","anthropicAPIKey":"k"}"#, .auto, true, true),
+        (#"{"intentBackend":"claude","anthropicAPIKey":"k","taskScreenshots":false}"#, .auto, false, false),
+        (#"{"intentBackend":"claude","anthropicAPIKey":"k","taskScreenshots":"no"}"#, .auto, true, true),
+        (#"{"intentBackend":"claude","anthropicAPIKey":"k","taskLoop":"classic"}"#, .classic, true, false),
+        (#"{"intentBackend":"claude","anthropicAPIKey":"k","taskLoop":"conversation"}"#, .conversation, true, true),
+        (#"{"intentBackend":"claude","anthropicAPIKey":"k","taskLoop":"fast"}"#, .auto, true, true),
         (#"{"taskLoop":"conversation"}"#, .conversation, true, false),   // local backend: no pictures
     ]
     for (json, loop, shots, effective) in table {

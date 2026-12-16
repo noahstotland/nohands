@@ -84,3 +84,23 @@ extension ClaudeIntentResolverTests {
         }
     }
 }
+
+/// With `intentBackend` `local` every factory builds a loopback client, whatever else the config holds (plan L6).
+@Test func onTheLocalBackendEveryFactoryBuildsALoopbackClient() {
+    for privateCompose in [false, true] {
+        var config = AppConfig()
+        config.intentBackend = .local
+        config.anthropicAPIKey = "sk-test-key"
+        config.privateCompose = privateCompose
+        for use in ModelUse.allCases {
+            let runner = PromptRunners.make(config: config, use: use)
+            #expect(runner == nil || runner is OllamaPromptRunner, "\(use)")
+        }
+        #expect(PromptRunners.writer(config: config) is OllamaStreamingPromptRunner)
+        for use in [ModelUse.rewrite, .draftEdit] { #expect(TextRewriters.make(config: config, use: use) is OllamaTextRewriter, "\(use)") }
+        #expect(HandoffResolver.make(config: config) == nil)
+        config.intentBackend = .auto
+        #expect(HandoffResolver.make(config: config) is ClaudeIntentResolver)
+        #expect(PromptRunners.writer(config: config) is OllamaStreamingPromptRunner)
+    }
+}

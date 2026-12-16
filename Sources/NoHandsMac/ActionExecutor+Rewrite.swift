@@ -86,6 +86,7 @@ extension ActionExecutor {
     /// Uses the rewriter for the backend in `config` from the next rewrite on.
     public func useRewriter(config: AppConfig) {
         rewriter = TextRewriters.make(config: config)
+        draftRewriter = TextRewriters.make(config: config, use: .draftEdit)
         rewriteUnavailable = config.intentBackend == .off ? Self.rewriteOff : Self.rewriteNeedsModel
     }
 }

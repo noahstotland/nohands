@@ -72,7 +72,7 @@ final class SetupModel: ObservableObject {
         let steps = SetupFlow.steps(location: AppMover.location)
         self.steps = steps
         step = .welcome
-        if hooks.config().effectiveBackend == .claude, !(hooks.config().anthropicAPIKey ?? "").isEmpty {
+        if ClaudeHandoff.taskConfig(hooks.config()) != nil {
             brain = .claude
             claude = .done("Claude is already set up.")
         }

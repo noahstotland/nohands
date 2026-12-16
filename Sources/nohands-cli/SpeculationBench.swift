@@ -100,7 +100,7 @@ struct SpeculationBench {
         case .write: "write"
         case .runChain: "chain"
         case .planChain: "plan"
-        case .tell: "tell"
+        case .tell, .notSupported: "tell"
         case .nothing: "ignore"
         }
     }

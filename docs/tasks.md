@@ -4,13 +4,13 @@ How a request the grammar does not understand runs. Back to the [README](../READ
 
 ## On the local model: the router
 
-With the local model as the backend (`intentBackend` `local`, or `auto` with no Claude key), a request the grammar does not understand is not a task. NoHands asks the model once, and it answers with exactly one of these (`localTasks` `router`, the default):
+With the local model as the backend (`intentBackend` `auto`, the default, or `local`), a request the grammar does not understand is not a task. NoHands asks the model once, and it answers with exactly one of these (`localTasks` `router`, the default):
 
 - **A skill and its fields**, such as sending a message, adding a reminder, opening a website or listing calendar events. Code runs the skill through the skill guard: a send shows its draft first, a delete or a payment waits for a spoken yes, and a skill whose app needs a permission says which one. The model fills fields with your words as you said them and never guesses a name you did not say (`say who it's for`); a name you taught NoHands (`my boss`, see Memory in [Using NoHands](using-nohands.md)) stands for that person.
 - **A grammar command you meant.** NoHands offers the model up to 5 commands close to what it heard (by sound, or sharing your words): "new tap" or "give me a new tab" can run `new tab`. The chosen command runs exactly as if you had said it, so a command that asks first still asks.
 - **Text to write**, when you ask NoHands to word something for you ("reply to emily that I can't make it", "write a polite decline"). A second call, the writer, composes it as from you, and NoHands shows it on the draft card before a send, or types it where you are typing when no one is named ([Voice commands](voice-commands.md#the-draft-card)).
 - **A chain** of two or three skills, when one skill must first read or find what another uses ("email the pdf I downloaded to sam", "text emily the address from my clipboard", "remind me about what's on this page tomorrow"). The router only says it is a chain; a second call plans the steps, so single requests keep their speed. Code checks the whole chain before anything runs, and refuses all of it when a step names a skill or field that does not exist, uses a step that has not run or that finds nothing, or puts a result where it does not fit (a file into a message body): `can't chain that: <reason>`. More than three steps is not supported. See [Using NoHands](using-nohands.md#requests-in-two-or-three-steps).
-- **Not supported**: no skill and no offered command fits (deleting mail, paying, calling). Before saying so, NoHands tries a [short task](#short-tasks-in-any-app) in the app in front; when that finds nothing either, the row says `can't do that on the local model: a Claude key can`.
+- **Not supported**: no skill and no offered command fits (deleting mail, paying, calling). Before saying so, NoHands tries a [short task](#short-tasks-in-any-app) in the app in front; when that finds nothing either, it goes to Claude or ends with one line (next section).
 - **Nothing**, for speech not meant for the computer ("thanks", "honey, can you grab the door").
 
 A skill that reads (a thread, an email, the calendar, the page, the clipboard) shows what it read, or, when you asked a question about it, one more call answers from what was read on the answer panel ([Using NoHands](using-nohands.md)).
@@ -23,12 +23,22 @@ With `speculativeStart` on (the default), NoHands does not wait for you to finis
 
 **What the local model does not do.** It runs no open-ended task: what it can do is bounded by the skills NoHands has (listed in [Using NoHands](using-nohands.md)), one skill per request or a fixed chain of at most three, and by the [short tasks](#short-tasks-in-any-app) it can choose from an app's own menus and controls (at most three checked steps). It does not look at the screen to click its way freely through an app, plan a chain longer than three steps, or take words added while it works; a request nothing covers ends with the not-supported line above rather than a guess. Writing works from the newest 12 messages of a thread and is slower than Claude. `"localTasks": "experimental"` brings back the classic task loop below on the local model; it has not completed a task there.
 
+### When the local side cannot do it
+
+A request no skill, command, chain or short task covers (and, with a key, one that finds no local model running) is decided in one place (plan L6):
+
+- `intentBackend` `auto` with a Claude key: it runs as a Claude task ([Multi-step tasks](#multi-step-tasks)), from the same words, with the stop, steering, questions and every task guard. Requests the router refuses because they delete or pay go too: there a button that sends, deletes, pays, buys, orders or confirms waits for a spoken yes unless your words name that verb, and a skill that deletes or pays always waits for a yes. Speech not meant for the computer (`ignore`) is never handed over.
+- `auto` with no key: `can't do that on the local model: set a Claude API key and Claude will`.
+- `local`: `can't do that on the local model: choose Model > Local, then Claude`. Nothing is ever sent to Claude.
+
+With `privateCompose` on, a task Claude runs (handed over, or with Claude as the backend) keeps what skills read on the Mac: Claude reads only a stand-in line ("a thread with Emily was read on this Mac and kept there"), a message to write from it is written by the local writer and shown on the draft card, and a question about it is answered by the local model on the answer panel. Claude still sees the screen (the element list and the picture) while it runs the task. See [Configuration](configuration.md) and [Privacy](privacy.md).
+
 ## Short tasks in any app
 
 On the local model, a request no skill covers can still run through the app's own menus and the named controls on screen: "export this as a PDF", "show the sidebar", "make the text bigger", "turn on word wrap", "sort by date added". The model chooses; it never makes up a click.
 
 1. NoHands reads the front app's menu bar (every item and submenu, the Apple menu left out) and the controls in its window, and keeps the ones whose names share a word, a related word ("bigger" and "Zoom In") or a sound with what you said, at most 15. Disabled items and items that only open a submenu are left out. When nothing shares a word, the request is not supported, with no model call.
-2. One model call picks one of them by number, or says none fits. An item that does a different thing is none: asked for a PDF where the app only exports images, the answer is `can't do that on the local model: a Claude key can`, never the image export.
+2. One model call picks one of them by number, or says none fits. An item that does a different thing is none: asked for a PDF where the app only exports images, the request is not supported, never the image export.
 3. The choice runs as the same action a task step would use (a menu item by its exact title and path, a press, a value typed into a field, a checkbox set), so every task guard applies: a Delete, Send or Buy item waits for your spoken yes, a close or quit you did not ask for is refused, and `stop` halts it at once.
 4. Code checks that the step worked: a menu item ran without an error, a press changed the screen, a field holds the value, a checkbox is in the state asked. If not, the row says what did not work (`pressing "Next…" changed nothing`) and nothing more runs.
 5. When the step opened a dialog, sheet, popover or window, the model chooses again among its controls ("Next…", then "Export"), knowing what was done. At most three steps; the row then lists them (`File > Export To > PDF… (Export Your Document opened), then Next…`).

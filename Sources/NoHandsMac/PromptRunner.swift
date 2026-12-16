@@ -10,12 +10,12 @@ public protocol PromptRunning: Sendable {
 }
 
 public enum PromptRunners {
-    /// The runner for the backend in effect; nil when the model is off.
-    public static func make(config: AppConfig, session: URLSession = .shared) -> (any PromptRunning)? {
-        switch config.effectiveBackend {
-        case .claude: ClaudePromptRunner(config: config, session: session)
-        case .local: OllamaPromptRunner(config: config, session: session)
-        case .off: nil
+    /// The runner `ModelRoute` names for `use`; nil when nothing may be sent.
+    public static func make(config: AppConfig, use: ModelUse = .task, session: URLSession = .shared) -> (any PromptRunning)? {
+        switch ModelRoute.host(for: use, config: config) {
+        case .claude?: ClaudePromptRunner(config: config, session: session)
+        case .loopback?: OllamaPromptRunner(config: config, session: session)
+        case nil: nil
         }
     }
 }
@@ -72,11 +72,12 @@ public protocol PromptStreaming: PromptRunning {
 extension PromptRunners {
     /// The writer's runner for the backend in effect: on the local backend it streams from Ollama on loopback and
     /// nothing else (the Claude key is never read); on Claude one request whose text arrives whole. Nil when off.
+    /// With `privateCompose` the writer is the local one on either backend (plan L6).
     public static func writer(config: AppConfig, session: URLSession = .shared) -> (any PromptRunning)? {
-        switch config.effectiveBackend {
-        case .claude: ClaudePromptRunner(config: config, session: session)
-        case .local: OllamaStreamingPromptRunner(config: config, session: session)
-        case .off: nil
+        switch ModelRoute.host(for: .writer, config: config) {
+        case .claude?: ClaudePromptRunner(config: config, session: session)
+        case .loopback?: OllamaStreamingPromptRunner(config: config, session: session)
+        case nil: nil
         }
     }
 }
