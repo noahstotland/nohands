@@ -300,6 +300,11 @@ public struct SpeechResult: Codable, Equatable, Sendable {
     }
 
     public var rateLabel: String { rate.map(String.init) ?? "unknown" }
+    /// Recorded by a person (`record-corpus`), not rendered by `say`.
+    public var isRealVoice: Bool { voice == SpeechCorpusPlan.realVoice }
+    public var sourceLabel: String { isRealVoice ? "real voice" : "synthetic" }
+    /// A command or stop of one or two words ("tab", "close tab"): the phrases P3 retunes.
+    public var isShortCommand: Bool { SpeechCorpusPlan.isShortCommand(text: text, expect: expect) }
     public var noiseLabel: String { snr.map { "\($0) dB" } ?? "clean" }
 }
 
@@ -408,13 +413,32 @@ public struct SpeechBenchReport: Codable, Sendable {
     /// The breakdowns, in print order.
     public static let groupings: [(name: String, key: @Sendable (SpeechResult) -> String)] = [
         ("expect", { $0.expect.rawValue }), ("family", { $0.family }), ("voice", { $0.voice }),
-        ("rate", { $0.rateLabel }), ("noise", { $0.noiseLabel }),
+        ("rate", { $0.rateLabel }), ("noise", { $0.noiseLabel }), ("source", { $0.sourceLabel }),
     ]
+
+    /// One voice source's numbers (NH-267): a real voice is reported apart from the synthetic ones.
+    public struct SourceSummary: Codable, Sendable {
+        public var overall: SpeechTally
+        public var byExpect: [String: SpeechTally]
+        /// All one- and two-word commands and stops, then each by its words.
+        public var shortCommands: SpeechTally
+        public var shortByPhrase: [String: SpeechTally]
+
+        public init(_ results: [SpeechResult]) {
+            overall = SpeechTally(results)
+            byExpect = Dictionary(uniqueKeysWithValues: SpeechTally.grouped(results, by: { $0.expect.rawValue }).map { ($0.key, $0.tally) })
+            let short = results.filter(\.isShortCommand)
+            shortCommands = SpeechTally(short)
+            shortByPhrase = Dictionary(uniqueKeysWithValues: SpeechTally.grouped(short, by: { $0.text }).map { ($0.key, $0.tally) })
+        }
+    }
 
     public var settings: Settings
     public var overall: SpeechTally
     /// Grouping name -> group key -> tally.
     public var breakdowns: [String: [String: SpeechTally]]
+    /// `real voice` and `synthetic`, each present when the corpus has such files.
+    public var bySource: [String: SourceSummary]
     public var endpointP50Ms: Double?
     public var endpointP95Ms: Double?
     public var asrP50Ms: Double?
@@ -434,6 +458,7 @@ public struct SpeechBenchReport: Codable, Sendable {
             groups[g.name] = Dictionary(uniqueKeysWithValues: SpeechTally.grouped(results, by: g.key).map { ($0.key, $0.tally) })
         }
         breakdowns = groups
+        bySource = Dictionary(grouping: results, by: \.sourceLabel).mapValues(SourceSummary.init)
         let released = results.filter { $0.totalMs != nil }
         endpointP50Ms = LatencyStats.percentile(released.compactMap(\.endpointMs), 50)
         endpointP95Ms = LatencyStats.percentile(released.compactMap(\.endpointMs), 95)
@@ -476,15 +501,52 @@ public enum SpeechCorpusPlan {
         return out
     }
 
-    /// The phrases `record-corpus` still has to record: those of the wanted kind whose text and mode no entry has.
+    /// The `voice` of a recording.
+    public static let realVoice = "own"
+
+    /// A command or stop of at most two words.
+    public static func isShortCommand(text: String, expect: SpeechExpect) -> Bool {
+        (expect == .command || expect == .stop) && SpeechScore.words(text).count <= 2
+    }
+
+    /// Which phrases `record-corpus --only` takes: one kind, or the short commands and stops.
+    public enum RecordingFilter: Equatable, Sendable {
+        case expect(SpeechExpect)
+        case short
+
+        public init?(_ text: String) {
+            if text == "short" { self = .short } else if let e = SpeechExpect(rawValue: text) { self = .expect(e) } else { return nil }
+        }
+
+        func takes(_ p: SpeechPhrase) -> Bool {
+            switch self {
+            case .expect(let e): p.expect == e
+            case .short: SpeechCorpusPlan.isShortCommand(text: p.text, expect: p.expect)
+            }
+        }
+    }
+
+    static func key(_ mode: Mode?, _ text: String) -> String { "\(mode ?? .command)|\(text)" }
+
+    /// The phrases `record-corpus` still has to record: those `only` takes whose text and mode no entry has, then
+    /// (`redo`) the phrases whose text is one of those named, case and punctuation aside, recorded or not.
     public static func pendingRecordings(phrases: [SpeechPhrase], recorded: [SpeechCorpusEntry],
-                                         only: SpeechExpect? = nil) -> [SpeechPhrase] {
-        let done = Set(recorded.map { "\($0.mode ?? .command)|\($0.text)" })
+                                         only: RecordingFilter? = nil, redo: [String] = []) -> [SpeechPhrase] {
+        let done = Set(recorded.map { key($0.mode, $0.text) })
+        let named = Set(redo.map { SpeechScore.words($0) })
         var seen = Set<String>()
         return phrases.filter { p in
-            let key = "\(p.mode ?? .command)|\(p.text)"
-            return (only == nil || p.expect == only) && !done.contains(key) && seen.insert(key).inserted
+            let wanted = named.isEmpty ? (only?.takes(p) ?? true) && !done.contains(key(p.mode, p.text))
+                                       : named.contains(SpeechScore.words(p.text))
+            return wanted && seen.insert(key(p.mode, p.text)).inserted
         }
+    }
+
+    /// `entries` with `entry` in place of any earlier recording of the same phrase (text and mode), or added.
+    public static func replacing(_ entries: [SpeechCorpusEntry], with entry: SpeechCorpusEntry) -> [SpeechCorpusEntry] {
+        var out = entries.filter { key($0.mode, $0.text) != key(entry.mode, entry.text) }
+        out.append(entry)
+        return out
     }
 }
 

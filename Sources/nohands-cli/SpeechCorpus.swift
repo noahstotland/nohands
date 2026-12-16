@@ -141,18 +141,21 @@ private func render(_ r: SpeechCorpusPlan.Rendering, scratch: URL, dir: String) 
     return SpeechCorpusEntry(phrase: r.phrase, file: r.file, voice: r.voice, rate: r.rate, snr: r.snr, speechEnd: end)
 }
 
-/// `record-corpus <dir> [--phrases <file>] [--only <expect>]`: records the microphone for each phrase not yet in the
-/// folder's manifest. Enter starts and stops a recording; `s` skips a phrase, `q` quits. Rerun to continue.
+/// `record-corpus <dir> [--phrases <file>] [--only <expect>|short] [--redo "<phrase>"]...`: records the microphone for
+/// each phrase not yet in the folder's manifest (or, with `--redo`, the named phrases again). Enter starts and stops a
+/// recording; `r` records the last phrase again, `s` skips, `q` quits. Rerun to continue where it stopped.
 @MainActor func recordCorpus(_ args: [String]) async -> Int32 {
     guard let dir = args.first else { usage() }
     var phraseFile = defaultPhraseFile
-    var only: SpeechExpect?
+    var only: SpeechCorpusPlan.RecordingFilter?
+    var redo: [String] = []
     var rest = Array(args.dropFirst())
     while !rest.isEmpty {
         guard rest.count >= 2 else { usage() }
         switch rest[0] {
         case "--phrases": phraseFile = rest[1]
-        case "--only": guard let e = SpeechExpect(rawValue: rest[1]) else { usage() }; only = e
+        case "--only": guard let f = SpeechCorpusPlan.RecordingFilter(rest[1]) else { usage() }; only = f
+        case "--redo": redo.append(rest[1])
         default: usage()
         }
         rest.removeFirst(2)
@@ -162,8 +165,11 @@ private func render(_ r: SpeechCorpusPlan.Rendering, scratch: URL, dir: String) 
     if FileManager.default.fileExists(atPath: (dir as NSString).appendingPathComponent("manifest.json")) {
         do { entries = try loadManifest(dir) } catch { fail("record-corpus: can't read \(dir)/manifest.json: \(error.localizedDescription)") }
     }
-    let pending = SpeechCorpusPlan.pendingRecordings(phrases: phrases, recorded: entries, only: only)
-    guard !pending.isEmpty else { print("nothing left to record in \(dir)"); return 0 }
+    var pending = SpeechCorpusPlan.pendingRecordings(phrases: phrases, recorded: entries, only: only, redo: redo)
+    guard !pending.isEmpty else {
+        print(redo.isEmpty ? "nothing left to record in \(dir)" : "no phrase in \(phraseFile) matches --redo")
+        return 0
+    }
     do { try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true) } catch {
         fail("record-corpus: \(error.localizedDescription)")
     }
@@ -178,32 +184,49 @@ private func render(_ r: SpeechCorpusPlan.Rendering, scratch: URL, dir: String) 
     }
     defer { mic.stop() }
 
-    print("\(pending.count) phrases to record into \(dir). Say each one as you would to NoHands, then stop.")
+    print("\(pending.count) phrases to record into \(dir). Say each one as you would to NoHands, at your usual pace.")
+    print("Keys: Enter starts, Enter stops. r = record the last one again, s = skip, q = quit (a rerun continues).")
     var number = entries.count
-    for (i, phrase) in pending.enumerated() {
+    var last: SpeechPhrase?
+    var i = 0
+    while i < pending.count {
+        let phrase = pending[i]
         let hint = phrase.mode.map { $0 == .command ? "" : " (in \($0.rawValue) mode)" } ?? ""
         print("\n[\(i + 1)/\(pending.count)] say: \(sanitized(phrase.text))\(hint)")
-        print("Enter to record, s to skip, q to quit: ", terminator: "")
+        print("Enter to record, r/s/q: ", terminator: "")
         let answer = readLine()?.trimmingCharacters(in: .whitespaces).lowercased()
         if answer == nil || answer == "q" { break }
-        if answer == "s" { continue }
+        if answer == "s" { i += 1; continue }
+        if answer == "r" {
+            if let last { pending.insert(last, at: i) } else { print("nothing recorded yet") }
+            continue
+        }
         buffer.withLock { $0 = (true, []) }
         print("recording... Enter to stop: ", terminator: "")
         _ = readLine()
         let samples = buffer.withLock { state -> [Float] in state.on = false; return state.samples }
-        guard samples.count >= 4_800 else { print("under 0.3 s of audio; not kept"); continue }
-        var file: String
-        repeat { file = String(format: "%04d-own.wav", number); number += 1 }
-        while FileManager.default.fileExists(atPath: (dir as NSString).appendingPathComponent(file))
+        guard samples.count >= 4_800 else { print("under 0.3 s of audio; not kept, say it again"); continue }
+        // A phrase recorded before keeps its file name: the new take replaces it.
+        var file = entries.first { $0.text == phrase.text && $0.mode == phrase.mode }?.file ?? ""
+        while file.isEmpty {
+            let next = String(format: "%04d-own.wav", number)
+            number += 1
+            let taken = entries.contains { $0.file == next }
+                || FileManager.default.fileExists(atPath: (dir as NSString).appendingPathComponent(next))
+            if !taken { file = next }
+        }
         do {
-            try WAVFile.encode(samples).write(to: URL(fileURLWithPath: dir).appendingPathComponent(file))
-            entries.append(SpeechCorpusEntry(phrase: phrase, file: file, voice: "own", rate: nil, snr: nil, speechEnd: nil))
+            try WAVFile.encode(samples).write(to: URL(fileURLWithPath: dir).appendingPathComponent(file), options: .atomic)
+            entries = SpeechCorpusPlan.replacing(entries, with: SpeechCorpusEntry(
+                phrase: phrase, file: file, voice: SpeechCorpusPlan.realVoice, rate: nil, snr: nil, speechEnd: nil))
             try writeManifest(entries, to: dir)
             print("saved \(file)")
         } catch {
             fail("record-corpus: can't write \(file): \(error.localizedDescription)")
         }
+        last = phrase
+        i += 1
     }
-    print("\(entries.count) recordings in \(dir)/manifest.json")
+    print("\(entries.count) recordings in \(dir)/manifest.json; score them with: nohands-cli speech-bench \(dir)")
     return 0
 }
