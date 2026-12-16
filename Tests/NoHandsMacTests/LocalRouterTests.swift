@@ -35,7 +35,7 @@ private struct FakeRouterModel: PromptRunning {
     var last: PromptStatus? { overlay.reports.last?.status }
 }
 
-@MainActor private func rig(_ model: FakeRouterModel, consent: FakeConsent? = nil) -> RouterRig {
+@MainActor private func rig(_ model: FakeRouterModel) -> RouterRig {
     let input = FakeInput(), ax = FakeElements(), overlay = FakeOverlay()
     let skills = [StubSkill("app.open"), StubSkill("messages.send")]
     let executor = ActionExecutor(input: input, ax: ax, overlay: overlay, config: AppConfig(), frontTimeout: .milliseconds(100),
@@ -46,7 +46,6 @@ private struct FakeRouterModel: PromptRunning {
                           executor: executor, overlay: overlay, ax: ax)
     p.frontmostBundleID = { nil }
     p.routerModel = { _ in model }
-    p.skillConsent = consent
     return RouterRig(pipeline: p, input: input, overlay: overlay, skills: skills)
 }
 
@@ -58,26 +57,23 @@ private func now() -> LatencyTrace {
 }
 
 @MainActor @Test func aRequestTheGrammarMissesRunsWhatTheRouterChoseBehindTheGuards() async {
-    let draftSent = FakeConsent(draft: .send(finalText: "on my way"))
-    // (router answer, consent, the row's last status, runs of app.open and messages.send)
-    let rows: [(String, FakeConsent?, PromptStatus, [Int])] = [
-        (#"{"route":"skill","skill":"app.open","fields":{"app":"Notes"}}"#, nil, .done("done"), [1, 0]),
-        // A send shows its draft: with no consent it is refused, with one it runs the text the user kept.
-        (#"{"route":"skill","skill":"messages.send","fields":{"recipient":"sam","body":"on my way","wording":"literal"}}"#,
-         nil, .failed(SkillRunner.cannotAskLine), [0, 0]),
-        (#"{"route":"skill","skill":"messages.send","fields":{"recipient":"sam","body":"on my way","wording":"literal"}}"#,
-         draftSent, .done("done"), [0, 1]),
+    // (router answer, the row's last status, runs of app.open and messages.send)
+    let rows: [(String, PromptStatus, [Int])] = [
+        (#"{"route":"skill","skill":"app.open","fields":{"app":"Notes"}}"#, .done("done"), [1, 0]),
+        // A send with no recipient said is never guessed: nothing runs.
+        (#"{"route":"skill","skill":"messages.send","fields":{"recipient":"","body":"on my way","wording":"literal"}}"#,
+         .failed("say who it's for"), [0, 0]),
         // Reported speech needs the writer, which does not exist yet: nothing runs.
         (#"{"route":"skill","skill":"messages.send","fields":{"recipient":"sam","body":"I'm on my way","wording":"reported"}}"#,
-         draftSent, .failed(PipelineText.writerMissing), [0, 0]),
-        (#"{"route":"write_only","fields":{"body":"thanks","wording":"literal"}}"#, nil, .failed(PipelineText.writerMissing), [0, 0]),
-        (#"{"route":"not_supported","reason":"no skill pays"}"#, nil, .failed(RouterStep.notSupportedLine), [0, 0]),
-        (#"{"route":"ignore"}"#, nil, .ignored(""), [0, 0]),
-        ("not json", nil, .failed(PipelineText.didntCatch), [0, 0]),
+         .failed(PipelineText.writerMissing), [0, 0]),
+        (#"{"route":"write_only","fields":{"body":"thanks","wording":"literal"}}"#, .failed(PipelineText.writerMissing), [0, 0]),
+        (#"{"route":"not_supported","reason":"no skill pays"}"#, .failed(RouterStep.notSupportedLine), [0, 0]),
+        (#"{"route":"ignore"}"#, .ignored(""), [0, 0]),
+        ("not json", .failed(PipelineText.didntCatch), [0, 0]),
     ]
-    for (answer, consent, status, runs) in rows {
+    for (answer, status, runs) in rows {
         let model = FakeRouterModel(answer: answer)
-        let r = rig(model, consent: consent)
+        let r = rig(model)
         await r.pipeline.handle(transcript: "please do the thing for me", trace: now())
         await r.pipeline.waitForTask()
         #expect(model.calls.withLock { $0 } == 1, "\(answer)")

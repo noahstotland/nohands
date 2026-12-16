@@ -48,9 +48,6 @@ import NoHandsCore
     }
 
     let config: AppConfig
-    /// Answers a skill's questions (a spoken yes, a draft) for a request the local router sends to a skill outside a
-    /// task (L2). C4's draft card sets it; while it is nil, a skill that needs a yes or a draft is refused.
-    public weak var skillConsent: (any SkillConsent)?
     /// The model the local router asks; tests replace it. Always the loopback Ollama runner (`ollamaBaseURL` keeps
     /// the loopback check), so no request leaves the Mac on the local backend.
     var routerModel: (AppConfig) -> any PromptRunning = { OllamaPromptRunner(config: $0) }
