@@ -86,7 +86,7 @@ Skills and the Chief of Staff restate these in every child task.
 - Brand in the interface: NoHands.
 - Speech and the fast grammar stay on-device; the model is optional and the app must keep working with it off ("LLM off").
 - Every command phrase in the voice command table in `docs/voice-commands.md` keeps working. A new phrase is added to the table in the same PR.
-- The HUD and menu-bar text stay short: one line, no jargon, and every failure names what the user can do next (grant Accessibility, start Ollama, download the model).
+- The HUD and menu-bar status text stay short: one line, no jargon, and every failure names what the user can do next (grant Accessibility, start Ollama, download the model). Two surfaces may be multi-line (decision D4): the draft card, which shows a message before it is sent, and the answer panel.
 - Accessibility actions must be reversible by voice: anything that holds a state (hold click, dictation mode, sleep) has a spoken release.
 
 ## Security overlays
