@@ -6,7 +6,9 @@ extension SkillRegistry {
 
     /// The same, writing into the bench's scratch containers when `sinks` is given (a `task-bench` run).
     public static func standard(sinks: SinkSettings?) -> SkillRegistry {
-        SkillRegistry([
+        // Calendar and reminder skills read and write only the scratch calendar and list in a bench run.
+        let events = EventSkillContext(store: MacEventStore(), targets: sinks.map { EventTargets.bench($0) } ?? .user)
+        return SkillRegistry([
             MessagesSend(),
             MessagesOpenThread(),
             ContactsFind(),
@@ -17,6 +19,13 @@ extension SkillRegistry {
             MailDraftReply(),
             MailSendDraft(),
             NotesCreate(folder: sinks?.scratchNotesFolder),
+            CalendarList(events),
+            CalendarCreate(events),
+            CalendarMove(events),
+            RemindersList(events),
+            RemindersCreate(events),
+            RemindersMove(events),
+            RemindersComplete(events),
         ] + ActionSkill.all)
     }
 }

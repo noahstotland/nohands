@@ -21,6 +21,8 @@ public enum AssistantBench {
         "mail.read_message", "mail.search", "mail.draft", "mail.draft_reply", "mail.send_draft", "read:mail-drafts",
         "notes.create", "read:notes", "files.open", "browser.open", "browser.search", "browser.tab_list", "browser.page_text",
         "clipboard.read", "clipboard.set", "app.open", "app.quit",
+        "calendar.list", "calendar.create", "calendar.move", "reminders.list", "reminders.create", "reminders.move",
+        "reminders.complete", "read:calendar", "read:reminders",
     ]
 
     /// Whether a name is a capability a scenario may need.

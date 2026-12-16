@@ -459,6 +459,8 @@ private let sinkReaders: [String: any SinkReading] = [
     AssistantFeature.readMessages.rawValue: MessagesSinkReader(),
     AssistantFeature.readMailDrafts.rawValue: MailDraftsSinkReader(),
     AssistantFeature.readNotes.rawValue: NotesSinkReader(),
+    AssistantFeature.readCalendar.rawValue: EventSinkReader(),
+    AssistantFeature.readReminders.rawValue: EventSinkReader(),
 ]
 
 /// The bench's sink settings: the `--sinks` file, else the default file when it exists, else nil. A file that exists

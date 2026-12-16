@@ -28,5 +28,9 @@
     <string>NoHands changes dark mode through System Events when you say "dark mode", "light mode" or "toggle dark mode". It sends nothing else.</string>
     <key>NSContactsUsageDescription</key>
     <string>NoHands looks up the person you name, such as "text Emily", to find their phone number or email address. Contacts stay on your Mac unless Claude is your backend.</string>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>NoHands reads your calendar when you ask what's on it, adds the events you ask for, and moves the ones you name. It never deletes an event. Events stay on your Mac unless Claude is your backend.</string>
+    <key>NSRemindersFullAccessUsageDescription</key>
+    <string>NoHands reads your reminders when you ask for them, adds the ones you ask for, and changes or checks off the ones you name. It never deletes a reminder. Reminders stay on your Mac unless Claude is your backend.</string>
 </dict>
 </plist>

@@ -21,10 +21,14 @@ public struct ClearedSkillCall: Sendable {
     /// What `call` will touch, resolved: the address it sends to, the calendar, list or folder it reads or writes. Nil
     /// when the executor cannot say; a bench run then refuses a call that sends or writes (`BenchSinkGate`).
     func effect(of call: SkillCall) -> SkillEffect?
+    /// The yes line for this call when the executor can say more than the skill's plain words ("move Dentist to
+    /// Fri, Dec 18 4:00 PM and update its 2 invitees"); nil keeps the plain words.
+    func confirmation(of call: SkillCall) -> String?
 }
 
 extension SkillExecuting {
     public func effect(of call: SkillCall) -> SkillEffect? { nil }
+    public func confirmation(of call: SkillCall) -> String? { nil }
 }
 
 /// Skill name to executor. A new skill adds its executor to `SkillRegistry.standard` (SkillRegistry+Standard.swift).
@@ -98,9 +102,10 @@ extension SkillExecuting {
         var cleared = call
         switch decision {
         case .run, .refuse: break
-        case .confirm(let what):
+        case .confirm(let plain):
             guard let consent else { return .failed(Self.cannotAskLine) }
-            guard await consent.confirm(what: what) else { return .failed(Self.notConfirmedLine(what)) }
+            let what = executor.confirmation(of: call) ?? plain
+            guard await consent.confirm(what: what) else { return .failed(Self.notConfirmedLine(plain)) }
         case .showDraft(let draft, let after):
             guard let consent else { return .failed(Self.cannotAskLine) }
             guard case .send(let text) = await consent.presentDraft(draft, sendAfter: after),
