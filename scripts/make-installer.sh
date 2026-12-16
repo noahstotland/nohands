@@ -73,4 +73,8 @@ else
     echo "         set DEVELOPER_ID and NOTARY_PROFILE for a release (docs/releasing.md)." >&2
 fi
 
+# 6. The same image under a name with no version, for the release. The website and the README download
+# releases/latest/download/NoHands.dmg, which only exists while every release carries an asset of that name.
+cp -f "$DMG" build/NoHands.dmg
+
 echo "$(pwd)/$DMG"

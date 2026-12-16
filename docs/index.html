@@ -1,0 +1,456 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NoHands: control your Mac by voice</title>
+<meta name="description" content="A free, open-source Mac app that runs your computer by voice. Open apps, dictate, click anything, and ask for things in your own words. Speech is recognised on your Mac.">
+<link rel="icon" type="image/svg+xml" href="site/icon.svg">
+<link rel="canonical" href="https://noahstotland.github.io/nohands/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://noahstotland.github.io/nohands/">
+<meta property="og:title" content="NoHands: control your Mac by voice">
+<meta property="og:description" content="Free and open source. Open apps, dictate, click anything, and ask for things in your own words. Speech is recognised on your Mac.">
+<meta property="og:image" content="https://noahstotland.github.io/nohands/site/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="NoHands: control your Mac by voice">
+<meta name="twitter:description" content="Free and open source. Open apps, dictate, click anything, and ask for things in your own words. Speech is recognised on your Mac.">
+<meta name="twitter:image" content="https://noahstotland.github.io/nohands/site/og.png">
+<style>
+:root {
+  --bg: #fbfdfc; --surface: #ffffff; --tint: #ecfdf5; --text: #0f172a; --muted: #4b5a6b;
+  --line: #e2e8f0; --accent: #047857; --accent-ink: #ffffff; --accent-soft: #d1fae5;
+  --chip: #f1f5f9; --warn-bg: #fffbeb; --warn-line: #fcd34d; --shadow: 0 1px 2px rgba(15,23,42,.06), 0 12px 32px rgba(15,23,42,.08);
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0a1210; --surface: #111b18; --tint: #0f2019; --text: #e8f1ed; --muted: #a3b5ad;
+    --line: #22312b; --accent: #34d399; --accent-ink: #04291d; --accent-soft: #123528;
+    --chip: #18241f; --warn-bg: #251f0c; --warn-line: #7c5e10; --shadow: 0 1px 2px rgba(0,0,0,.4), 0 12px 32px rgba(0,0,0,.35);
+  }
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font: 17px/1.6 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+a { color: var(--accent); text-underline-offset: 3px; }
+h1, h2, h3 { line-height: 1.15; letter-spacing: -0.02em; margin: 0; text-wrap: balance; }
+h1 { font-size: clamp(2.5rem, 7vw, 4.5rem); font-weight: 800; letter-spacing: -0.035em; }
+h2 { font-size: clamp(1.7rem, 4vw, 2.4rem); font-weight: 750; }
+h3 { font-size: 1.15rem; font-weight: 650; }
+p { margin: 0; }
+.wrap { max-width: 1040px; margin: 0 auto; padding: 0 20px; }
+section { padding: 72px 0; scroll-margin-top: 64px; }
+.eyebrow { font-size: .8rem; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; color: var(--accent); margin-bottom: 10px; }
+.lede { color: var(--muted); font-size: 1.1rem; max-width: 44rem; margin-top: 14px; }
+
+/* nav */
+header.nav { position: sticky; top: 0; z-index: 10; background: color-mix(in srgb, var(--bg) 86%, transparent); backdrop-filter: saturate(1.4) blur(12px); border-bottom: 1px solid var(--line); }
+.nav .wrap { display: flex; align-items: center; gap: 22px; height: 60px; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 750; font-size: 1.1rem; color: var(--text); text-decoration: none; letter-spacing: -0.01em; }
+.brand img { width: 30px; height: 30px; border-radius: 7px; }
+.nav nav { display: flex; gap: 20px; margin-left: auto; }
+.nav nav a { color: var(--muted); text-decoration: none; font-size: .95rem; }
+.nav nav a:hover { color: var(--text); }
+.btn { display: inline-flex; align-items: center; gap: 9px; font-weight: 650; text-decoration: none; border-radius: 999px; padding: 13px 24px; background: var(--accent); color: var(--accent-ink); border: 1px solid transparent; transition: transform .12s ease, filter .12s ease; }
+.btn:hover { filter: brightness(1.08); transform: translateY(-1px); }
+.btn.small { padding: 8px 16px; font-size: .92rem; }
+.btn.ghost { background: transparent; color: var(--text); border-color: var(--line); }
+.btn svg { width: 18px; height: 18px; flex: none; }
+a:focus-visible, summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
+
+/* hero */
+.hero { padding: 84px 0 40px; text-align: center; }
+.hero .lede { margin: 20px auto 0; font-size: 1.22rem; }
+.cta { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-top: 30px; }
+.fine { color: var(--muted); font-size: .9rem; margin-top: 16px; }
+
+/* demo */
+.demo { margin: 52px auto 0; max-width: 880px; }
+.screen { position: relative; border-radius: 16px; overflow: hidden; border: 1px solid var(--line); box-shadow: var(--shadow); aspect-ratio: 16 / 9.4; min-height: 380px;
+  background: radial-gradient(120% 90% at 15% 0%, #6ee7b7 0%, #10b981 38%, #047857 72%, #064e3b 100%); text-align: left; }
+.menubar { display: flex; align-items: center; gap: 16px; height: 28px; padding: 0 14px; font-size: 12.5px; color: #fff; background: rgba(6,40,30,.32); backdrop-filter: blur(8px); }
+.menubar b { font-weight: 700; }
+.menubar .push { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+.menubar svg { width: 15px; height: 15px; }
+.menubar .hide-s { opacity: .92; }
+.heard { position: absolute; top: 46px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; white-space: nowrap; max-width: calc(100% - 28px);
+  background: rgba(23,37,84,.9); color: #fff; font-size: 14px; padding: 8px 16px; border-radius: 999px; box-shadow: 0 6px 20px rgba(0,0,0,.25); }
+.heard i { width: 8px; height: 8px; border-radius: 50%; background: #60a5fa; flex: none; animation: pulse 1.4s ease-in-out infinite; }
+.heard span { opacity: .7; }
+.win { position: absolute; left: 9%; right: 9%; top: 96px; bottom: 150px; border-radius: 10px; background: rgba(255,255,255,.93); box-shadow: 0 14px 40px rgba(0,0,0,.25); display: flex; flex-direction: column; overflow: hidden; }
+.win .bar { height: 30px; display: flex; align-items: center; gap: 6px; padding: 0 12px; border-bottom: 1px solid #e5e7eb; font-size: 12px; color: #334155; font-weight: 600; }
+.win .bar u { width: 10px; height: 10px; border-radius: 50%; background: #cbd5e1; }
+.win .bar em { font-style: normal; margin-left: 8px; }
+.win .chat { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; gap: 7px; padding: 12px 16px; font-size: 13px; }
+.bub { align-self: flex-start; max-width: 62%; padding: 6px 12px; border-radius: 15px; background: #e5e7eb; color: #0f172a; }
+.bub.me { align-self: flex-end; background: #2563eb; color: #fff; }
+.card { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); width: min(430px, calc(100% - 28px)); background: rgba(17,24,39,.94); color: #f8fafc; border-radius: 14px; padding: 14px 16px 12px; box-shadow: 0 16px 44px rgba(0,0,0,.4); }
+.card .to { font-size: 12px; font-weight: 700; color: #93c5fd; letter-spacing: .02em; }
+.card .msg { font-size: 16px; margin: 4px 0 10px; }
+.card .status { display: flex; align-items: center; gap: 10px; font-size: 12px; color: #cbd5e1; }
+.card .track { flex: 1; height: 4px; border-radius: 4px; background: rgba(255,255,255,.16); overflow: hidden; }
+.card .track b { display: block; height: 100%; width: 100%; background: #34d399; transform-origin: left; animation: count 4s linear infinite; }
+.card .hint { font-size: 11.5px; color: #94a3b8; margin-top: 8px; }
+figcaption { color: var(--muted); font-size: .88rem; margin-top: 14px; text-align: center; }
+@keyframes count { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+@keyframes pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .card .track b, .heard i { animation: none; } .card .track b { transform: scaleX(.7); } html { scroll-behavior: auto; } }
+
+/* say cards */
+.grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); margin-top: 36px; }
+.grid.four { grid-template-columns: repeat(auto-fit, minmax(215px, 1fr)); }
+.tile { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 22px; }
+.tile p { color: var(--muted); margin-top: 8px; font-size: .98rem; }
+.says { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 14px; }
+.say { font: 500 .86rem/1.3 ui-monospace, "SF Mono", Menlo, Consolas, monospace; background: var(--chip); border: 1px solid var(--line); border-radius: 8px; padding: 5px 9px; }
+.say::before { content: "“"; opacity: .5; } .say::after { content: "”"; opacity: .5; }
+
+/* steps */
+.band { background: var(--tint); border-block: 1px solid var(--line); }
+.steps { counter-reset: s; display: grid; gap: 28px; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); margin-top: 36px; list-style: none; padding: 0; }
+.steps li { counter-increment: s; }
+.steps li::before { content: counter(s); display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); font-weight: 750; margin-bottom: 12px; }
+.steps p { color: var(--muted); margin-top: 6px; font-size: .98rem; }
+
+/* models */
+.two { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); margin-top: 36px; }
+.tile .tag { display: inline-block; font-size: .78rem; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); margin-bottom: 10px; }
+.tile ul { margin: 12px 0 0; padding-left: 1.1em; color: var(--muted); font-size: .98rem; }
+.tile li { margin: 4px 0; }
+.note { color: var(--muted); margin-top: 20px; font-size: .98rem; }
+
+/* install */
+.install { display: grid; gap: 40px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); align-items: start; margin-top: 36px; }
+.install ol { margin: 0; padding: 0; list-style: none; counter-reset: i; }
+.install ol li { counter-increment: i; position: relative; padding: 0 0 22px 48px; }
+.install ol li::before { content: counter(i); position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; border: 2px solid var(--accent); color: var(--accent); font-weight: 750; }
+.install ol p { color: var(--muted); font-size: .98rem; margin-top: 4px; }
+.install ol .btn { margin-top: 12px; }
+.callout { background: var(--warn-bg); border: 1px solid var(--warn-line); border-radius: 14px; padding: 20px 22px; }
+.callout p, .callout ol { color: var(--muted); font-size: .96rem; }
+.callout ol { margin: 10px 0 0; padding-left: 1.2em; list-style: decimal; }
+.callout ol li { padding: 0; margin: 3px 0; counter-increment: none; }
+.callout ol li::before { content: none; }
+pre { margin: 12px 0 0; padding: 14px 16px; background: var(--chip); border: 1px solid var(--line); border-radius: 10px; overflow-x: auto; font: .86rem/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+code { font: .9em ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+
+/* faq */
+.faq { margin-top: 28px; border-top: 1px solid var(--line); }
+details { border-bottom: 1px solid var(--line); }
+summary { cursor: pointer; list-style: none; padding: 18px 34px 18px 0; font-weight: 650; position: relative; }
+summary::-webkit-details-marker { display: none; }
+summary::after { content: "+"; position: absolute; right: 4px; top: 14px; font-size: 1.4rem; font-weight: 400; color: var(--muted); }
+details[open] summary::after { content: "−"; }
+details p { color: var(--muted); padding: 0 0 20px; max-width: 46rem; }
+
+/* closing */
+.closing { text-align: center; }
+.closing .cta { margin-top: 26px; }
+footer { border-top: 1px solid var(--line); padding: 32px 0 48px; color: var(--muted); font-size: .92rem; }
+footer .wrap { display: flex; flex-wrap: wrap; gap: 10px 24px; align-items: center; }
+footer a { color: var(--muted); }
+footer .grow { margin-right: auto; }
+
+@media (max-width: 720px) {
+  section { padding: 56px 0; }
+  .hero { padding-top: 56px; }
+  .nav nav { display: none; }
+  .nav .btn { margin-left: auto; }
+  .menubar .hide-s { display: none; }
+  .screen { aspect-ratio: auto; min-height: 0; height: 400px; }
+  .win { left: 5%; right: 5%; top: 92px; bottom: 164px; }
+  .win .bub:first-child { display: none; }
+  .heard span { display: none; }
+}
+</style>
+</head>
+<body>
+
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="#top"><img src="site/icon.svg" alt="" width="30" height="30">NoHands</a>
+    <nav aria-label="Sections">
+      <a href="#say">What to say</a>
+      <a href="#how">How it works</a>
+      <a href="#models">Models</a>
+      <a href="#install">Install</a>
+      <a href="#faq">FAQ</a>
+      <a href="https://github.com/noahstotland/nohands">GitHub</a>
+    </nav>
+    <a class="btn small" href="https://github.com/noahstotland/nohands/releases/latest/download/NoHands.dmg">Download</a>
+  </div>
+</header>
+
+<main id="top">
+
+<section class="hero">
+  <div class="wrap">
+    <h1>Say it. Your Mac does it.</h1>
+    <p class="lede">NoHands is a free, open-source app that runs your Mac by voice. Open apps, dictate, click anything on screen, and ask for things in your own words. Speech is recognised on your Mac, so your audio never leaves it.</p>
+    <div class="cta">
+      <a class="btn" href="https://github.com/noahstotland/nohands/releases/latest/download/NoHands.dmg">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3v10m0 0l-4-4m4 4l4-4M4 17h12"/></svg>
+        Download for Mac
+      </a>
+      <a class="btn ghost" href="https://github.com/noahstotland/nohands">See the code on GitHub</a>
+    </div>
+    <p class="fine">Free. Apple silicon (M1 or later), macOS 14 or later. No account.</p>
+
+    <figure class="demo">
+      <div class="screen" role="img" aria-label="Illustration: you say “tell sam I’m running late”. NoHands shows a card that reads To Sam Rivera, I’m running late, sending in 3 seconds, and lists what you can say to change or stop it.">
+        <div class="menubar" aria-hidden="true">
+          <b>Messages</b><span class="hide-s">File</span><span class="hide-s">Edit</span><span class="hide-s">View</span>
+          <span class="push">
+            <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="4" cy="13.8" r="2.9" stroke-width="1.4"/><circle cx="14" cy="13.8" r="2.9" stroke-width="1.4"/><path d="M4 13.8 L7 10 H12.4 L14 13.8 M7 10 L9 13.8 L12.4 10 M12.4 10 L12 8.6" stroke-width="1.2"/><path d="M7.4 7.4 L4.4 1.9 M9.6 7.4 L12.6 1.9" stroke-width="1.4"/><path d="M8.5 7.2 L7.6 9.6" stroke-width="2.4"/><circle cx="8.5" cy="4.5" r="2" fill="currentColor" stroke="none"/></svg>
+            Listening
+          </span>
+        </div>
+        <div class="heard" aria-hidden="true"><i></i>tell sam I’m running late <span>heard</span></div>
+        <div class="win" aria-hidden="true">
+          <div class="bar"><u></u><u></u><u></u><em>Sam Rivera</em></div>
+          <div class="chat">
+            <div class="bub">Still on for 6?</div>
+            <div class="bub me">Yes, see you there</div>
+            <div class="bub">Great, I got us a table</div>
+          </div>
+        </div>
+        <div class="card" aria-hidden="true">
+          <div class="to">To Sam Rivera</div>
+          <div class="msg">I’m running late.</div>
+          <div class="status"><span>sending in 3 s</span><span class="track"><b></b></span></div>
+          <div class="hint">say: shorter · softer · more formal · add that … · send it · stop</div>
+        </div>
+      </div>
+      <figcaption>An illustration with made-up names. NoHands shows you a message before it sends.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section id="say">
+  <div class="wrap">
+    <p class="eyebrow">What to say</p>
+    <h2>Talk to it the way you would ask a person</h2>
+    <p class="lede">Short commands run as soon as you pause. Longer requests go to a model that picks the right skill, writes the text and shows you the result.</p>
+    <div class="grid">
+      <div class="tile">
+        <h3>Run your Mac</h3>
+        <p>Apps, windows, tabs, volume, shortcuts and settings. These need no model and no network.</p>
+        <div class="says"><span class="say">open safari</span><span class="say">new tab</span><span class="say">left half</span><span class="say">volume 40</span><span class="say">press command shift s</span></div>
+      </div>
+      <div class="tile">
+        <h3>Dictate into any app</h3>
+        <p>Speak your text with punctuation, then fix it by voice.</p>
+        <div class="says"><span class="say">start dictating</span><span class="say">scratch that</span><span class="say">select the last sentence</span><span class="say">replace coffee with tea</span></div>
+      </div>
+      <div class="tile">
+        <h3>Click anything</h3>
+        <p>Numbers appear on the buttons and links. Say one to click it. A numbered grid reaches everything else.</p>
+        <div class="says"><span class="say">show numbers</span><span class="say">click 12</span><span class="say">click save</span><span class="say">grid</span></div>
+      </div>
+      <div class="tile">
+        <h3>Send a message it writes</h3>
+        <p>NoHands finds the person in Contacts, reads your thread with them, writes the message as you, and shows it before it goes.</p>
+        <div class="says"><span class="say">tell sam I’m running late</span><span class="say">ask priya if she wants lunch</span></div>
+      </div>
+      <div class="tile">
+        <h3>Ask a question</h3>
+        <p>Answers come only from what NoHands read: a thread, your calendar, the page in front of you.</p>
+        <div class="says"><span class="say">what did emily say about friday</span><span class="say">what’s on my calendar tomorrow</span></div>
+      </div>
+      <div class="tile">
+        <h3>Calendar, reminders, mail, notes</h3>
+        <p>Events and reminders are added for you. Emails are saved as drafts and only sent after your spoken yes.</p>
+        <div class="says"><span class="say">add dentist friday at 3</span><span class="say">remind me to buy stamps tonight</span><span class="say">email the pdf I downloaded to sam</span></div>
+      </div>
+    </div>
+    <p class="note">Every phrase is in the <a href="https://github.com/noahstotland/nohands/blob/main/docs/voice-commands.md">voice command list</a>.</p>
+  </div>
+</section>
+
+<section id="how" class="band">
+  <div class="wrap">
+    <p class="eyebrow">How it works</p>
+    <h2>Your voice stays on your Mac</h2>
+    <ol class="steps">
+      <li><h3>It listens on your Mac</h3><p>Speech recognition runs on your Mac. No audio is uploaded, and there is no account to make.</p></li>
+      <li><h3>Commands run on your Mac</h3><p>A built-in grammar recognises the command and acts as soon as you pause: it presses the keys, moves the pointer or opens the app. No model, no network.</p></li>
+      <li><h3>A model handles the rest</h3><p>Anything the grammar doesn’t know goes to the model you chose: one that runs on your Mac, or Claude.</p></li>
+    </ol>
+  </div>
+</section>
+
+<section id="models">
+  <div class="wrap">
+    <p class="eyebrow">Models</p>
+    <h2>Pick the model, or use none</h2>
+    <p class="lede">The Setup Assistant sets either one up for you. You can switch later from the menu.</p>
+    <div class="two">
+      <div class="tile">
+        <span class="tag">Free and private</span>
+        <h3>On this Mac</h3>
+        <ul>
+          <li>Runs through <a href="https://ollama.com">Ollama</a>. Your requests stay on your Mac.</li>
+          <li>Does one request at a time that a skill covers: send a message, answer from a thread, add a reminder, open a site.</li>
+          <li>A one-time download of about 2 to 8 GB, sized to your Mac’s memory. It uses about 2 to 11 GB of memory while loaded.</li>
+          <li>Slower than Claude, and it doesn’t do long tasks inside an app.</li>
+        </ul>
+      </div>
+      <div class="tile">
+        <span class="tag">Longer tasks</span>
+        <h3>Claude</h3>
+        <ul>
+          <li>Paste an API key from the Anthropic Console. Anthropic charges for what you use.</li>
+          <li>Does what the local model does, plus longer tasks that work through an app step by step.</li>
+          <li>Your words, and what the task needs, go to Anthropic. That includes a picture of the window you’re working in if you allowed Screen Recording.</li>
+          <li>The menu shows an estimate of what the last task and today cost.</li>
+        </ul>
+      </div>
+    </div>
+    <p class="note">With no model at all, commands, dictation and clicking by number still work.</p>
+  </div>
+</section>
+
+<section id="safe" class="band">
+  <div class="wrap">
+    <p class="eyebrow">You stay in charge</p>
+    <h2>It stops when you say stop</h2>
+    <div class="grid four">
+      <div class="tile"><h3>“Stop” always works</h3><p>Say stop and whatever NoHands is doing halts. It is checked before anything else.</p></div>
+      <div class="tile"><h3>You see it before it sends</h3><p>A message NoHands wrote shows on a card with a short countdown. Say stop and nothing is sent. Say a change and it rewrites the message first.</p></div>
+      <div class="tile"><h3>Only your voice</h3><p>Enroll your voice and other people are ignored, except when they say stop. It is a filter, not a lock.</p></div>
+      <div class="tile"><h3>It sleeps when told</h3><p>Say “go to sleep” before a call. Only “wake up” is heard until you say it.</p></div>
+    </div>
+    <p class="note">What is read, stored and sent is listed in full on the <a href="https://github.com/noahstotland/nohands/blob/main/docs/privacy.md">privacy page</a>.</p>
+  </div>
+</section>
+
+<section id="install">
+  <div class="wrap">
+    <p class="eyebrow">Install</p>
+    <h2>Three steps</h2>
+    <div class="install">
+      <ol>
+        <li>
+          <h3>Download NoHands</h3>
+          <p>A 15 MB disk image for Macs with Apple silicon, macOS 14 or later.</p>
+          <a class="btn" href="https://github.com/noahstotland/nohands/releases/latest/download/NoHands.dmg">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3v10m0 0l-4-4m4 4l4-4M4 17h12"/></svg>
+            Download NoHands.dmg
+          </a>
+        </li>
+        <li>
+          <h3>Drag it into Applications</h3>
+          <p>Open the download and drag the NoHands icon onto the Applications folder.</p>
+        </li>
+        <li>
+          <h3>Open it and follow the Setup Assistant</h3>
+          <p>Allow the Microphone and Accessibility, pick a model if you want one, and click Start Using NoHands. It takes about two minutes, plus the model download if you choose one. Then say “open Safari”.</p>
+        </li>
+      </ol>
+      <div>
+        <div class="callout">
+          <h3>macOS will block the first open</h3>
+          <p>NoHands is not notarized by Apple yet, so macOS says it can’t check the app. To open it:</p>
+          <ol>
+            <li>Click <b>Done</b> in the warning.</li>
+            <li>Open <b>System Settings &gt; Privacy &amp; Security</b>.</li>
+            <li>Scroll to the message about NoHands and click <b>Open Anyway</b>.</li>
+            <li>Enter your password, then click <b>Open Anyway</b> again.</li>
+          </ol>
+          <p style="margin-top:10px">You only do this once. The code is open, and you can <a href="#source">build it yourself</a> instead.</p>
+        </div>
+        <details id="source" style="margin-top:18px;border-top:1px solid var(--line)">
+          <summary>Build from source</summary>
+          <p style="padding-bottom:0">Needs Xcode 16 or the Swift 6 toolchain.</p>
+<pre>git clone https://github.com/noahstotland/nohands
+cd nohands
+scripts/bundle.sh &amp;&amp; open build/NoHands.app</pre>
+          <p style="padding-top:12px">More in the <a href="https://github.com/noahstotland/nohands#build-from-source">README</a>.</p>
+        </details>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="faq" class="band">
+  <div class="wrap">
+    <p class="eyebrow">FAQ</p>
+    <h2>Questions</h2>
+    <div class="faq">
+      <details>
+        <summary>Is it really free?</summary>
+        <p>Yes. NoHands is open source under the Apache 2.0 licence, and the model that runs on your Mac costs nothing. Claude is optional and is billed by Anthropic to your own API key.</p>
+      </details>
+      <details>
+        <summary>Do I need an API key or an account?</summary>
+        <p>No. Commands, dictation and clicking by number need nothing. For requests in your own words, the Setup Assistant can install a model that runs on your Mac. A Claude key is only for people who want Claude.</p>
+      </details>
+      <details>
+        <summary>What leaves my Mac?</summary>
+        <p>Your audio never does. Without a Claude key, nothing you say and nothing NoHands reads is sent to a model off the Mac. The network is used to download the speech models, Ollama and the local model, and packs of app commands. With a Claude key, requests the built-in commands don’t cover go to Anthropic as text, with what the task needs from the screen. The <a href="https://github.com/noahstotland/nohands/blob/main/docs/privacy.md">privacy page</a> lists all of it.</p>
+      </details>
+      <details>
+        <summary>Will it send a message without asking me?</summary>
+        <p>It shows the message first, with a countdown of a few seconds. If you say nothing, it sends. Say stop and nothing is sent. Say a change, such as “shorter”, and it rewrites the message and counts down again. Say anything else and it waits for “send it”. To make it always wait, set <code>skillAutonomy</code> <code>sends</code> to <code>ask</code> in the <a href="https://github.com/noahstotland/nohands/blob/main/docs/configuration.md">config file</a>. Emails are saved as drafts and need a spoken yes to send.</p>
+      </details>
+      <details>
+        <summary>How do I stop it?</summary>
+        <p>Say “stop”. To pause listening altogether, say “go to sleep”, or choose Pause Listening from the menu bar icon.</p>
+      </details>
+      <details>
+        <summary>Will it act on other people’s voices, or a video?</summary>
+        <p>It can, until you enroll your voice from the menu. After that, speech that doesn’t sound like you is ignored. A similar voice or a recording can still pass, so say “go to sleep” when you step away.</p>
+      </details>
+      <details>
+        <summary>Which apps does it work in?</summary>
+        <p>Any app. Commands, dictation and the grid work everywhere. Numbers appear on whatever the app exposes to Accessibility, and the grid reaches the rest. Packs add spoken commands for particular apps, and Messages, Mail, Calendar, Reminders and Notes have their own skills.</p>
+      </details>
+      <details>
+        <summary>Does it run on Intel Macs, Windows or Linux?</summary>
+        <p>No. It needs a Mac with Apple silicon and macOS 14 or later.</p>
+      </details>
+      <details>
+        <summary>How finished is it?</summary>
+        <p>It is early software. Commands and dictation are the most solid part. Requests in your own words depend on the model, and the local model handles fewer kinds of request than Claude. If something goes wrong, <a href="https://github.com/noahstotland/nohands/issues">open an issue</a>.</p>
+      </details>
+    </div>
+  </div>
+</section>
+
+<section class="closing">
+  <div class="wrap">
+    <h2>Try it on your Mac</h2>
+    <p class="lede" style="margin-inline:auto">Download it, drag it into Applications, and say “open Safari”.</p>
+    <div class="cta">
+      <a class="btn" href="https://github.com/noahstotland/nohands/releases/latest/download/NoHands.dmg">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3v10m0 0l-4-4m4 4l4-4M4 17h12"/></svg>
+        Download for Mac
+      </a>
+      <a class="btn ghost" href="https://github.com/noahstotland/nohands">Star it on GitHub</a>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <span class="grow">NoHands is open source under Apache 2.0.</span>
+    <a href="https://github.com/noahstotland/nohands">GitHub</a>
+    <a href="https://github.com/noahstotland/nohands/blob/main/docs/installing.md">Install guide</a>
+    <a href="https://github.com/noahstotland/nohands/blob/main/docs/voice-commands.md">Voice commands</a>
+    <a href="https://github.com/noahstotland/nohands/blob/main/docs/privacy.md">Privacy</a>
+    <a href="https://github.com/noahstotland/nohands/blob/main/SECURITY.md">Security</a>
+    <a href="https://github.com/noahstotland/nohands/releases">Releases</a>
+  </div>
+</footer>
+
+</body>
+</html>

@@ -49,10 +49,14 @@ A Developer ID signature also keeps a user's permission grants across updates, b
    - the image opens to the drag window
    - NoHands opens with no Gatekeeper warning
    - the Setup Assistant gets through Permissions, Smart commands and Ready
-5. Upload the image to a GitHub release:
+5. Upload both images to a GitHub release. They are the same file; `scripts/make-installer.sh` writes the second one:
 
    ```bash
-   ~/.collective-wisdom/scripts/gh.sh release create v<version> build/NoHands-<version>.dmg
+   ~/.collective-wisdom/scripts/gh.sh release create v<version> build/NoHands-<version>.dmg build/NoHands.dmg
    ```
 
-   [Install NoHands](installing.md) links to the latest release.
+   The website, the README and [Install NoHands](installing.md) download `releases/latest/download/NoHands.dmg`, so a release without `NoHands.dmg` breaks every Download button.
+
+## The website
+
+The site at <https://noahstotland.github.io/nohands/> is `docs/index.html`, with its images in `docs/site/`. GitHub Pages serves `main` `/docs` as it is (`docs/.nojekyll` turns the build off), so a merge to `main` publishes it within a minute or two. It has no build step and no version number to update.
