@@ -203,7 +203,8 @@ private func today() -> String {
                 cfg.maxTaskSteps = sc.maxSteps
                 cfg.maxMediaTaskSteps = sc.maxSteps
                 // Every skill call of the run passes the scenario's sink gate.
-                let skills = SkillRunner(policy: cfg.skillPolicy, bench: BenchSinkGate(spec: sc.assistant, settings: sinks))
+                let skills = SkillRunner(registry: .standard(sinks: sinks), policy: cfg.skillPolicy,
+                                         bench: BenchSinkGate(spec: sc.assistant, settings: sinks))
                 let executor = ActionExecutor(input: synth, ax: AXQuery(), overlay: overlay, config: cfg, harness: harness,
                                               skills: skills)
                 // After a takeover the clipboard may hold what the user just copied: leave it.
@@ -457,6 +458,7 @@ private func writeScratchFile(_ f: ScenarioFileSetup, in dir: URL) {
 private let sinkReaders: [String: any SinkReading] = [
     AssistantFeature.readMessages.rawValue: MessagesSinkReader(),
     AssistantFeature.readMailDrafts.rawValue: MailDraftsSinkReader(),
+    AssistantFeature.readNotes.rawValue: NotesSinkReader(),
 ]
 
 /// The bench's sink settings: the `--sinks` file, else the default file when it exists, else nil. A file that exists

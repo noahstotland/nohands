@@ -312,6 +312,7 @@ extension OverlayController: OverlayPresenting {
         self.config = config
         self.harness = harness
         self.clipboard = clipboard
+        self.skills.actions = self
     }
 
     /// The readings collected so far; the task loop moves them into the next observation.
@@ -372,7 +373,8 @@ extension OverlayController: OverlayPresenting {
         labelSnapshot = labels
         tabSnapshot = tabs
         aim = ax.focusSnapshot()
-        defer { labelSnapshot = nil; tabSnapshot = nil }
+        // The aim is this batch's: an action run later outside a batch (an adapted skill) takes a fresh one.
+        defer { labelSnapshot = nil; tabSnapshot = nil; aim = nil }
         for (i, action) in actions.enumerated() {
             // A cancelled task (stop phrase, pause) must not keep acting, e.g. after an interrupted `wait`.
             if Task.isCancelled {
@@ -563,7 +565,7 @@ extension OverlayController: OverlayPresenting {
         }
     }
 
-    private func run(_ action: Action, isLast: Bool) async -> String? {
+    func run(_ action: Action, isLast: Bool) async -> String? {
         if benchFence, let why = BenchFence.refusal(action, front: ax.focusSnapshot().app) { return why }
         do {
             if Self.usesKeyboard(action), let failure = focusFailure() { return failure }
@@ -882,12 +884,19 @@ extension OverlayController: OverlayPresenting {
 
     /// "list tabs": the front window's tabs as one line on the board.
     private func listTabs() async -> String? {
-        guard ax.frontmostIsBrowser() else { return Self.noBrowser }
-        guard let (app, window) = await readFrontTabs() else { return Self.noBrowser }
-        if Task.isCancelled { return Self.cancelled }
-        guard let window, !window.tabs.isEmpty else { return "can't read the tabs in \(app)" }
-        overlay.showHUD(TabMatch.listLine(window.tabs), duration: .seconds(6))
-        return nil
+        switch await frontTabList() {
+        case .failure(let f): return f.line
+        case .success(let tabs): overlay.showHUD(TabMatch.listLine(tabs), duration: .seconds(6)); return nil
+        }
+    }
+
+    /// The front browser window's tabs in strip order; "list tabs" and `browser.tab_list` both read them here.
+    func frontTabList() async -> Result<[BrowserTab], ActionFailure> {
+        guard ax.frontmostIsBrowser() else { return .failure(ActionFailure(Self.noBrowser)) }
+        guard let (app, window) = await readFrontTabs() else { return .failure(ActionFailure(Self.noBrowser)) }
+        if Task.isCancelled { return .failure(ActionFailure(Self.cancelled)) }
+        guard let window, !window.tabs.isEmpty else { return .failure(ActionFailure("can't read the tabs in \(app)")) }
+        return .success(window.tabs)
     }
 
     private static func failure(_ r: BrowserActionResult, gone: String, noControl: String) -> String? {
@@ -1187,19 +1196,27 @@ extension OverlayController: OverlayPresenting {
     /// stop) is seen after the walk, before anything is kept. Always the native walk: an agent-desktop snapshot holds
     /// no static text.
     private func readPage() async -> String? {
+        // Room for the label, so the cut mark is never trimmed off the end.
+        switch await pageTextRead(limit: PageText.limit - PageText.readingLabel.count - 2) {
+        case .failure(let f): return f.line
+        case .success(let text): addPageReading(text); return nil
+        }
+    }
+
+    /// The focused window's visible text, joined and cut to `limit` by `PageText`; `read_page` and `browser.page_text`
+    /// both read it here.
+    func pageTextRead(limit: Int) async -> Result<String, ActionFailure> {
         _ = ax.didJustExpose()
         var runs = ax.pageText()
         if ax.didJustExpose() {
             try? await Task.sleep(for: exposureSettle)
             if !Task.isCancelled { runs = ax.pageText() }
         }
-        if Task.isCancelled { return Self.cancelled }
-        // Room for the label, so the cut mark is never trimmed off the end.
-        let text = PageText.join(runs, limit: PageText.limit - PageText.readingLabel.count - 2)
-        guard !text.isEmpty else { return Self.noPageText }
+        if Task.isCancelled { return .failure(ActionFailure(Self.cancelled)) }
+        let text = PageText.join(runs, limit: limit)
+        guard !text.isEmpty else { return .failure(ActionFailure(Self.noPageText)) }
         PipelineLog.info("read_page: \(text.count) characters", detail: text)
-        addPageReading(text)
-        return nil
+        return .success(text)
     }
 
     /// The element behind a resolved click point, the walker that handed it out, and the elements it was chosen among:

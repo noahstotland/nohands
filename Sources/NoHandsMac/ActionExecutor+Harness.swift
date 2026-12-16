@@ -7,11 +7,18 @@ import NoHandsCore
 public protocol ClipboardAccess: Sendable {
     func readText() -> String?
     func write(_ text: String)
+    /// The pasteboard's content types, for `ClipboardPrivacy` (a password manager marks what it copies).
+    func types() -> [String]
+}
+
+extension ClipboardAccess {
+    public func types() -> [String] { [] }
 }
 
 public struct PasteboardClipboard: ClipboardAccess {
     public init() {}
     public func readText() -> String? { NSPasteboard.general.string(forType: .string) }
+    public func types() -> [String] { (NSPasteboard.general.types ?? []).map(\.rawValue) }
     public func write(_ text: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
@@ -208,11 +215,10 @@ extension ActionExecutor {
             clipboard.write(text)
             return nil
         case .readClipboard:
-            let text: String?
-            if let harness { text = await harness.read(.clipboardGet) } else { text = clipboard.readText() ?? "" }
-            guard let text else { return "couldn't read" }
-            addReading("clipboard", text)
-            return nil
+            switch await clipboardRead() {
+            case .failure(let f): return f.line
+            case .success(let text): addReading("clipboard", text); return nil
+            }
         case .readValue(let t):
             let r = try await element(t)
             let text: String?
@@ -343,4 +349,17 @@ extension ActionExecutor {
     /// A click fallback the press check refused; the step fails with `reason`.
     struct PressRefused: Error { var reason: String }
     struct HarnessOnly: Error {}
+}
+
+extension ActionExecutor {
+    /// The clipboard's text, through agent-desktop when it is in use; `read_clipboard` and `clipboard.read` both read it
+    /// here. Content a password manager marked concealed or transient is never read (`ClipboardPrivacy`), whichever
+    /// route would read it: the marks are on the system pasteboard either way.
+    func clipboardRead() async -> Result<String, ActionFailure> {
+        if let why = ClipboardPrivacy.withheld(types: clipboard.types()) { return .failure(ActionFailure(why)) }
+        let text: String?
+        if let harness { text = await harness.read(.clipboardGet) } else { text = clipboard.readText() ?? "" }
+        guard let text else { return .failure(ActionFailure("couldn't read")) }
+        return .success(text)
+    }
 }

@@ -47,6 +47,9 @@ public enum ShortcutGuard {
                     return "blocked: \(name) is an Apple menu item"
                 }
                 if let why = menuTitleBlocked(name, words: words) { return why }
+            case .skill(let call):
+                // An adapted skill is judged as the action it runs (`app.quit` as `close_app`).
+                if case .success(let adapted)? = SkillActions.adapt(call), let why = blocked([adapted], goal: goal) { return why }
             default:
                 continue
             }

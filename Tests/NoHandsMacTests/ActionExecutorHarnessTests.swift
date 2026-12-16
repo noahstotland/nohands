@@ -7,7 +7,10 @@ import NoHandsCore
 final class FakeClipboard: ClipboardAccess, @unchecked Sendable {
     var text: String? = "hi"
     var writes: [String] = []
+    /// The pasteboard's types (`ClipboardPrivacy` reads them).
+    var marks: [String] = []
     func readText() -> String? { text }
+    func types() -> [String] { marks }
     func write(_ text: String) { writes.append(text); self.text = text }
 }
 
