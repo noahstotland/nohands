@@ -30,6 +30,8 @@ It needs a Mac with Apple silicon (M1 or later) and macOS 14 or later. It is ear
 
 Then say "open Safari".
 
+**Or install with one line** in Terminal: `curl -fsSL https://noahstotland.github.io/nohands/install.sh | sh`. It downloads the latest release, checks its SHA-256 against the release, copies NoHands into Applications and opens it. This path skips Apple's Gatekeeper check (a file fetched with `curl` carries no quarantine flag), so you don't see the warning below; it relies on the SHA-256 check instead. The script is [docs/install.sh](docs/install.sh).
+
 **macOS blocks the first open.** NoHands is not notarized by Apple yet, so macOS says it can't check the app. Click **Done**, open **System Settings > Privacy & Security**, scroll to the message about NoHands, click **Open Anyway**, enter your password, then click **Open Anyway** again. You only do this once. The longer version, and how to uninstall, is in the [install guide](docs/installing.md).
 
 ## What you can say

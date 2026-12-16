@@ -76,5 +76,7 @@ fi
 # 6. The same image under a name with no version, for the release. The website and the README download
 # releases/latest/download/NoHands.dmg, which only exists while every release carries an asset of that name.
 cp -f "$DMG" build/NoHands.dmg
+# Its SHA-256, which the one-line installer (docs/install.sh) checks before it installs anything.
+(cd build && shasum -a 256 NoHands.dmg > NoHands.dmg.sha256)
 
 echo "$(pwd)/$DMG"
