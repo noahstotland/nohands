@@ -183,9 +183,20 @@ public final class BoundedDetector: EndOfTurnDetecting {
     private let state = OSAllocatedUnfairLock(initialState: State())
     private let ops: AsyncStream<Op>.Continuation
     private let limitMs: Int
+    /// The time since any fixed start, and a wait: the continuous clock in the app. Test hooks.
+    private let now: @Sendable () -> Duration
+    private let sleep: @Sendable (Duration) async throws -> Void
 
-    public init(_ inner: any EndOfTurnDetecting, limitMs: Int = 300) {
+    public convenience init(_ inner: any EndOfTurnDetecting, limitMs: Int = 300) {
+        let start = ContinuousClock.now
+        self.init(inner, limitMs: limitMs, now: { start.duration(to: .now) }, sleep: { try await Task.sleep(for: $0) })
+    }
+
+    init(_ inner: any EndOfTurnDetecting, limitMs: Int, now: @escaping @Sendable () -> Duration,
+         sleep: @escaping @Sendable (Duration) async throws -> Void) {
         self.limitMs = limitMs
+        self.now = now
+        self.sleep = sleep
         let (stream, ops) = AsyncStream<Op>.makeStream()
         self.ops = ops
         let state = self.state
@@ -220,13 +231,13 @@ public final class BoundedDetector: EndOfTurnDetecting {
         }
         guard let call else { return false }
         let limit = limitMs
-        let t0 = ContinuousClock.now
+        let t0 = now()
         let ended = await withCheckedContinuation { waiter in
-            let state = self.state
+            let state = self.state, sleep = self.sleep
             state.withLock { s in
                 s.waiter = waiter
                 s.timer = Task.detached {
-                    do { try await Task.sleep(for: .milliseconds(limit)) } catch { return }
+                    do { try await sleep(.milliseconds(limit)) } catch { return }
                     let late = state.withLock { s -> CheckedContinuation<Bool, Never>? in
                         guard s.call == call, let waiter = s.waiter else { return nil }
                         s.waiter = nil
@@ -241,7 +252,7 @@ public final class BoundedDetector: EndOfTurnDetecting {
             }
             ops.yield(.feed(samples, call: call))
         }
-        let waited = t0.duration(to: .now) / .milliseconds(1)
+        let waited = (now() - t0) / .milliseconds(1)
         let behind = state.withLock { s -> Bool in
             s.heardMs += Double(samples.count) / 16
             s.waitedMs += waited

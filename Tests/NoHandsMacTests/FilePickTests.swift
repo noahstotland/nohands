@@ -53,6 +53,6 @@ private func at() -> LatencyTrace { var t = LatencyTrace(); t.speechEnd = .now; 
     #expect(gated.files.opened == ["/Users/noah/Documents/b.pdf"])
     // A list nobody answers closes by itself.
     let slow = await say([], timeout: .milliseconds(30))
-    try? await Task.sleep(for: .milliseconds(150))
+    await slow.pipeline.waitForPickTimer()
     #expect(slow.overlay.reports.last { $0.id == 1 }?.status.text == "no pick: say it again" && slow.files.opened.isEmpty)
 }

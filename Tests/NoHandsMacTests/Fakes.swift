@@ -345,6 +345,58 @@ final class FakeClock: @unchecked Sendable {
     func advance(_ d: Duration) { lock.withLock { current = current.advanced(by: d) } }
 }
 
+/// Holds something back (a scripted reply, a model call) until the test opens it: it then comes after whatever the test
+/// did first, however busy the machine is.
+struct TestGate: Sendable {
+    private let opened: AsyncStream<Never>
+    private let opener: AsyncStream<Never>.Continuation
+    init() { (opened, opener) = AsyncStream<Never>.makeStream() }
+    func open() { opener.finish() }
+    func wait() async { for await _ in opened {} }
+}
+
+/// Time the test moves by hand, as a `Duration` since the start: a sleep ends when `advance` reaches its deadline, and
+/// throws when its task is cancelled.
+final class ManualClock: Sendable {
+    private struct Sleeper { let id: Int; let until: Duration; let wake: CheckedContinuation<Void, any Error> }
+    private struct State { var now = Duration.zero; var next = 0; var sleepers: [Sleeper] = []; var cancelled: Set<Int> = [] }
+    private let state = OSAllocatedUnfairLock(initialState: State())
+
+    func now() -> Duration { state.withLock { $0.now } }
+    /// Sleeps waiting for a deadline.
+    var sleeping: Int { state.withLock { $0.sleepers.count } }
+
+    func advance(_ by: Duration) {
+        let due = state.withLock { s -> [Sleeper] in
+            s.now += by
+            let due = s.sleepers.filter { $0.until <= s.now }
+            s.sleepers.removeAll { $0.until <= s.now }
+            return due
+        }
+        for sleeper in due { sleeper.wake.resume() }
+    }
+
+    func sleep(_ duration: Duration) async throws {
+        let id = state.withLock { s -> Int in s.next += 1; return s.next }
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (wake: CheckedContinuation<Void, any Error>) in
+                let cancelled = state.withLock { s -> Bool in
+                    if s.cancelled.remove(id) != nil { return true }
+                    s.sleepers.append(Sleeper(id: id, until: s.now + duration, wake: wake))
+                    return false
+                }
+                if cancelled { wake.resume(throwing: CancellationError()) }
+            }
+        } onCancel: {
+            let sleeper = state.withLock { s -> Sleeper? in
+                guard let i = s.sleepers.firstIndex(where: { $0.id == id }) else { s.cancelled.insert(id); return nil }
+                return s.sleepers.remove(at: i)
+            }
+            sleeper?.wake.resume(throwing: CancellationError())
+        }
+    }
+}
+
 /// A scripted `ScreenshotProviding`: records each capture's badges, answers from preset results (the last repeats),
 /// and can be told to hang.
 final class FakeScreenshots: ScreenshotProviding, @unchecked Sendable {

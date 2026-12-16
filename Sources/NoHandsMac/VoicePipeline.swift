@@ -1196,6 +1196,9 @@ import NoHandsCore
         while let task = activeTask { await task.value }
     }
 
+    /// Waits until the open file list's timer has run out (it closes a list nobody answered). For tests.
+    func waitForPickTimer() async { await openPick?.timer.value }
+
     /// An utterance arrived while a task runs: a stop phrase cancels the task (and drops the held job); while the
     /// task waits for a spoken yes, the words are its answer (a yes needs the attention word when one is set; any
     /// other reply only stops the task); while it waits for the answer to a question, the next addressed words are

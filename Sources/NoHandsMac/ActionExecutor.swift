@@ -257,6 +257,9 @@ extension OverlayController: OverlayPresenting {
     private let exposureSettle: Duration
     /// How long an app that just came to the front may take to show a window (a cold launch on a loaded Mac).
     private let windowTimeout: Duration
+    /// The clock the front-app and window waits read and poll on: the continuous clock in the app. Test hooks.
+    var waitNow: @Sendable () -> ContinuousClock.Instant = { .now }
+    var waitSleep: @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }
     private var pressed: Set<MouseButton> = []
     /// True while a native drag holds the left button; a spoken stop must not release it mid-drag (the drag's own
     /// mouse-up, or its catch, does).
@@ -1197,10 +1200,10 @@ extension OverlayController: OverlayPresenting {
         let arrived = await waitForFront(name)
         guard moreActionsFollow else { return nil }
         guard arrived else { return "app did not come to front" }
-        let deadline = ContinuousClock.now.advanced(by: windowTimeout)
+        let deadline = waitNow().advanced(by: windowTimeout)
         while !ax.frontmostHasWindow() {
-            if ContinuousClock.now >= deadline { return "no window in \(name)" }
-            try? await Task.sleep(for: .milliseconds(50))
+            if waitNow() >= deadline { return "no window in \(name)" }
+            await waitSleep(.milliseconds(50))
         }
         return nil
     }
@@ -1211,10 +1214,10 @@ extension OverlayController: OverlayPresenting {
             guard let f = ax.frontmostAppName()?.lowercased(), !f.isEmpty else { return false }
             return f == want || f.contains(want) || want.contains(f)
         }
-        let deadline = ContinuousClock.now.advanced(by: frontTimeout)
+        let deadline = waitNow().advanced(by: frontTimeout)
         while !isFront() {
-            if ContinuousClock.now >= deadline { return false }
-            try? await Task.sleep(for: .milliseconds(50))
+            if waitNow() >= deadline { return false }
+            await waitSleep(.milliseconds(50))
         }
         return true
     }
