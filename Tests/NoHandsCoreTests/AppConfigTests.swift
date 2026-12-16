@@ -414,3 +414,17 @@ import Foundation
     }
     #expect(try AppConfig.load(from: Data(#"{"labelSize":"big","moveStepPx":75}"#.utf8), environment: [:]).moveStepPx == 75)
 }
+
+@Test func writingInstructionsAreTrimmedCappedAndOptional() throws {
+    let long = String(repeating: "a", count: 600)
+    let table: [(String, String?)] = [
+        ("{}", nil),
+        (#"{"writingInstructions":"  "}"#, nil),
+        (#"{"writingInstructions":5}"#, nil),
+        (#"{"writingInstructions":" Write casually. "}"#, "Write casually."),
+        (#"{"writingInstructions":"\#(long)"}"#, String(repeating: "a", count: 500)),
+    ]
+    for (json, expected) in table {
+        #expect(try AppConfig.load(from: Data(json.utf8), environment: [:]).writingInstructions == expected, "\(json)")
+    }
+}

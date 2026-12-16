@@ -65,6 +65,7 @@ import NoHandsMac
     }
     print("router   \(ms(speechEnd.duration(to: routed))) ms")
     let flow = WriterFlow(skills: skills, card: card, writer: PromptRunners.writer(config: config),
+                          writing: config.writingInstructions,
                           ask: { line in print("asks     \(line)"); if let answer { print("answer   \(answer)") }; return answer },
                           type: { text in print("would type: \(text)"); return nil })
     let outcome: WriterFlow.Outcome

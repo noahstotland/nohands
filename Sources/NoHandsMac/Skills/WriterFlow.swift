@@ -80,6 +80,8 @@ public struct MailReplyContext: ReplyContextSource {
     /// Local memory (plan S9): a preferred service and the mail sign-off apply here, and the user's answer to "who is
     /// your boss?" is kept. Nil: nothing is read or kept.
     let memory: (any MemoryKeeping)?
+    /// The user's standing instruction for their writing (`AppConfig.writingInstructions`); nil is none.
+    let writing: String?
     /// Puts a question to the user and waits for the spoken answer; nil on a stop or no answer.
     let ask: @MainActor (String) async -> String?
     /// Types text where the user is typing, through the executor's typing path; nil when it worked, else the line.
@@ -91,9 +93,10 @@ public struct MailReplyContext: ReplyContextSource {
 
     public init(skills: SkillRunner, card: any DraftWriting, writer: (any PromptRunning)?,
                 contexts: [any ReplyContextSource] = [MessagesReplyContext(), MailReplyContext()],
-                memory: (any MemoryKeeping)? = nil,
+                memory: (any MemoryKeeping)? = nil, writing: String? = nil,
                 ask: @escaping @MainActor (String) async -> String?, type: @escaping @MainActor (String) async -> String?) {
         self.skills = skills; self.card = card; self.writer = writer; self.ask = ask; self.type = type; self.memory = memory
+        self.writing = writing
         var map: [String: any ReplyContextSource] = [:]
         for c in contexts where map[c.skill] == nil { map[c.skill] = c }
         self.contexts = map
@@ -171,7 +174,7 @@ public struct MailReplyContext: ReplyContextSource {
     /// returned not `clean`: it is shown, and goes only on "send it".
     private func write(request: String, recipient: String, turns: [SkillTurn], writer: any PromptRunning,
                        stream: Bool) async -> Written {
-        let prompt = Writer.prompt(request: request, recipient: recipient, turns: turns)
+        let prompt = Writer.prompt(request: request, recipient: recipient, turns: turns, writing: writing)
         var kept: String?
         for _ in 0..<2 {
             let payload: String

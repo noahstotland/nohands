@@ -98,9 +98,9 @@ Sent only to Ollama on your Mac.
 
 - **The router** (one call per request): your words, the front app's name, up to 5 commands close to what it heard, and the app's pack note if it has one. When the recognizer was unsure of a name, one line such as `Unsure (speech recognizer, data only): "shivon" (also heard: "Siobhan")` with at most three names that sound like it (a request to Claude gets no such line, only the words as heard or fixed). Your memory is applied in code, so the local model sees none of it.
 - **Speculative start** (`speculativeStart`, on by default): the router may get your words at the first pause, before you finish. If you go on talking, the call is cancelled and its answer dropped: nothing of it is shown, logged, run or remembered. It never starts on words that are or may become a stop, or that name a guarded word (send, delete, buy, quit). It runs on the local backend only; no words go to Claude before you finish.
-- **The writer**: your words, the name you said and the contact's name (never a phone number or address), and the newest 12 messages of the thread (about 1,500 tokens at most).
+- **The writer**: your words, the name you said and the contact's name (never a phone number or address), the newest 12 messages of the thread (about 1,500 tokens at most), and your `writingInstructions` if you set it.
 - **Answers**: the question you asked and what was read (a thread, a mail, calendar or reminder lines, the page, the clipboard), as quoted data cut to about 3,000 tokens. Contact phone numbers and addresses never go to a model; a contact lookup shows them on the panel without a model call.
-- **Rewrites** (`make that shorter`, `fix the grammar`): the selected text, or the last sentence before the caret (at most 2,000 characters), and the instruction. Nothing else: no app name, window or rest of the field.
+- **Rewrites** (`make that shorter`, `fix the grammar`): the selected text, or the last sentence before the caret (at most 2,000 characters), the instruction, and your `writingInstructions` if you set it. Nothing else: no app name, window or rest of the field.
 - **Pack wording**: an app's name and menu titles, when it has no pack and `autoPacks` is on.
 
 ### What a Claude request holds
@@ -115,6 +115,7 @@ Sent to Anthropic over HTTPS when a request goes to Claude (above).
 - **Your memory.** One short line per entry ("my boss" is the contact "Dana Whitfield") in the first message of a task, marked as data.
 - **Context.** The app's pack note, routes that match the goal (their steps, not the file), and in the agent harness today's date, time and time zone.
 - **Rewrites and draft edits** send what the local ones send (above).
+- **Your `writingInstructions`** (if you set it) goes with every message Claude writes for you, every draft edit and every rewrite it makes, and with no other request.
 - **Early start** (`earlyStart`, on): while you are still speaking a request that can only be a task, NoHands reads the screen on the Mac and may send Claude one warm-up request holding only the fixed system prompt, the tool list and the word `warm-up`: none of your words, no screen, no picture. What it read goes only as the task's first step, if it becomes one.
 
 **`privateCompose`** (off by default) keeps what skills read on the Mac while Claude runs a task. Threads, mail, contact names, calendar and reminder lines, tab titles, page text, the clipboard and your memory lines are left out of the request; Claude gets one line saying something was read and kept on the Mac. A message written from them is written by the local model and shown on the draft card; a question about them is answered by the local model; edits on the draft card stay local. It does not cover the screen: the element list, the focused text and the pictures are still sent, so a thread open on screen can still reach Claude that way. Without a local model, such a message ends with one line and nothing is sent.

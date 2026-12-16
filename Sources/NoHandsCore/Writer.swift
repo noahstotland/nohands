@@ -11,11 +11,13 @@ public enum Writer {
     public static let maxTurns = 12
     public static let threadLimits = ThreadLimits(count: maxTurns)
 
-    /// The writer's call: the thread cut as above and sanitized as a thread read is, `me` for the user.
-    public static func prompt(request: String, recipient: String, turns: [SkillTurn]) -> ModelPrompt {
+    /// The writer's call: the thread cut as above and sanitized as a thread read is, `me` for the user. `writing` is the
+    /// user's standing instruction (`AppConfig.writingInstructions`).
+    public static func prompt(request: String, recipient: String, turns: [SkillTurn], writing: String? = nil) -> ModelPrompt {
         let cut = ThreadReader.prepared(turns, threadLimits).turns
         return ComposeContract.prompt(request: request, recipient: recipient.isEmpty ? "(none)" : recipient,
-                                      thread: cut.map { ThreadTurn(speaker: $0.speaker, text: $0.text) }, maxTurns: maxTurns)
+                                      thread: cut.map { ThreadTurn(speaker: $0.speaker, text: $0.text) }, maxTurns: maxTurns,
+                                      writing: writing)
     }
 
     /// Whether a call names a person who must be resolved to one contact and one handle before it runs: a Messages or
