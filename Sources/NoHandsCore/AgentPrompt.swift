@@ -42,7 +42,10 @@ public enum AgentPrompt {
 
         The first message holds the request and the screen: the app in front, its window and address, a numbered \
         list of the elements on screen with their states and values, and often a picture of the focused window or its display. \
-        Element numbers refer to the newest list only; a number from an earlier screen may now be something else.
+        An element keeps its number for the whole task. After the first list, each turn says only what changed: \
+        "gone:" numbers (never used again), "+" new elements with where they sit, "~" elements whose value or state \
+        changed; anything not named is as it was. A new full list replaces the earlier ones. The text of the focused \
+        text area is sent once, then as edits.
 
         Each reply of yours calls one or more tools. The app runs your calls in the order you wrote them, each through \
         its own safety checks, and stops at the first one that fails or is refused: the calls after it come back \

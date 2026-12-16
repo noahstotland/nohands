@@ -86,7 +86,9 @@ public struct ClaudeRequestBuilder: Sendable {
     /// known site, its routes (`SitePlaybooks`), then a saved route that worked for a similar goal (`pastRoute`; both
     /// are left out with `playbooks: false`, for the few-shot examples), then the observation through the `Request:`
     /// line. Joined, they are `userMessage`.
-    public static func userBlocks(request r: StepRequest, playbooks: Bool = true) -> [String] {
+    /// `elements` replaces the `Visible elements:` list and its truncation note (the agent harness's `ElementListing`,
+    /// plan V5); nil is the classic list.
+    public static func userBlocks(request r: StepRequest, playbooks: Bool = true, elements: String? = nil) -> [String] {
         let o = r.observation
         let goal = sanitize(r.goal, limit: 300)
         var blocks: [String] = []
@@ -108,18 +110,13 @@ public struct ClaudeRequestBuilder: Sendable {
         if let media = o.media { s += "Media: \(media.rawValue)\n" }
         if let surface = o.surface { s += "Surface: \(screenText(surface))\n" }
         if let tabs = o.tabs, !tabs.windows.isEmpty { s += tabRules + "\n" + tabs.rendered + "\n" }
-        s += "Visible elements:\n"
-        for e in o.elements {
-            var role = screenText(e.role).lowercased()
-            if role.hasPrefix("ax") { role.removeFirst(2) }
-            s += "  \(e.number) [\(role)] \(screenText(e.title))"
-            let states = shownStates.filter { e.states.contains($0) }
-            if !states.isEmpty { s += " (" + states.joined(separator: ", ") + ")" }
-            if let n = e.near, !n.isEmpty { s += " near: \"\(screenText(n, limit: PageText.nearLimit))\"" }
-            if let v = e.value, !v.isEmpty { s += " = \"\(screenText(v, limit: valueLimit))\"" }
-            s += "\n"
+        if let elements {
+            s += elements
+        } else {
+            s += "Visible elements:\n"
+            for e in o.elements { s += "  \(e.number) " + elementText(e) + "\n" }
+            if let note = o.truncationNote { s += note + "\n" }
         }
-        if let note = o.truncationNote { s += note + "\n" }
         if !o.readings.isEmpty {
             s += "Read:\n"
             for r in o.readings {
@@ -139,6 +136,19 @@ public struct ClaudeRequestBuilder: Sendable {
         s += "\nRequest: \(r.step == 1 ? goal : "Continue toward the goal.")"
         blocks.append(s)
         return blocks
+    }
+
+    /// One element as the model reads it, without its number: `[role] title (states) near: "…" = "value"`, every piece
+    /// through `screenText`.
+    static func elementText(_ e: ObservedElement) -> String {
+        var role = screenText(e.role).lowercased()
+        if role.hasPrefix("ax") { role.removeFirst(2) }
+        var s = "[\(role)] \(screenText(e.title))"
+        let states = shownStates.filter { e.states.contains($0) }
+        if !states.isEmpty { s += " (" + states.joined(separator: ", ") + ")" }
+        if let n = e.near, !n.isEmpty { s += " near: \"\(screenText(n, limit: PageText.nearLimit))\"" }
+        if let v = e.value, !v.isEmpty { s += " = \"\(screenText(v, limit: valueLimit))\"" }
+        return s
     }
 
     /// One history line: the intent, what each action was aimed at (`ActionSummary.described`), how it went and whether

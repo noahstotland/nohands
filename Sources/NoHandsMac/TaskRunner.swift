@@ -69,6 +69,9 @@ public enum TaskOutcome: Equatable, Sendable {
     /// The agent harness's model and budget (plan A3), set from `config.agentSettings` when `agentHarness` is `agent`;
     /// nil runs the classic conversation loop exactly as before: `intentModel`, `intentEffort`, `maxTaskSteps`, no cap.
     public var agent: AgentSettings?
+    /// The agent harness's numbering for a screen read again inside a turn (plan V5, `ElementListing.numbering`): set
+    /// by the conversation loop for its turn, nil elsewhere, where the read's own numbers are the model's.
+    var turnNumbering: ((ScreenObservation, [Int: UIElementInfo]) -> [Int: UIElementInfo])?
     /// Claude's running totals (plan H2): a task on Claude starts the task sum, and each request first checks today's
     /// spend against `claudeDailyCapUSD`.
     var meter: ClaudeUsageMeter = .shared
@@ -749,7 +752,8 @@ public enum TaskOutcome: Equatable, Sendable {
             }
             confirmed = Set(verb.components(separatedBy: " and "))
             onStatus?(.running("step \(n) · \(intent)"))
-            let fresh = await observeTimed(mode: mode).result.labels
+            let read = await observeTimed(mode: mode).result
+            let fresh = turnNumbering?(read.observation, read.labels) ?? read.labels
             if isCancelled { return .end(.stopped, hud: nil) }
             // Only the verbs just confirmed may be on the new screen's buttons; a new one is asked about next step.
             let freshPoints = pointVerdict(actions, labels: fresh, goal: goal, pointer: pointer)
@@ -816,32 +820,8 @@ public enum TaskOutcome: Equatable, Sendable {
         }
     }
 
-    /// The label numbers `actions` use. A grid cell (`numbered` while a grid is shown) names a place, not a label.
-    static func labelNumbers(_ actions: [Action], overlay: OverlayState) -> Set<Int> {
-        var used = Set<Int>()
-        func add(_ n: Int) { used.insert(n) }
-        func target(_ t: MoveTarget) {
-            switch t {
-            case .label(let n): add(n)
-            case .numbered(let n): if case .grid = overlay {} else { add(n) }
-            default: break
-            }
-        }
-        func element(_ t: ElementTarget) { if case .label(let n) = t { add(n) } }
-        for action in actions {
-            switch action {
-            case .click(.label(let n), _, _): add(n)
-            case .click(.numbered(let n), _, _): target(.numbered(n))
-            case .moveCursor(let t): target(t)
-            case .drag(let a, let b): target(a); target(b)
-            case .setValue(let t, _), .typeInto(let t, _), .clearField(let t), .selectOption(let t, _), .setChecked(let t, _),
-                 .setExpanded(let t, _), .focusElement(let t), .scrollTo(let t), .scrollIn(let t, _, _), .readValue(let t): element(t)
-            case .waitFor(.element(let t, _), _): element(t)
-            default: break
-            }
-        }
-        return used
-    }
+    /// The label numbers `actions` use (`LabelUse.numbers`).
+    static func labelNumbers(_ actions: [Action], overlay: OverlayState) -> Set<Int> { LabelUse.numbers(actions, overlay: overlay) }
 
     /// The title and role on this screen of each label `actions` use, for History (NH-194).
     static func targets(_ actions: [Action], labels: [Int: UIElementInfo], overlay: OverlayState) -> [Int: TargetName] {
