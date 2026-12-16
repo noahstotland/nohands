@@ -23,6 +23,13 @@ import Testing
         ("also cc Sam", Steering.State(mode: .dictation, conversation: true), .off, .queue),
         ("also cc Sam", running, computer, .queue),                          // not addressed
         ("computer, also cc Sam", running, computer, .append),
+        ("Can you hear me?", running, .off, .presence),                     // NH-395: answered, never steers
+        ("are you still there", running, .off, .presence),
+        ("you there?", Steering.State(mode: .command, conversation: false), .off, .presence),   // nothing running
+        ("can you hear me", Steering.State(mode: .dictation, conversation: true), .off, .queue), // typed as words
+        ("can you hear me", running, computer, .queue),                      // not addressed
+        ("computer, are you listening", running, computer, .presence),
+        ("can you hear me and open Mail", running, .off, .queue),             // the whole utterance only
     ]
     for (words, state, attention, verdict) in table {
         #expect(Steering.classify(words, state: state, attention: attention) == verdict, "\(words)")

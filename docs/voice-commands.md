@@ -100,6 +100,7 @@ Everything NoHands understands without a model. Anything else goes to Claude as 
 | `delete word` (dictation) | Deletes the previous word |
 | `delete that` | Presses Delete (it removes what is selected) |
 | `go to sleep` / `wake up` | Pause and resume listening |
+| `can you hear me`, `can you hear me now`, `can you still hear me`, `do you hear me`, `are you listening`, `are you still listening`, `are you there`, `are you still there`, `you there` | The row says `Yes, I'm listening.` at once, even while a task runs; the task never sees the words and goes on. Said aloud too when `speakAnswers` is on or `speakFeedback` is not `off`. Command mode only (in dictation the words are typed); the whole phrase alone, never merged with other words. With the attention word on, say it first |
 | `spoken feedback on`, `turn on spoken feedback` | NoHands says how a task ended (level `outcomes`) and confirms with `Spoken feedback on.` |
 | `spoken feedback all`, `speak everything` | Also says the model's questions, `Say yes to …` and what a task read (level `all`), and confirms with `Spoken feedback all.` |
 | `spoken feedback off`, `turn off spoken feedback` | Stops all speech. Each of these changes the `speakFeedback` setting at once and saves it ([Configuration](configuration.md)) |
