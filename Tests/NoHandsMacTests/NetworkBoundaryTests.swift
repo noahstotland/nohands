@@ -89,3 +89,22 @@ private func swiftFiles() -> [(path: String, text: String)] {
     let offers = try naming(#"MemoryOffer\.(answered|choice)"#)
     #expect(offers == ["NoHandsMac/Skills/RecipientStep.swift", "NoHandsCore/Memory.swift"], "\(offers)")
 }
+
+/// No request leaves the Mac on the local backend (plan L6), by construction: every model client in the app is built
+/// by a factory that reads `ModelRoute.host` (whose table `everyModelUseGoesOnlyWhereTheBackendAllows` checks), and only
+/// those files construct a client for the Claude API. A new construction site fails here until it is added on purpose.
+@Test func onlyTheRoutedFactoriesBuildAClaudeClient() throws {
+    let files = swiftFiles().filter { !$0.path.hasPrefix("nohands-cli/") }   // the dev tool picks its backend per run
+    let claude = try NSRegularExpression(pattern: #"\b(ClaudePromptRunner|ClaudeTextRewriter|ClaudeIntentResolver)\(|ClaudeIntentResolver\.(send|makeRequest|endpoint)\b|api\.anthropic\.com"#)
+    let building = Set(files.filter { claude.firstMatch(in: $0.text, range: NSRange($0.text.startIndex..., in: $0.text)) != nil }.map(\.path))
+    let factories: Set<String> = ["NoHandsMac/PromptRunner.swift", "NoHandsMac/TextRewriter.swift", "NoHandsMac/HandoffResolver.swift",
+                                  "NoHands/AppDelegate.swift"]
+    // The clients themselves, and the menu's and Setup Assistant's key check, sent only when the user clicks it.
+    let clients: Set<String> = ["NoHandsMac/ClaudeIntentResolver.swift", "NoHandsMac/ClaudeConnectionCheck.swift"]
+    #expect(building == factories.union(clients), "\(building.symmetricDifference(factories.union(clients)))")
+    for file in files where factories.contains(file.path) {
+        #expect(file.text.contains("ModelRoute.host(for:"), "\(file.path)")
+    }
+    let check = try #require(files.first { $0.path == "NoHands/AppDelegate.swift" }).text
+    #expect(check.components(separatedBy: "ClaudeConnectionCheck(").count == 2, "the menu's key check runs on a click only")
+}

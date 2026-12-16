@@ -217,7 +217,10 @@ extension ActionExecutor {
         case .readClipboard:
             switch await clipboardRead() {
             case .failure(let f): return f.line
-            case .success(let text): addReading("clipboard", text); return nil
+            case .success(let text):
+                // `privateCompose` (plan L6): the clipboard stays on the Mac while Claude runs the task.
+                if keepsPrivateReads { addResult(PrivateCompose.standIn(skill: "clipboard.read")) } else { addReading("clipboard", text) }
+                return nil
             }
         case .readValue(let t):
             let r = try await element(t)

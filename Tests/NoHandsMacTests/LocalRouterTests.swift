@@ -68,7 +68,7 @@ private func now() -> LatencyTrace {
          .failed(SkillRunner.unavailableLine), [0, 0]),
         (#"{"route":"skill","skill":"messages.send","fields":{"recipient":"sam","body":"on my way","wording":"literal"}}"#,
          .failed(SkillRunner.unavailableLine), [0, 0]),
-        (#"{"route":"not_supported","reason":"no skill pays"}"#, .failed(RouterStep.notSupportedLine), [0, 0]),
+        (#"{"route":"not_supported","reason":"no skill pays"}"#, .failed(ClaudeHandoff.localOnlyLine), [0, 0]),
         (#"{"route":"ignore"}"#, .ignored(""), [0, 0]),
         ("not json", .failed(PipelineText.didntCatch), [0, 0]),
     ]

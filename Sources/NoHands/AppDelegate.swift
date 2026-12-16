@@ -230,7 +230,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         retryItem.isHidden = !state.showsRetry
         configItem.isHidden = !configInvalid
         accessibilityItem.isHidden = axGranted
-        screenRecordingItem.isHidden = !(config.visionEnabled || config.conversationScreenshotsEnabled) || Permissions.screenRecordingGranted()
+        let claudeTasks = ClaudeHandoff.taskConfig(config)
+        screenRecordingItem.isHidden = !(claudeTasks.map { $0.visionEnabled || $0.conversationScreenshotsEnabled } ?? false)
+            || Permissions.screenRecordingGranted()
         micItem.isHidden = !micDenied
         pauseItem.isHidden = pipeline == nil
         let isLocal = config.effectiveBackend == .local
@@ -273,7 +275,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             claudeItem.attributedTitle = nil
         }
         // The session's token total: counts only, no network. Hidden until the first call (and with no key or LLM off).
-        let usageLine = config.effectiveBackend == .claude ? ClaudeUsageMeter.shared.total.menuLine : nil
+        let usageLine = ClaudeHandoff.taskConfig(config) != nil ? ClaudeUsageMeter.shared.total.menuLine : nil
         claudeUsageItem.title = usageLine ?? ""
         claudeUsageItem.isHidden = usageLine == nil
         // Cost by the last task and today (plan H2): estimates from the price table; only with a key (local costs nothing).
@@ -283,8 +285,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         claudeCostItem.title = costLine ?? ""
         claudeCostItem.isHidden = costLine == nil
         // Whether each conversation step sends a picture of the focused window (NH-206; `taskScreenshots`).
-        taskScreenshotsItem.title = "Task screenshots: " + (config.conversationScreenshotsEnabled ? "on" : "off")
-        taskScreenshotsItem.isHidden = config.effectiveBackend != .claude || config.taskLoop == .classic
+        taskScreenshotsItem.title = "Task screenshots: " + (ClaudeHandoff.taskConfig(config)?.conversationScreenshotsEnabled == true ? "on" : "off")
+        taskScreenshotsItem.isHidden = ClaudeHandoff.taskConfig(config) == nil || config.taskLoop == .classic
         checkClaudeItem.action = claudeChecking || !ClaudeStatus.hasKey(config) ? nil : #selector(checkClaude)
     }
 
@@ -334,10 +336,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// on the old backend. Only `intentBackend` is applied live: other edits to config.json still wait for a restart.
     @objc private func backendChosen(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String, let choice = BackendChoice(rawValue: raw) else { return }
-        let target: EffectiveBackend = choice == .claude ? .claude : .local
-        // The checked row does nothing, so `auto` stays `auto` until a real change.
-        guard config.effectiveBackend != target else { return }
-        guard choice != .claude || ClaudeStatus.hasKey(config) else { return }
+        // The checked row does nothing, so a file-only value (`claudeFirst`) stays until a real change.
+        let rows = BackendMenu.rows(config: config, keySavedThisSession: keySavedThisSession)
+        guard let row = rows.first(where: { $0.choice == choice }), !row.checked, row.enabled else { return }
         do {
             try ConfigFile.saveIntentBackend(choice, at: ConfigFile.defaultURL)
         } catch {
@@ -359,15 +360,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             overlay.showHUD(hud, duration: .seconds(4))
             return
         }
-        config.intentBackend = choice == .claude ? .claude : .local
+        config.intentBackend = choice.intentBackend
         lastClaudeCheck = nil
-        if target == .local { lastWarm = nil }
+        if config.effectiveBackend == .local { lastWarm = nil }
         if let pipeline { switchPipelineBackend(pipeline) }
         PipelineLog.info("intent backend: \(Self.backendName(config.effectiveBackend))")
         refresh()
         refreshLocalModel()
-        overlay.showHUD(target == .claude ? "Using Claude from the next command" : "Using the local model from the next command",
-                        duration: .seconds(3))
+        let hud = switch choice {
+        case .auto: "Using the local model first, then Claude, from the next command"
+        case .claude: "Using Claude from the next command"
+        case .local: "Using only the local model from the next command"
+        }
+        overlay.showHUD(hud, duration: .seconds(3))
     }
 
     // MARK: - spoken feedback
@@ -418,10 +423,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// The resolver for the backend in effect; nil when the model is off.
     private func makeResolver() -> (any IntentResolving)? {
-        switch config.effectiveBackend {
-        case .claude: ClaudeIntentResolver(config: config)
-        case .local: OllamaIntentResolver(config: config)
-        case .off: nil
+        switch ModelRoute.host(for: .task, config: config) {
+        case .claude?: ClaudeIntentResolver(config: config)
+        case .loopback?: OllamaIntentResolver(config: config)
+        case nil: nil
         }
     }
 
@@ -1135,7 +1140,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 do { try ConfigFile.saveIntentBackend(choice, at: ConfigFile.defaultURL) } catch {
                     PipelineLog.warning("couldn't save the model choice from setup", detail: "\(error)")
                 }
-                config.intentBackend = choice == .claude ? .claude : .local
+                config.intentBackend = choice.intentBackend
                 if let pipeline { switchPipelineBackend(pipeline) }
                 PipelineLog.info("intent backend: \(Self.backendName(config.effectiveBackend))")
                 refresh()

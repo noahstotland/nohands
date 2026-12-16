@@ -351,7 +351,11 @@ public enum TaskOutcome: Equatable, Sendable {
                     misread: Misread? = nil, memory: [String] = []) async -> TaskOutcome {
         cancelled = false
         runRecent = recent
-        runMemory = memory
+        // `privateCompose` (plan L6): on Claude, memory lines and private reads stay on the Mac for this run.
+        let keepsPrivate = PrivateCompose.withholds(config)
+        runMemory = keepsPrivate ? [] : memory
+        executor.keepsPrivateReads = keepsPrivate
+        defer { executor.keepsPrivateReads = false }
         runMisread = misread
         steered = []
         pauseRequested = false

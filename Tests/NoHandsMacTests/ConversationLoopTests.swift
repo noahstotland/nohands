@@ -5,7 +5,7 @@ import NoHandsCore
 @testable import NoHandsMac
 
 /// A Claude backend whose conversation turns are scripted streams; `resolve` is the classic loop's one step.
-private actor ScriptedClaude: IntentResolving, ConversationTransport {
+actor ScriptedClaude: IntentResolving, ConversationTransport {
     enum Reply {
         case calls([(name: String, input: String)], stop: String = "tool_use"), raw([String]), http(Int, String), hang
         case late([(name: String, input: String)])   // the calls, a moment after the request

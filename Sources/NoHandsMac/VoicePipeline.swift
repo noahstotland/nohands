@@ -64,6 +64,9 @@ import NoHandsCore
     var routerModel: (AppConfig) -> any PromptRunning = { OllamaPromptRunner(config: $0) }
     /// The writer's model (L3); tests replace it. On the local backend the streaming loopback runner only.
     var writerModel: (AppConfig) -> (any PromptRunning)? = { PromptRunners.writer(config: $0) }
+    /// The Claude resolver a hand-off (L6) runs on; tests replace it. Asked only after `ClaudeHandoff.decide` chose
+    /// Claude, and `HandoffResolver` itself builds none unless `ModelRoute` allows it.
+    var handoffResolver: (AppConfig) -> (any IntentResolving)? = { HandoffResolver.make(config: $0) }
     /// The writer's question about the recipient waits here for the next utterance (`busy` hands it over).
     let writerAnswer = SpokenAnswerWait()
     private let attention: AttentionGate
@@ -491,6 +494,7 @@ import NoHandsCore
         executor.onLookChange = { [weak self] change in self?.lookRequested(change) }
         overlay.setLook(labelSize: config.labelSize, overlayOpacity: config.overlayOpacity)
         executor.answerPanel.onShown = { [weak self] answer in self?.answerShown(answer) }
+        installPrivateCompose()
         // Plan P5: questions are spoken, a draft may be read, and no answer wait times out while NoHands speaks.
         let spokenLine: @MainActor () -> SpokenLine? = { [weak self] in self?.speaker?.current }
         executor.draftCard.onAsk = { [weak self] what in self?.say(.confirm(verb: what), kind: "confirm") }
@@ -2051,6 +2055,13 @@ import NoHandsCore
             }
             result = routed
         } catch {
+            // No local model running or installed: on `auto` with a key that is something the local side cannot do.
+            if Self.noLocalModel(error), case .claude = ClaudeHandoff.decide(config), canExecute {
+                if let status = await nothingLocalCanDo(pending, config: config) {
+                    finishRouted(pending, status: status, kind: "not-supported", began: began, clock: clock)
+                }
+                return nil
+            }
             let line = (error as? IntentError).map(PipelineText.hud(for:)) ?? PipelineText.didntCatch
             let status: PromptStatus = line.map { .failed($0) } ?? .stopped(PipelineText.stopped)
             finishRouted(pending, status: status, kind: line == nil ? "stopped" : "failed", began: began, clock: clock)
@@ -2062,8 +2073,9 @@ import NoHandsCore
         }
         // No skill fits: the front app's own menus and controls may (L8), unless the request must never be guessed at.
         if case .notSupported = result, config.shortTasks, ShortTaskGate.mayTry(said), let runner {
-            let status = await runShortTask(pending, request: said, runner: runner, config: config)
-            finishRouted(pending, status: status, kind: "short-task", began: began, clock: clock)
+            if let status = await runShortTask(pending, request: said, runner: runner, config: config) {
+                finishRouted(pending, status: status, kind: "short-task", began: began, clock: clock)
+            }
             return nil
         }
         let step = RouterStep.from(result)
@@ -2076,11 +2088,14 @@ import NoHandsCore
             return nil
         case .tell(let line):
             finishRouted(pending, status: .failed(line), kind: "tell", began: began, clock: clock)
+        case .notSupported, .planChain:
+            // `planChain` here: the planner answered with another plan, which nothing runs.
+            if let status = await nothingLocalCanDo(pending, config: config) {
+                finishRouted(pending, status: status, kind: "not-supported", began: began, clock: clock)
+            }
         case .write(let body, let wording, let call):
             let status = await runWriter(pending, request: said, body: body, wording: wording, call: call, config: config)
             finishRouted(pending, status: status, kind: "write", began: began, clock: clock)
-        case .planChain:
-            finishRouted(pending, status: .failed(RouterStep.notSupportedLine), kind: "chain", began: began, clock: clock)
         case .runChain(let chain):
             let status = await runChain(chain, said: said, row: id, text: text, config: config)
             finishRouted(pending, status: status, kind: "chain(\(chain.steps.map(\.skill).joined(separator: ",")))",
@@ -2116,8 +2131,9 @@ import NoHandsCore
     }
 
     /// A short task (L8) in the task slot: the runner observes and acts through the task guards, the router's model
-    /// chooses. A stop cancels the runner and the call. Nothing that fits ends as `nothingLocalCanDo`.
-    private func runShortTask(_ pending: PendingTask, request: String, runner: TaskRunner, config: AppConfig) async -> PromptStatus {
+    /// chooses. A stop cancels the runner and the call. Nothing that fits ends as `nothingLocalCanDo`; nil when that
+    /// ran a Claude task, which reports its own row.
+    private func runShortTask(_ pending: PendingTask, request: String, runner: TaskRunner, config: AppConfig) async -> PromptStatus? {
         let id = pending.id, text = pending.transcript
         overlay.report(id, text: text, status: .running(PipelineText.shortTaskLooking))
         runner.onStatus = { [weak self] status in self?.overlay.report(id, text: text, status: status) }
@@ -2129,7 +2145,9 @@ import NoHandsCore
             case .done(let line): return .done(line)
             case .failed(let line): return .failed(line)
             case .stopped(let line): return .stopped(line ?? PipelineText.stopped)
-            case .notSupported: return nothingLocalCanDo()
+            case .notSupported:
+                runner.onStatus = nil; runner.onPrompt = nil
+                return await nothingLocalCanDo(pending, config: config)
             }
         } catch {
             if Task.isCancelled || !canExecute { return .stopped(PipelineText.stopped) }
@@ -2138,9 +2156,41 @@ import NoHandsCore
         }
     }
 
-    /// The one answer for a request nothing on the Mac can do: no skill, no command and no menu item fits. L6 hands
-    /// such a request to Claude when a key is set.
-    private func nothingLocalCanDo() -> PromptStatus { .failed(RouterStep.notSupportedLine) }
+    /// The one answer for a request nothing on the Mac can do: no skill, no command and no menu item fits, or no local
+    /// model runs. `ClaudeHandoff.decide` says whether it goes to Claude (L6): `auto` with a key runs it as a Claude
+    /// task, where the task guards hold (a guarded press the words did not name waits for a yes; a skill that deletes
+    /// or pays always does). Otherwise one line names what would enable it. Returns the row's status, or nil when a
+    /// Claude task ran and reported its own row.
+    nonisolated static func noLocalModel(_ error: any Error) -> Bool {
+        switch error {
+        case IntentError.localUnavailable, IntentError.modelMissing: true
+        default: false
+        }
+    }
+
+    private func nothingLocalCanDo(_ pending: PendingTask, config: AppConfig) async -> PromptStatus? {
+        switch ClaudeHandoff.decide(config) {
+        case .tell(let line):
+            return .failed(line)
+        case .claude(let claude):
+            guard canExecute else { return .stopped(PipelineText.stopped) }
+            guard let resolver = handoffResolver(config), let local = runner else { return .failed(ClaudeHandoff.localOnlyLine) }
+            let handoff = TaskRunner(config: claude, resolver: resolver, executor: executor,
+                                     observer: local.observer.capped(claude.observedElementCap), overlay: overlay, harness: harness,
+                                     screenshots: claude.visionEnabled ? WindowScreenshotter(ax: ax) : nil, routes: routes)
+            handoff.packs = packs
+            PipelineLog.info("router: handed to Claude")
+            // The Claude runner is the running one for the task's length: a stop, an answer it asks for and added
+            // words reach it. A backend switch meanwhile waits in `pendingRunner`, as for any task.
+            let kind = resolverKind
+            runner = handoff
+            resolverKind = .claude
+            await runTask(pending, runner: handoff, pausable: true)
+            resolverKind = kind
+            if runner === handoff { runner = local }
+            return nil
+        }
+    }
 
     /// The writer (L3, `WriterFlow`): text the user asked NoHands to compose (`write_only`, or a skill whose `wording`
     /// is `reported`), and any send that names a person. Runs in the task slot: a stop cancels every stage.

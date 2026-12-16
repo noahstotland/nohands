@@ -216,9 +216,16 @@ extension OverlayController: OverlayPresenting {
     /// The draft card (plan C4): the one consent surface, shared by the task loop and the pipeline. Its edits use this
     /// executor's rewriter, so they follow the backend in effect.
     public private(set) lazy var draftCard = DraftCardConsent(overlay: overlay, attention: config.attentionGate,
-                                                              rewriter: { [weak self] in self?.rewriter })
+                                                              rewriter: { [weak self] in self?.draftRewriter })
     /// The answer panel (plan C6), shared by the local answer step and the Claude agent's `answer` tool.
     public private(set) lazy var answerPanel = AnswerPanel(overlay: overlay)
+    /// `privateCompose` (plan L6): set by a Claude task's runner for its run. Private skill reads and the clipboard
+    /// then reach the task's readings only as `PrivateCompose.standIn`; a reported message goes to `localCompose`.
+    public var keepsPrivateReads = false
+    /// Writes and sends a reported message on the local model (the pipeline's writer flow), from the user's words.
+    public var localCompose: (@MainActor (SkillCall, String) async -> SkillResult)?
+    /// Answers the user's question from a private read on the local model; true when an answer was shown.
+    public var localAnswer: (@MainActor (SkillCall, SkillResult, String) async -> Bool)?
     /// Each skill run since the last `takeSkillResults()`, in order: what L3 and L4 feed into the next call.
     public private(set) var skillResults: [(skill: String, result: SkillResult)] = []
     public var onModeChange: ((Mode) -> Void)?
@@ -272,6 +279,8 @@ extension OverlayController: OverlayPresenting {
     var fileOffer: [FileHit]?
     /// Rewrites ask this; nil when the model is off (the failure text then says what to do). See `useRewriter`.
     var rewriter: (any TextRewriting)?
+    /// The draft card's edits: `rewriter`'s backend, but the local model with `privateCompose` (plan L6).
+    var draftRewriter: (any TextRewriting)?
     var rewriteUnavailable = ActionExecutor.rewriteNeedsModel
     /// Called when a rewrite's request goes out, so the pipeline can show "rewriting…".
     var onRewriteStart: (() -> Void)?
@@ -344,6 +353,41 @@ extension OverlayController: OverlayPresenting {
     public func takeSkillResults() -> [(skill: String, result: SkillResult)] {
         defer { skillResults = [] }
         return skillResults
+    }
+
+    /// A skill call in a Claude task with `privateCompose` on (plan L6). A reported message is written and sent by the
+    /// local writer; a private read runs here and Claude reads only a stand-in (or, for a question, the local model
+    /// answers on the panel). Anything else runs as usual. Returns the failure line, as `run` does.
+    func runPrivately(_ call: SkillCall) async -> String? {
+        let said = pressGuard?.goal ?? ""
+        if PrivateCompose.composesLocally(call) {
+            guard let localCompose else { return PrivateCompose.noWriterLine }
+            let result = await localCompose(call, said)
+            skillResults.append((call.name, result))
+            switch result {
+            case .done(let line), .value(_, let line): addResult(line); return nil
+            case .needsChoice(let line, _), .failed(let line): return line
+            }
+        }
+        let result = await skills.run(call, consent: skillConsent, said: said)
+        skillResults.append((call.name, result))
+        guard PrivateCompose.isPrivate(call) else {
+            switch result {
+            case .done: return nil
+            case .value(let data, let line): addReading(call.name, Self.readingText(data, line: line)); return nil
+            case .needsChoice(let line, _), .failed(let line): return line
+            }
+        }
+        switch result {
+        case .done: return nil
+        case .value:
+            let answered = await localAnswer?(call, result, said) ?? false
+            addResult(PrivateCompose.standIn(for: call, answered: answered))
+            return nil
+        // A choice names the people or items found: Claude hears only that there was more than one.
+        case .needsChoice: return PrivateCompose.choiceLine
+        case .failed(let line): return line
+        }
     }
 
     /// A result the model reads as it is ("opened a file"), with no label.
@@ -748,6 +792,10 @@ extension OverlayController: OverlayPresenting {
             case .ignore, .look:
                 break
             case .skill(let call):
+                if keepsPrivateReads {
+                    if let failure = await runPrivately(call) { return failure }
+                    break
+                }
                 // A model step's goal is the user's words for the call (a shortcut runs unasked only if they named it).
                 let result = await skills.run(call, consent: skillConsent, said: pressGuard?.goal)
                 skillResults.append((call.name, result))
