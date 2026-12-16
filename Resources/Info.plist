@@ -25,12 +25,12 @@
     <key>NSMicrophoneUsageDescription</key>
     <string>NoHands listens for voice commands and dictation.</string>
     <key>NSAppleEventsUsageDescription</key>
-    <string>NoHands changes dark mode through System Events when you say "dark mode", "light mode" or "toggle dark mode". It sends nothing else.</string>
+    <string>NoHands controls an app only when you ask: Messages to send a text you approved, Mail to search your inbox and make or send drafts, Notes to add a note, and System Events to change dark mode. macOS asks once for each app.</string>
     <key>NSContactsUsageDescription</key>
-    <string>NoHands looks up the person you name, such as "text Emily", to find their phone number or email address. Contacts stay on your Mac unless Claude is your backend.</string>
+    <string>NoHands looks up the person you name, such as "text Emily", to find their phone number or email address. Numbers and addresses never leave your Mac. Names go to Claude only when Claude handles the request.</string>
     <key>NSCalendarsFullAccessUsageDescription</key>
-    <string>NoHands reads your calendar when you ask what's on it, adds the events you ask for, and moves the ones you name. It never deletes an event. Events stay on your Mac unless Claude is your backend.</string>
+    <string>NoHands reads your calendar when you ask what's on it, adds the events you ask for, and moves the ones you name. It never deletes an event. Events go to Claude only when Claude handles the request.</string>
     <key>NSRemindersFullAccessUsageDescription</key>
-    <string>NoHands reads your reminders when you ask for them, adds the ones you ask for, and changes or checks off the ones you name. It never deletes a reminder. Reminders stay on your Mac unless Claude is your backend.</string>
+    <string>NoHands reads your reminders when you ask for them, adds the ones you ask for, and changes or checks off the ones you name. It never deletes a reminder. Reminders go to Claude only when Claude handles the request.</string>
 </dict>
 </plist>
