@@ -2146,7 +2146,7 @@ import NoHandsCore
         case .runCommand(let phrase):
             // As if the user had said the phrase: the grammar's own guards, near-miss rules and asking first apply.
             // The attention word goes first when one is set, as the user had addressed this request.
-            let addressed = attention.words.first.map { "\($0) \(phrase)" } ?? phrase
+            let addressed = attention.address(phrase)
             let next = await process(Job(id: id, transcript: addressed, trace: pending.trace, shown: true, source: pending.source,
                                          heard: said))
             guard let next else { return nil }

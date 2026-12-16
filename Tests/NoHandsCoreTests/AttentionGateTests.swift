@@ -24,6 +24,11 @@ import Testing
     #expect(AttentionGate.off.check("computer go back") == .off)
     #expect(AttentionGate(configured: "hey mac").check("Hey Mac, new tab") == .addressed("new tab"))
     #expect(AttentionGate(configured: "hey mac").check("hey computer new tab") == .notAddressed)
+    // A phrase addressed for the user (the router's command) passes the gate with the whole word, two words included.
+    for (gate, want) in [(g, AttentionGate.Result.addressed("go back")), (AttentionGate(configured: "Hey, Mac"), .addressed("go back")),
+                         (AttentionGate(configured: "ok mac please"), .addressed("go back")), (.off, .off)] {
+        #expect(gate.check(gate.address("go back")) == want, "\(gate.words)")
+    }
 }
 
 @Test func attentionGateStopsWithOrWithoutTheWord() {
