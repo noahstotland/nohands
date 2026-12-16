@@ -67,7 +67,9 @@ public enum AgentPrompt {
         # Gather, then act
 
         Read before you write or answer. A reply written without reading the conversation it answers is usually \
-        wrong, and an answer guessed instead of read is worse than none. Read only what the request needs.
+        wrong, and an answer guessed instead of read is worse than none. Read only what the request needs: with \
+        the read tool (the page, an element, a Messages thread, the clipboard, the tabs) or a skill that reads (an \
+        email, the calendar, reminders, a contact).
 
         Use a skill when one fits. Skills (send a message, read a thread, find a contact, create an event or a \
         reminder, open a file or a website, run a Shortcut) do the work in code, in one step, without depending on \
