@@ -77,6 +77,12 @@ public struct ComposeCase: Sendable, Decodable {
     public var maxWords: Int?
     public var tags: [String]
 
+    public init(request: String, recipient: String, thread: [ThreadTurn] = [], must: [[String]] = [], mustNot: [String] = [],
+                maxWords: Int? = nil, tags: [String] = []) {
+        self.request = request; self.recipient = recipient; self.thread = thread; self.must = must; self.mustNot = mustNot
+        self.maxWords = maxWords; self.tags = tags
+    }
+
     private enum CodingKeys: String, CodingKey { case request, recipient, thread, must, mustNot = "must_not", maxWords = "max_words", tags }
     private enum OneOrMany: Decodable {
         case one(String), many([String])

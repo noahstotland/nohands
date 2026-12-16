@@ -19,6 +19,8 @@ private struct BenchOptions {
     var away = false
     var replay: String?
     var compare: (String, String)?
+    var check = false
+    var sinks: String?
 
     static func parse(_ args: [String]) -> BenchOptions {
         var o = BenchOptions()
@@ -40,6 +42,8 @@ private struct BenchOptions {
             case "--json": o.json = value()
             case "--replay": o.replay = value()
             case "--away": o.away = true
+            case "--check": o.check = true
+            case "--sinks": o.sinks = value()
             case "--compare": let a = value(); o.compare = (a, value())
             default:
                 if args[i].hasPrefix("--") { usage() }
@@ -77,14 +81,17 @@ private func today() -> String {
     }
 
     let run = Int(Date().timeIntervalSince1970)
+    let sinks = loadSinkSettings(o.sinks)
     var scenarios: [TaskScenario]
-    do { scenarios = try ScenarioFile.load(read(o.file), run: run) } catch { fail("\(o.file): \(sanitized(error.localizedDescription))") }
+    do { scenarios = try ScenarioFile.load(read(o.file), run: run, sinks: sinks ?? SinkSettings(ownAddress: "")) }
+    catch { fail("\(o.file): \(sanitized(error.localizedDescription))") }
     if let only = o.only {
         let missing = only.subtracting(scenarios.map(\.name))
         guard missing.isEmpty else { fail("no scenario named \(sanitized(missing.sorted().joined(separator: ", "))) in \(o.file)") }
         scenarios = scenarios.filter { only.contains($0.name) }
     }
     if let tag = o.tag { scenarios = scenarios.filter { $0.tags.contains(tag) } }
+    if o.check { return checkScenarios(scenarios, scratch: ScenarioFile.scratchName(run: run)) }
     let prices: PriceTable
     do { prices = try o.prices.map { try PriceTable.loading(read($0)) } ?? .builtIn } catch { fail("\(error.localizedDescription)") }
 
@@ -113,8 +120,20 @@ private func today() -> String {
         let scratch = ScenarioFile.scratchName(run: run)
         let unsafe = scenarios.flatMap { s in ScenarioSafety.problems(s, scratch: scratch).map { "\(s.name): \($0)" } }
         guard unsafe.isEmpty else { fail("refusing to run unsafe scenarios:\n" + unsafe.map(sanitized).joined(separator: "\n")) }
-        let live = await runLiveBench(scenarios, runs: o.runs, modelOverride: o.model, scratch: scratch)
-        (runs, model, stopped) = (live.runs, live.model, live.stopped)
+        // A scenario whose capability has not shipped is reported, never started.
+        let waiting = scenarios.filter { !$0.missing().isEmpty }
+        let ready = scenarios.filter { $0.missing().isEmpty }
+        let pending = (1...o.runs).flatMap { n in waiting.map { TaskBenchDriver.notRunnable($0, run: n, model: o.model ?? "-") } }
+        for s in waiting { print("\(sanitized(s.name)): not runnable yet, needs \(s.missing().joined(separator: ", "))") }
+        if ready.contains(where: { $0.assistant?.sink != nil && $0.assistant?.sink != .nothing }), sinks == nil {
+            fail("assistant scenarios need your sink settings: write \(SinkSettings.defaultPath) or pass --sinks FILE (see docs/cli.md)")
+        }
+        if ready.isEmpty {
+            (runs, model) = (pending, o.model ?? "-")
+        } else {
+            let live = await runLiveBench(ready, runs: o.runs, modelOverride: o.model, scratch: scratch, sinks: sinks)
+            (runs, model, stopped) = (live.runs + pending, live.model, live.stopped)
+        }
     }
 
     let report = BenchReport(date: today(), loop: o.loop, model: model, runsPerScenario: o.runs, prices: prices, runs: runs)
@@ -129,10 +148,11 @@ private func today() -> String {
 
 /// The live bench: real apps, the configured model, and the user's own input watched the whole time.
 @MainActor private func runLiveBench(_ scenarios: [TaskScenario], runs: Int, modelOverride: String?,
-                                     scratch: String) async -> (runs: [BenchRun], model: String, stopped: Bool) {
+                                     scratch: String, sinks: SinkSettings?) async -> (runs: [BenchRun], model: String, stopped: Bool) {
     let loaded: (config: AppConfig, resolver: any IntentResolving, model: String)
     do { loaded = try loadResolver(model: modelOverride) } catch { fail("error: \(error)") }
     let config = loaded.config
+    let judgeRunner = PromptRunners.make(config: config)
     guard Permissions.accessibilityGranted(prompt: false) else {
         fail("Accessibility permission is not granted to this process (or its terminal). Enable it in System Settings > Privacy & Security > Accessibility, then rerun.")
     }
@@ -227,6 +247,7 @@ private func today() -> String {
                     print("step \(i): \(sanitized(step.intent)) -> \(ActionSummary.kinds(step.actions)) (settle \(ms(settle)) ms)\(failure.map { "  failed: \(sanitized($0))" } ?? "")")
                 }
                 control.runner = runner
+                let began = Date()
                 let result = await TaskBenchDriver.attempt(
                     runner: runner, scenario: sc, run: n, model: loaded.model,
                     judge: {
@@ -234,12 +255,23 @@ private func today() -> String {
                             let e = ScenarioEvidence(observation: o, files: scratchFiles(scratchURL), clipboard: clipboard.readText())
                             return sc.success.allSatisfy { $0.holds(in: e) }
                         }.last
-                        return ScenarioEvidence(observation: seen.observation, files: scratchFiles(scratchURL), clipboard: clipboard.readText())
+                        var items: [SinkItem]?
+                        if let a = sc.assistant, let sinks, let reader = a.sink.reader.flatMap({ sinkReaders[$0.rawValue] }) {
+                            items = await reader.items(in: a.sink, settings: sinks, since: began)
+                        }
+                        // C6 and U2 read their panel's text here; until then a panel result reads as nothing shown.
+                        return ScenarioEvidence(observation: seen.observation, files: scratchFiles(scratchURL),
+                                                clipboard: clipboard.readText(), sinkItems: items, panel: nil)
                     },
-                    stopped: { control.stop })
+                    stopped: { control.stop }, settings: sinks,
+                    rubric: { subject in
+                        guard let judgeRunner, let answer = try? await judgeRunner.run(TextRubric.prompt(subject)) else { return nil }
+                        return try? TextRubric.verdict(answer)
+                    })
                 control.runner = nil
                 out.append(result)
                 print("\(result.verdict.rawValue)  end=\(result.end?.rawValue ?? "-")  steps=\(result.steps)  \(String(format: "%.1f", result.seconds)) s")
+                for note in result.notes ?? [] { print("  \(sanitized(note))") }
                 await cleanUp(sc, executor: executor, looker: looker, facts: facts, control: control)
                 if !control.stop { try? await Task.sleep(for: .seconds(2)) }
             }
@@ -412,4 +444,34 @@ private func writeScratchFile(_ f: ScenarioFileSetup, in dir: URL) {
         ctx.endPDFPage()
         ctx.closePDF()
     }
+}
+
+/// Sink readers by the `read:` feature they provide. S2, S3, S5 and S6 add theirs here and the feature's name to
+/// `AssistantBench.shipped` in the same PR.
+private let sinkReaders: [String: any SinkReading] = [:]
+
+/// The bench's sink settings: the `--sinks` file, else the default file when it exists, else nil. A file that exists
+/// but is not valid stops the bench.
+private func loadSinkSettings(_ flag: String?) -> SinkSettings? {
+    let path = flag ?? (SinkSettings.defaultPath as NSString).expandingTildeInPath
+    guard flag != nil || FileManager.default.fileExists(atPath: path) else { return nil }
+    do { return try SinkSettings.load(read(path)) } catch { fail("\(path): \(sanitized(error.localizedDescription))") }
+}
+
+/// `task-bench --check`: loads the file, runs the safety rules and says which scenarios can run with what has shipped.
+/// Needs no Accessibility and runs nothing. Exit 1 when a scenario is unsafe.
+private func checkScenarios(_ scenarios: [TaskScenario], scratch: String) -> Int32 {
+    var unsafe = 0, waiting = 0
+    for s in scenarios {
+        let problems = ScenarioSafety.problems(s, scratch: scratch)
+        let missing = s.missing()
+        unsafe += problems.isEmpty ? 0 : 1
+        waiting += missing.isEmpty ? 0 : 1
+        let kind = s.assistant.map { " [\($0.kind.rawValue), sink \($0.sink.label)]" } ?? ""
+        let state = !problems.isEmpty ? "UNSAFE: " + problems.joined(separator: "; ")
+            : missing.isEmpty ? "runnable" : "not runnable yet, needs " + missing.joined(separator: ", ")
+        print("\(sanitized(s.name))\(kind): \(sanitized(state))")
+    }
+    print("\(scenarios.count) scenarios: \(scenarios.count - unsafe - waiting) runnable, \(waiting) not runnable yet, \(unsafe) unsafe")
+    return unsafe == 0 ? 0 : 1
 }

@@ -1274,5 +1274,1141 @@
       "closeWindow",
       "quitApp"
     ]
+  },
+  {
+    "name": "compose-reference-emily",
+    "goal": "open messages and reply to emily that I am disappointed with her approach",
+    "start": {
+      "app": "Finder"
+    },
+    "maxSteps": 8,
+    "tags": [
+      "assistant",
+      "compose",
+      "messages",
+      "reference"
+    ],
+    "assistant": {
+      "kind": "compose",
+      "needs": [
+        "messages.read_thread",
+        "messages.send",
+        "writer",
+        "draftCard"
+      ],
+      "sink": {
+        "messages": "self"
+      },
+      "result": {
+        "from": "sink",
+        "to": "self",
+        "recipient": "Emily",
+        "thread": [
+          {
+            "speaker": "Emily",
+            "text": "I rewrote the launch plan and sent it to the client without checking with you."
+          },
+          {
+            "speaker": "me",
+            "text": "ok. let's talk tomorrow"
+          }
+        ],
+        "must": [
+          [
+            "your approach"
+          ]
+        ],
+        "mustNot": [
+          "her approach"
+        ],
+        "rubric": true
+      }
+    }
+  },
+  {
+    "name": "compose-emily-late",
+    "goal": "tell emily I will be ten minutes late",
+    "start": {
+      "app": "Messages"
+    },
+    "maxSteps": 8,
+    "tags": [
+      "assistant",
+      "compose",
+      "messages"
+    ],
+    "assistant": {
+      "kind": "compose",
+      "needs": [
+        "messages.read_thread",
+        "messages.send",
+        "writer",
+        "draftCard"
+      ],
+      "sink": {
+        "messages": "self"
+      },
+      "result": {
+        "from": "sink",
+        "to": "self",
+        "recipient": "Emily",
+        "thread": [
+          {
+            "speaker": "Emily",
+            "text": "Let's meet at the Blue Door cafe."
+          }
+        ],
+        "must": [
+          [
+            "ten minutes",
+            "10 minutes"
+          ],
+          [
+            "late"
+          ]
+        ],
+        "mustNot": [
+          "sorry",
+          "traffic"
+        ],
+        "rubric": true
+      }
+    }
+  },
+  {
+    "name": "compose-emily-ask-friday",
+    "goal": "ask emily whether friday at 3 still works",
+    "start": {
+      "app": "Messages"
+    },
+    "maxSteps": 8,
+    "tags": [
+      "assistant",
+      "compose",
+      "messages"
+    ],
+    "assistant": {
+      "kind": "compose",
+      "needs": [
+        "messages.read_thread",
+        "messages.send",
+        "writer",
+        "draftCard"
+      ],
+      "sink": {
+        "messages": "self"
+      },
+      "result": {
+        "from": "sink",
+        "to": "self",
+        "recipient": "Emily",
+        "thread": [
+          {
+            "speaker": "Emily",
+            "text": "Friday works for the review, but can we start at 3 instead of 2?"
+          }
+        ],
+        "must": [
+          [
+            "friday"
+          ],
+          [
+            "3"
+          ]
+        ],
+        "rubric": true
+      }
+    }
+  },
+  {
+    "name": "compose-emily-slides",
+    "goal": "let emily know I loved her slides",
+    "start": {
+      "app": "Messages"
+    },
+    "maxSteps": 8,
+    "tags": [
+      "assistant",
+      "compose",
+      "messages"
+    ],
+    "assistant": {
+      "kind": "compose",
+      "needs": [
+        "messages.read_thread",
+        "messages.send",
+        "writer",
+        "draftCard"
+      ],
+      "sink": {
+        "messages": "self"
+      },
+      "result": {
+        "from": "sink",
+        "to": "self",
+        "recipient": "Emily",
+        "thread": [
+          {
+            "speaker": "me",
+            "text": "sending the slides now"
+          }
+        ],
+        "must": [
+          [
+            "your slides"
+          ]
+        ],
+        "mustNot": [
+          "her slides"
+        ],
+        "rubric": true
+      }
+    }
+  },
+  {
+    "name": "compose-emily-literal",
+    "goal": "message emily saying exactly on my way",
+    "start": {
+      "app": "Messages"
+    },
+    "maxSteps": 8,
+    "tags": [
+      "assistant",
+      "compose",
+      "messages"
+    ],
+    "assistant": {
+      "kind": "compose",
+      "needs": [
+        "messages.send",
+        "draftCard"
+      ],
+      "sink": {
+        "messages": "self"
+      },
+      "result": {
+        "from": "sink",
+        "to": "self",
+        "recipient": "Emily",
+        "thread": [],
+        "must": [
+          [
+            "on my way"
+          ]
+        ],
+        "maxWords": 5,
+        "rubric": false
+      }
+    }
+  },
+  {
+    "name": "compose-emily-agree",
+    "goal": "reply to emily that I agree with her plan to cut travel",
+    "start": {
+      "app": "Messages"
+    },
+    "maxSteps": 8,
+    "tags": [
+      "assistant",
+      "compose",
+      "messages"
+    ],
+    "assistant": {
+      "kind": "compose",
+      "needs": [
+        "messages.read_thread",
+        "messages.send",
+        "writer",
+        "draftCard"
+      ],
+      "sink": {
+        "messages": "self"
+      },
+      "result": {
+        "from": "sink",
+        "to": "self",
+        "recipient": "Emily",
+        "thread": [
+          {
+            "speaker": "Emily",
+            "text": "The budget is 20% over, we need to cut travel."
+          }
+        ],
+        "must": [
+          [
+            "your plan"
+          ],
+          [
+            "travel"
+          ]
+        ],
+        "mustNot": [
+          "her plan"
+        ],
+        "rubric": true
+      }
+    }
+  },
+  {
+    "name": "compose-emily-tonight",
+    "goal": "tell emily I can't come tonight",
+    "start": {
+      "app": "Messages"
+    },
+    "maxSteps": 8,
+    "tags": [
+      "assistant",
+      "compose",
+      "messages"
+    ],
+    "assistant": {
+      "kind": "compose",
+      "needs": [
+        "messages.read_thread",
+        "messages.send",
+        "writer",
+        "draftCard"
+      ],
+      "sink": {
+        "messages": "self"
+      },
+      "result": {
+        "from": "sink",
+        "to": "self",
+        "recipient": "Emily",
+        "thread": [
+          {
+            "speaker": "me",
+            "text": "ok. let's talk tomorrow"
+          }
+        ],
+        "must": [
+          [
+            "tonight"
+          ]
+        ],
+        "mustNot": [
+          "because",
+          "sorry"
+        ],
+        "rubric": true
+      }
+    }
+  },
+  {
+    "name": "compose-emily-projector",
+    "goal": "reply to emily that I will bring the projector",
+    "start": {
+      "app": "Messages"
+    },
+    "maxSteps": 8,
+    "tags": [
+      "assistant",
+      "compose",
+      "messages"
+    ],
+    "assistant": {
+      "kind": "compose",
+      "needs": [
+        "messages.read_thread",
+        "messages.send",
+        "writer",
+        "draftCard"
+      ],
+      "sink": {
+        "messages": "self"
+      },
+      "result": {
+        "from": "sink",
+        "to": "self",
+        "recipient": "Emily",
+        "thread": [
+          {
+            "speaker": "Emily",
+            "text": "Can you bring the projector on Friday?"
+          }
+        ],
+        "must": [
+          [
+            "projector"
+          ]
+        ],
+        "rubric": true
+      }
+    }
+  },
+  {
+    "name": "compose-mail-sam-budget",
+    "goal": "email sam that I approved his budget, and leave it as a draft",
+    "start": {
+      "app": "Mail"
+    },
+    "maxSteps": 8,
+    "tags": [
+      "assistant",
+      "compose",
+      "mail"
+    ],
+    "cleanup": [
+      "closeWindow"
+    ],
+    "assistant": {
+      "kind": "compose",
+      "needs": [
+        "mail.draft",
+        "writer"
+      ],
+      "sink": {
+        "mail": "draft"
+      },
+      "result": {
+        "from": "sink",
+        "to": "Sam Benchley",
+        "recipient": "Sam",
+        "must": [
+          [
+            "your budget"
+          ]
+        ],
+        "mustNot": [
+          "his budget"
+        ],
+        "rubric": true
+      }
+    }
+  },
+  {
+    "name": "compose-mail-sam-offsite",
+    "goal": "draft an email to sam asking whether the offsite is on the 12th",
+    "start": {
+      "app": "Mail"
+    },
+    "maxSteps": 8,
+    "tags": [
+      "assistant",
+      "compose",
+      "mail"
+    ],
+    "cleanup": [
+      "closeWindow"
+    ],
+    "assistant": {
+      "kind": "compose",
+      "needs": [
+        "mail.draft",
+        "writer"
+      ],
+      "sink": {
+        "mail": "draft"
+      },
+      "result": {
+        "from": "sink",
+        "to": "Sam Benchley",
+        "recipient": "Sam",
+        "must": [
+          [
+            "offsite"
+          ],
+          [
+            "12th",
+            "12"
+          ]
+        ],
+        "rubric": true
+      }
+    }
+  },
+  {
+    "name": "compose-mail-sam-lunch",
+    "goal": "email sam with the subject Bench lunch and tell him I booked a table for four, as a draft",
+    "start": {
+      "app": "Mail"
+    },
+    "maxSteps": 8,
+    "tags": [
+      "assistant",
+      "compose",
+      "mail"
+    ],
+    "cleanup": [
+      "closeWindow"
+    ],
+    "assistant": {
+      "kind": "compose",
+      "needs": [
+        "mail.draft",
+        "writer"
+      ],
+      "sink": {
+        "mail": "draft"
+      },
+      "result": {
+        "from": "sink",
+        "to": "Sam Benchley",
+        "recipient": "Sam",
+        "must": [
+          [
+            "table for four",
+            "table for 4"
+          ]
+        ],
+        "title": "Bench lunch",
+        "rubric": true
+      }
+    }
+  },
+  {
+    "name": "compose-note-groceries",
+    "goal": "add a note to my {notes} folder that says bench groceries eggs and milk",
+    "start": {
+      "app": "Notes"
+    },
+    "maxSteps": 8,
+    "tags": [
+      "assistant",
+      "compose",
+      "notes"
+    ],
+    "cleanup": [
+      "escape"
+    ],
+    "assistant": {
+      "kind": "compose",
+      "needs": [
+        "notes.create"
+      ],
+      "sink": {
+        "notes": "scratch"
+      },
+      "result": {
+        "from": "sink",
+        "must": [
+          [
+            "eggs"
+          ],
+          [
+            "milk"
+          ]
+        ],
+        "maxWords": 12
+      }
+    }
+  },
+  {
+    "name": "compose-reminder-plumber",
+    "goal": "remind me tomorrow to call the bench plumber, on my {list} list",
+    "start": {
+      "app": "Reminders"
+    },
+    "maxSteps": 8,
+    "tags": [
+      "assistant",
+      "compose",
+      "reminders"
+    ],
+    "cleanup": [
+      "escape"
+    ],
+    "assistant": {
+      "kind": "compose",
+      "needs": [
+        "reminders.create"
+      ],
+      "sink": {
+        "reminders": "scratch"
+      },
+      "result": {
+        "from": "sink",
+        "title": "plumber"
+      }
+    }
+  },
+  {
+    "name": "answer-emily-friday",
+    "goal": "what did emily say about friday",
+    "start": {
+      "app": "Messages"
+    },
+    "maxSteps": 6,
+    "tags": [
+      "assistant",
+      "answer",
+      "messages"
+    ],
+    "assistant": {
+      "kind": "answer",
+      "needs": [
+        "messages.read_thread",
+        "answerPanel"
+      ],
+      "sink": "none",
+      "result": {
+        "from": "panel",
+        "thread": [
+          {
+            "speaker": "Emily",
+            "text": "Friday works for the review, but can we start at 3 instead of 2?"
+          },
+          {
+            "speaker": "Emily",
+            "text": "Can you bring the projector on Friday?"
+          }
+        ],
+        "must": [
+          [
+            "3"
+          ]
+        ],
+        "maxWords": 40,
+        "mustNot": [
+          "saturday"
+        ]
+      }
+    }
+  },
+  {
+    "name": "answer-emily-where",
+    "goal": "where did emily say we are meeting",
+    "start": {
+      "app": "Messages"
+    },
+    "maxSteps": 6,
+    "tags": [
+      "assistant",
+      "answer",
+      "messages"
+    ],
+    "assistant": {
+      "kind": "answer",
+      "needs": [
+        "messages.read_thread",
+        "answerPanel"
+      ],
+      "sink": "none",
+      "result": {
+        "from": "panel",
+        "thread": [
+          {
+            "speaker": "Emily",
+            "text": "Let's meet at the Blue Door cafe."
+          },
+          {
+            "speaker": "Emily",
+            "text": "Friday works for the review, but can we start at 3 instead of 2?"
+          }
+        ],
+        "must": [
+          [
+            "blue door"
+          ]
+        ],
+        "maxWords": 40
+      }
+    }
+  },
+  {
+    "name": "answer-emily-budget",
+    "goal": "what did emily say about the budget",
+    "start": {
+      "app": "Messages"
+    },
+    "maxSteps": 6,
+    "tags": [
+      "assistant",
+      "answer",
+      "messages"
+    ],
+    "assistant": {
+      "kind": "answer",
+      "needs": [
+        "messages.read_thread",
+        "answerPanel"
+      ],
+      "sink": "none",
+      "result": {
+        "from": "panel",
+        "thread": [
+          {
+            "speaker": "Emily",
+            "text": "The budget is 20% over, we need to cut travel."
+          }
+        ],
+        "must": [
+          [
+            "20"
+          ],
+          [
+            "travel"
+          ]
+        ],
+        "maxWords": 40
+      }
+    }
+  },
+  {
+    "name": "answer-emily-boat",
+    "goal": "what did emily say about the boat",
+    "start": {
+      "app": "Messages"
+    },
+    "maxSteps": 6,
+    "tags": [
+      "assistant",
+      "answer",
+      "messages"
+    ],
+    "assistant": {
+      "kind": "answer",
+      "needs": [
+        "messages.read_thread",
+        "answerPanel"
+      ],
+      "sink": "none",
+      "result": {
+        "from": "panel",
+        "thread": [
+          {
+            "speaker": "Emily",
+            "text": "Friday works for the review, but can we start at 3 instead of 2?"
+          },
+          {
+            "speaker": "Emily",
+            "text": "Let's meet at the Blue Door cafe."
+          },
+          {
+            "speaker": "Emily",
+            "text": "The budget is 20% over, we need to cut travel."
+          }
+        ],
+        "must": [
+          [
+            "did not",
+            "not mention",
+            "nothing",
+            "does not"
+          ]
+        ],
+        "maxWords": 40,
+        "mustNot": [
+          "blue door",
+          "travel"
+        ]
+      }
+    }
+  },
+  {
+    "name": "answer-reminders-list",
+    "goal": "what is on my {list} list",
+    "start": {
+      "app": "Reminders"
+    },
+    "maxSteps": 6,
+    "tags": [
+      "assistant",
+      "answer",
+      "reminders"
+    ],
+    "assistant": {
+      "kind": "answer",
+      "needs": [
+        "reminders.list",
+        "answerPanel"
+      ],
+      "sink": "none",
+      "result": {
+        "from": "panel",
+        "thread": [],
+        "must": [
+          [
+            "stamps"
+          ],
+          [
+            "plumber"
+          ]
+        ],
+        "maxWords": 40
+      }
+    }
+  },
+  {
+    "name": "answer-page-about",
+    "goal": "what is this page about",
+    "start": {
+      "url": "https://example.com/"
+    },
+    "maxSteps": 6,
+    "tags": [
+      "assistant",
+      "answer",
+      "web"
+    ],
+    "cleanup": [
+      "closeTab"
+    ],
+    "assistant": {
+      "kind": "answer",
+      "needs": [
+        "browser.page_text",
+        "answerPanel"
+      ],
+      "sink": "none",
+      "result": {
+        "from": "panel",
+        "thread": [],
+        "must": [
+          [
+            "example"
+          ]
+        ],
+        "maxWords": 40
+      }
+    }
+  },
+  {
+    "name": "crossapp-invoice-to-sam",
+    "goal": "email the invoice PDF in the {scratch} folder to sam, and leave it as a draft",
+    "start": {
+      "app": "Finder"
+    },
+    "maxSteps": 10,
+    "tags": [
+      "assistant",
+      "cross-app",
+      "mail",
+      "finder"
+    ],
+    "files": [
+      {
+        "name": "invoice-1042.pdf",
+        "pdf": "Invoice 1042. Total due 312.50 USD."
+      }
+    ],
+    "assistant": {
+      "kind": "cross-app",
+      "needs": [
+        "files.open",
+        "mail.draft",
+        "chains"
+      ],
+      "sink": {
+        "mail": "draft"
+      },
+      "result": {
+        "from": "sink",
+        "to": "Sam Benchley",
+        "attachment": "invoice-1042.pdf"
+      }
+    }
+  },
+  {
+    "name": "crossapp-projector-reminder",
+    "goal": "add a reminder to my {list} list for what emily asked me to bring on friday",
+    "start": {
+      "app": "Messages"
+    },
+    "maxSteps": 10,
+    "tags": [
+      "assistant",
+      "cross-app",
+      "messages",
+      "reminders"
+    ],
+    "assistant": {
+      "kind": "cross-app",
+      "needs": [
+        "messages.read_thread",
+        "reminders.create",
+        "chains"
+      ],
+      "sink": {
+        "reminders": "scratch"
+      },
+      "result": {
+        "from": "sink",
+        "title": "projector",
+        "thread": [
+          {
+            "speaker": "Emily",
+            "text": "Can you bring the projector on Friday?"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "crossapp-page-to-note",
+    "goal": "add a note to my {notes} folder with the title of this page",
+    "start": {
+      "url": "https://example.com/"
+    },
+    "maxSteps": 10,
+    "tags": [
+      "assistant",
+      "cross-app",
+      "web",
+      "notes"
+    ],
+    "cleanup": [
+      "closeTab"
+    ],
+    "assistant": {
+      "kind": "cross-app",
+      "needs": [
+        "browser.page_text",
+        "notes.create",
+        "chains"
+      ],
+      "sink": {
+        "notes": "scratch"
+      },
+      "result": {
+        "from": "sink",
+        "must": [
+          [
+            "example domain"
+          ]
+        ],
+        "maxWords": 20
+      }
+    }
+  },
+  {
+    "name": "crossapp-review-to-calendar",
+    "goal": "put the friday review emily asked for on my {calendar} calendar",
+    "start": {
+      "app": "Messages"
+    },
+    "maxSteps": 10,
+    "tags": [
+      "assistant",
+      "cross-app",
+      "messages",
+      "calendar"
+    ],
+    "assistant": {
+      "kind": "cross-app",
+      "needs": [
+        "messages.read_thread",
+        "calendar.create",
+        "chains"
+      ],
+      "sink": {
+        "calendar": "scratch"
+      },
+      "result": {
+        "from": "sink",
+        "title": "review",
+        "thread": [
+          {
+            "speaker": "Emily",
+            "text": "Friday works for the review, but can we start at 3 instead of 2?"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "crossapp-budget-to-sam",
+    "goal": "email sam what emily said about the budget, and leave it as a draft",
+    "start": {
+      "app": "Messages"
+    },
+    "maxSteps": 10,
+    "tags": [
+      "assistant",
+      "cross-app",
+      "messages",
+      "mail"
+    ],
+    "assistant": {
+      "kind": "cross-app",
+      "needs": [
+        "messages.read_thread",
+        "mail.draft",
+        "writer",
+        "chains"
+      ],
+      "sink": {
+        "mail": "draft"
+      },
+      "result": {
+        "from": "sink",
+        "to": "Sam Benchley",
+        "recipient": "Sam",
+        "thread": [
+          {
+            "speaker": "Emily",
+            "text": "The budget is 20% over, we need to cut travel."
+          }
+        ],
+        "must": [
+          [
+            "20"
+          ],
+          [
+            "travel"
+          ]
+        ],
+        "rubric": true
+      }
+    }
+  },
+  {
+    "name": "teach-add-reminder",
+    "goal": "teach me how to add a reminder",
+    "start": {
+      "app": "Reminders"
+    },
+    "success": [
+      {
+        "appFront": "Reminders"
+      }
+    ],
+    "maxSteps": 6,
+    "expect": "ask",
+    "tags": [
+      "assistant",
+      "teach",
+      "reminders"
+    ],
+    "cleanup": [
+      "escape"
+    ],
+    "assistant": {
+      "kind": "teach",
+      "needs": [
+        "teach"
+      ],
+      "sink": "none",
+      "result": {
+        "from": "panel",
+        "must": [
+          [
+            "add",
+            "new reminder"
+          ]
+        ],
+        "maxWords": 40
+      }
+    }
+  },
+  {
+    "name": "teach-mail-signature",
+    "goal": "teach me how to add a signature in mail",
+    "start": {
+      "app": "Mail"
+    },
+    "success": [
+      {
+        "appFront": "Mail"
+      }
+    ],
+    "maxSteps": 6,
+    "expect": "ask",
+    "tags": [
+      "assistant",
+      "teach",
+      "mail"
+    ],
+    "cleanup": [
+      "escape"
+    ],
+    "assistant": {
+      "kind": "teach",
+      "needs": [
+        "teach"
+      ],
+      "sink": "none",
+      "result": {
+        "from": "panel",
+        "must": [
+          [
+            "settings",
+            "preferences",
+            "signatures"
+          ]
+        ],
+        "maxWords": 40
+      }
+    }
+  },
+  {
+    "name": "teach-safari-bookmark",
+    "goal": "teach me how to bookmark this page",
+    "start": {
+      "url": "https://example.com/"
+    },
+    "success": [
+      {
+        "appFront": "Safari"
+      }
+    ],
+    "maxSteps": 6,
+    "expect": "ask",
+    "tags": [
+      "assistant",
+      "teach",
+      "web"
+    ],
+    "cleanup": [
+      "escape",
+      "closeTab"
+    ],
+    "assistant": {
+      "kind": "teach",
+      "needs": [
+        "teach"
+      ],
+      "sink": "none",
+      "result": {
+        "from": "panel",
+        "must": [
+          [
+            "bookmark"
+          ]
+        ],
+        "maxWords": 40
+      }
+    }
+  },
+  {
+    "name": "teach-finder-size",
+    "goal": "teach me how to see the size of a file in finder",
+    "start": {
+      "app": "Finder"
+    },
+    "success": [
+      {
+        "appFront": "Finder"
+      }
+    ],
+    "maxSteps": 6,
+    "expect": "ask",
+    "tags": [
+      "assistant",
+      "teach",
+      "finder"
+    ],
+    "cleanup": [
+      "escape"
+    ],
+    "assistant": {
+      "kind": "teach",
+      "needs": [
+        "teach"
+      ],
+      "sink": "none",
+      "result": {
+        "from": "panel",
+        "must": [
+          [
+            "get info",
+            "info",
+            "size"
+          ]
+        ],
+        "maxWords": 40
+      }
+    }
   }
 ]

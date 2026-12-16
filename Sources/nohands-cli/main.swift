@@ -84,11 +84,12 @@ func usage() -> Never {
                                       against a fresh screen check; takes over the screen; exits 0 only when all pass;
                                       default file scripts/task-scenarios.json; Ctrl-C stops the suite)
       nohands-cli task-bench [file] [--runs N] [--only a,b] [--tag T] [--model ID] [--loop LABEL] [--prices FILE]
-                             [--json OUT] [--away] [--replay RECORDING]
+                             [--json OUT] [--away] [--replay RECORDING] [--sinks FILE]
                                      (runs each scenario of scripts/task-bench.json N times for real and prints success,
                                       false done, wrong stuck, steps, time per phase, tokens and cost; takes over the
                                       screen, so it needs --away and stops when you touch the keyboard or mouse;
                                       --replay runs from a recorded model and screen instead: no model, nothing posted)
+      nohands-cli task-bench --check (loads the scenarios, runs the safety rules and says which can run yet; runs nothing)
       nohands-cli task-bench --compare a.json b.json  (prints b minus a for two --json reports)
       nohands-cli eval <file> [--runs N] [--model ID] [--effort LEVEL] [--backend local|claude] [--no-rubric]
                                      (scores a backend on a fixture set: intent, router or compose, read from the

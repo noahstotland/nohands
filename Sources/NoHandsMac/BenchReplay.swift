@@ -169,10 +169,12 @@ struct NullSystem: SystemControlling {
 
     /// Runs the scenario's goal once. A question or a held irreversible step stops the task (`asked`): the bench never
     /// answers. `judge` gives the evidence for the success checks unless the run was stopped; `stopped` says whether the
-    /// bench was stopped (the user took over, Ctrl-C).
+    /// bench was stopped (the user took over, Ctrl-C). An assistant scenario is also judged on its sink or panel with
+    /// `settings`, and its text by `rubric` (a `TextRubric` call); a text that needs the rubric and gets no verdict fails.
     public static func attempt(runner: TaskRunner, scenario: TaskScenario, run: Int, model: String,
                                judge: @MainActor () async -> ScenarioEvidence?,
-                               stopped: @MainActor () -> Bool) async -> BenchRun {
+                               stopped: @MainActor () -> Bool, settings: SinkSettings? = nil,
+                               rubric: (@MainActor (TextRubric.Subject) async -> TextRubric.Verdict?)? = nil) async -> BenchRun {
         let asked = AskedFlag()
         runner.onPrompt = { [weak runner] _ in
             asked.value = true
@@ -185,8 +187,18 @@ struct NullSystem: SystemControlling {
         var end = asked.value ? TaskEnd.asked : taskEnd(outcome)
         if stopped() { end = .stopped }
         var holds = false
+        var notes: [String]?
         if end != .stopped {
-            if let evidence = await judge() { holds = scenario.success.allSatisfy { $0.holds(in: evidence) } }
+            if let evidence = await judge() {
+                var (failures, subject) = scenario.judge(evidence, settings: settings)
+                if let subject {
+                    if let v = await rubric?(subject) {
+                        if !v.passed { failures.append("rubric: \(v.failed.joined(separator: ", ")) (\(v.reason))") }
+                    } else { failures.append("the rubric gave no verdict") }
+                }
+                holds = failures.isEmpty
+                notes = failures.isEmpty ? nil : failures
+            }
             if stopped() { end = .stopped }
         }
         let tokens = TokenCount(await runner.takeUsage())
@@ -194,7 +206,13 @@ struct NullSystem: SystemControlling {
         return BenchRun(scenario: scenario.name, run: run,
                         verdict: TaskScenario.verdict(expect: scenario.expect, end: end, checksHold: holds),
                         end: end, steps: runner.stepsRun, seconds: seconds, phases: phases(runner), tokens: tokens, model: model,
-                        routeSteps: runner.routeSteps)
+                        routeSteps: runner.routeSteps, notes: notes)
+    }
+
+    /// A scenario whose capabilities have not all shipped: reported, never started.
+    public static func notRunnable(_ scenario: TaskScenario, run: Int, model: String) -> BenchRun {
+        BenchRun(scenario: scenario.name, run: run, verdict: .notRunnable, end: nil, steps: 0, seconds: 0, model: model,
+                 notes: scenario.missing())
     }
 
     /// The run's time per phase, summed over its steps from the runner's per-step timing (NH-194). Settle is the whole
@@ -214,6 +232,7 @@ struct NullSystem: SystemControlling {
         for run in 1...max(1, runs) {
             for scenario in scenarios {
                 guard let script = scripts.first(where: { $0.scenario == scenario.name }) else { continue }
+                guard scenario.missing().isEmpty else { out.append(notRunnable(scenario, run: run, model: model)); continue }
                 let state = ReplayState(script)
                 var cfg = config
                 cfg.maxTaskSteps = scenario.maxSteps
