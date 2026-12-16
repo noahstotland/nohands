@@ -166,6 +166,9 @@ public struct AppConfig: Codable, Equatable, Sendable {
     public var skillAutonomy = SkillAutonomySetting()
     /// How long a skill's countdown (a draft card, D1) runs before it goes ahead, in ms.
     public var skillCountdownMs: Int = 4000
+    /// The registered hotkey that opens the command bar (plan U1), as written ("control+option+command+space"); nil is
+    /// the default, "off" registers none. Read through `commandBarShortcut`.
+    public var commandBarHotkey: String?
     /// The user's own words: misheard spellings swapped for the right ones in every transcript (see `Vocabulary`).
     public private(set) var vocabulary = Vocabulary()
     /// The user's named step sequences, run by saying the name (see `Macros`).
@@ -195,7 +198,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         case partialTranscripts, shortPauseMs, endOfTurnModel
         case speakerThreshold, speakerShortThreshold, speakerConfidentThreshold
         case acousticScoring, acousticMargin, acousticRunnerUpMargin
-        case skillAutonomy, skillCountdownMs
+        case skillAutonomy, skillCountdownMs, commandBarHotkey
     }
 
     public init(from decoder: Decoder) throws {
@@ -271,6 +274,10 @@ public struct AppConfig: Codable, Equatable, Sendable {
         // Lenient: anything but an object is the safe default; each bad entry keeps its class's default.
         d.skillAutonomy = (try? c.decodeIfPresent(SkillAutonomySetting.self, forKey: .skillAutonomy)) ?? d.skillAutonomy
         d.skillCountdownMs = (try? c.decodeIfPresent(Int.self, forKey: .skillCountdownMs)) ?? d.skillCountdownMs
+        // Lenient: a non-string is a value that is not a shortcut, so it falls back with a line rather than vanishing.
+        if c.contains(.commandBarHotkey), (try? c.decodeNil(forKey: .commandBarHotkey)) != true {
+            d.commandBarHotkey = (try? c.decode(String.self, forKey: .commandBarHotkey)) ?? "?"
+        }
         // Lenient: a missing key, an unknown string or a non-string is `auto`.
         d.taskLoop = ((try? c.decodeIfPresent(String.self, forKey: .taskLoop)) ?? nil).flatMap(TaskLoop.init(rawValue:)) ?? .auto
         // Lenient: a missing key, an unknown string or a non-string is `router`.
@@ -352,6 +359,9 @@ public struct AppConfig: Codable, Equatable, Sendable {
         case .none, .off, .invalid: return []
         }
     }
+
+    /// The command bar's hotkey: on, off, or the default with the one line that says why the value was not taken.
+    public var commandBarShortcut: Hotkey.Setting { Hotkey.setting(commandBarHotkey) }
 
     /// The policy `SkillGuard` reads, from `skillAutonomy` and `skillCountdownMs`.
     public var skillPolicy: SkillPolicy {

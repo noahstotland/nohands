@@ -163,6 +163,27 @@ public struct ModeMachine: Sendable {
         }
     }
 
+    /// Routes a request typed in the command bar (plan U1) as a command in every mode: dictation never types it and
+    /// sleep never drops it. "wake up" and the phrases that leave dictation still go back to command mode, and a
+    /// request that changes the mode ("start dictating") changes it; anything else leaves the mode as it was.
+    public mutating func routeTyped(_ text: String, frontmost bundleID: String? = nil, textFocused: Bool = false) -> Routing {
+        guard !CommandGrammar.normalize(text).isEmpty else { return .ignore(reason: "empty") }
+        let before = mode
+        if (before == .sleep && Self.phrase(text, attention: attention) == "wake up")
+            || (before == .dictation && Self.isDictationEscape(text, attention: attention)) {
+            mode = .command
+            return .execute([.setMode(.command)])
+        }
+        mode = .command
+        let routing = route(text, frontmost: bundleID, textFocused: textFocused)
+        var setsMode = false
+        if case .execute(let actions) = routing {
+            setsMode = actions.contains { if case .setMode = $0 { true } else { false } }
+        }
+        if !setsMode { mode = before }
+        return routing
+    }
+
     /// Routes one macro step: command mode, no attention word (the user wrote it without), and never a macro lookup.
     /// A step that is a macro's name was refused at load; this is the second guard.
     public mutating func routeStep(_ step: String, frontmost bundleID: String? = nil, textFocused: Bool = false) -> Routing {

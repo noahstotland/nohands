@@ -33,7 +33,8 @@ public struct Correction: Codable, Equatable, Sendable {
     /// their words must differ but sound alike (letters within 40% of each other, so "close tap" then "close tab", not
     /// "open mail" then "open safari"). Either way `next` starts within `window` of the end of `previous`.
     public static func detect(previous: CommandLogEntry?, next: CommandLogEntry) -> Correction? {
-        guard let previous else { return nil }
+        // Typed text is not speech: it is never a misheard phrase, nor the correction of one (plan U1).
+        guard let previous, previous.typed != true, next.typed != true else { return nil }
         let end = previous.date.addingTimeInterval(Double(previous.durationMs) / 1000)
         let gap = next.date.timeIntervalSince(end)
         guard gap >= -1, gap <= window else { return nil }   // a second of overlap: a task's end time is its own clock
