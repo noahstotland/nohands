@@ -6,7 +6,7 @@ import NoHandsCore
 extension VoicePipeline {
     func runChain(_ chain: SkillChain, said: String, row: Int, text: String, config: AppConfig) async -> PromptStatus {
         overlay.report(row, text: text, status: .running(PipelineText.working))
-        let flow = ChainFlow(skills: executor.skills, card: skillConsent, filler: routerModel(config),
+        let flow = ChainFlow(skills: executor.skills, card: skillConsent, filler: routerModel(config), memory: memory,
                              writer: { [unowned self] in makeWriterFlow(config) },
                              ask: { [weak self] line in await self?.askUser(line) })
         flow.onProgress = { [weak self] line in self?.overlay.report(row, text: text, status: .running(line)) }

@@ -154,7 +154,9 @@ extension RouterResult {
         case .skill(let call): call.strings
         case .writeOnly(let body, let wording): ["body": body, "wording": wording]
         case .command(let c): ["command": c]
-        case .notSupported, .ignore: [:]
+        case .notSupported, .ignore, .plansChain, .refusedChain: [:]
+        // A chain's spoken fields, every step's together (a later step's wins on a shared name).
+        case .chain(let chain): chain.steps.reduce(into: [:]) { all, step in all.merge(step.literal.strings) { _, new in new } }
         }
     }
 }

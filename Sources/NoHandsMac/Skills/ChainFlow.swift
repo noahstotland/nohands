@@ -19,14 +19,15 @@ import NoHandsCore
     let filler: (any PromptRunning)?
     let writer: () -> WriterFlow
     let ask: @MainActor (String) async -> String?
+    let memory: (any MemoryKeeping)?
     public var onProgress: @MainActor (String) -> Void = { _ in }
     /// The calls run, in order, after binding: for the dry run and tests.
     public private(set) var ran: [SkillCall] = []
 
     /// `writer` makes the writer's flow for a step that sends or composes (it shares `skills`, `card` and `ask`).
-    public init(skills: SkillRunner, card: any DraftWriting, filler: (any PromptRunning)?,
+    public init(skills: SkillRunner, card: any DraftWriting, filler: (any PromptRunning)?, memory: (any MemoryKeeping)? = nil,
                 writer: @escaping () -> WriterFlow, ask: @escaping @MainActor (String) async -> String?) {
-        self.skills = skills; self.card = card; self.filler = filler; self.writer = writer; self.ask = ask
+        self.skills = skills; self.card = card; self.filler = filler; self.memory = memory; self.writer = writer; self.ask = ask
     }
 
     public func run(_ chain: SkillChain, request: String) async -> WriterFlow.Outcome {
@@ -69,12 +70,21 @@ import NoHandsCore
                 }
                 continue
             }
-            if let lookup = AnswerQuestion.contactLookup(for: call) {
-                call = AnswerQuestion.resolvedRead(call, found: await skills.run(lookup, consent: nil))
+            if let (words, service) = AnswerQuestion.readRecipient(for: call) {
+                // A read names a person as spoken: the same recipient step as an answer's read finds the contact.
+                let step = RecipientStep(skills: skills, memory: memory, ask: ask,
+                                         onProgress: { [weak self] line in self?.onProgress(Self.stepLine(index + 1, of: total, line)) })
+                switch await step.resolve(words: words, service: service, contactOnly: true) {
+                case .resolved(let r): call = AnswerQuestion.resolvedRead(call, r)
+                case .notFound: break
+                case .failed(let line): return .failed(line)
+                case .cancelled: return .failed(PipelineText.cancelled)
+                case .stopped: return .stopped
+                }
                 if Task.isCancelled { return .stopped }
             }
             ran.append(call)
-            var result = await skills.run(call, consent: card)
+            var result = await skills.run(call, consent: card, said: request)
             if Task.isCancelled { return .stopped }
             if case .needsChoice(let line, let options) = result {
                 guard let picked = await choose(line, options) else { return Task.isCancelled ? .stopped : .failed(Self.noAnswerLine) }

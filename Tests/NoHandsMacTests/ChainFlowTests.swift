@@ -75,7 +75,8 @@ private func plan(_ json: String) -> SkillChain {
     ]
     for (name, chain, stubs, answers, contact, outcome, ran, drafts) in rows {
         let (flow, card, _, _) = rig(stubs, answers: answers, contact: contact)
-        #expect(await flow.run(chain, request: "the request") == outcome, "\(name)")
+        let got = await flow.run(chain, request: chain == attach ? "email the pdf I downloaded to sam" : "text emily the address from my clipboard")
+        #expect(got == outcome, "\(name): \(got)")
         let calls = stubs.flatMap { s in s.ran.map { c in ([c.name] + ["recipient", "attachment", "body"].compactMap { c.text($0) }).joined(separator: " ") } }
         #expect(calls == ran, "\(name): \(calls)")
         #expect(card.drafts == drafts, "\(name)")

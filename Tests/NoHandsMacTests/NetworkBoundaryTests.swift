@@ -78,7 +78,8 @@ private func swiftFiles() -> [(path: String, text: String)] {
     }
     let store = try naming(#"\b(MemoryStore|MemoryKeeping)\b|memory\.json"#)
     let allowed: Set<String> = ["NoHandsMac/MemoryStore.swift", "NoHandsMac/VoicePipeline.swift", "NoHandsMac/Skills/WriterFlow.swift",
-                                "NoHandsMac/Skills/RecipientStep.swift", "NoHandsMac/Skills/ContactsFind.swift", "NoHands/AppDelegate.swift", "NoHandsCore/Memory.swift"]
+                                "NoHandsMac/Skills/RecipientStep.swift", "NoHandsMac/Skills/ContactsFind.swift", "NoHands/AppDelegate.swift", "NoHandsCore/Memory.swift",
+                                "NoHandsMac/Skills/ChainFlow.swift"]
     #expect(store.contains("NoHandsMac/MemoryStore.swift") && store.isSubset(of: allowed), "\(store.subtracting(allowed))")
     for file in files where ["NoHandsMac/MemoryStore.swift", "NoHandsCore/Memory.swift"].contains(file.path) {
         #expect(!["URLSession", "URLRequest", "PackSubmitter", "Resolver", "PromptRunning"].contains { file.text.contains($0) }, "\(file.path)")
