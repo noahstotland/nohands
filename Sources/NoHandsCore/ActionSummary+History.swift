@@ -68,6 +68,7 @@ extension ActionSummary {
         case .hideOverlay: return "hide_overlay"
         case .setMode(let m): return "set_mode \(m.rawValue)"
         case .setSpokenFeedback(let level): return "set_spoken_feedback \(level.rawValue)"
+        case .adjustLook(let change): return "adjust_look \(change)"
         case .openApp(let name): return "open_app \(quoted(name))"
         case .openFile(let request):
             // The words of a file name are the user's, like typed text: only the kind or folder is shown.

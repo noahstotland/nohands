@@ -34,6 +34,10 @@ public struct AppConfig: Codable, Equatable, Sendable {
     public var scrollStepLines: Int = 5
     /// How long the pointer takes to glide to a click or move target, in ms; 0 jumps.
     public var pointerGlideMs: Int = 100
+    /// Size of the numbers on label badges, in points; the grid's numbers scale with it (plan U3). 9 to 24.
+    public var labelSize: Int = 12
+    /// Opacity of the label badges and the grid, in percent (plan U3). 30 to 100.
+    public var overlayOpacity: Int = 100
     /// Whether the user's own key press, click, scroll or pointer move stops a running task.
     public var stopOnUserInput: Bool = true
     /// How long (seconds) a conversation-loop task the user took over waits, paused, for "continue" (NH-227). 0 ends it
@@ -187,7 +191,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case anthropicAPIKey, intentModel, intentEffort, asrModelVersion, silenceMs, earlySilenceMs, mergeWindowMs, mergeWindowUnfinishedMs, mergeWindowCompleteMs
-        case gridColumns, gridRows, moveStepPx, scrollStepLines, pointerGlideMs, stopOnUserInput, takeoverPauseSeconds, earlyStart
+        case gridColumns, gridRows, moveStepPx, scrollStepLines, pointerGlideMs, labelSize, overlayOpacity, stopOnUserInput, takeoverPauseSeconds, earlyStart
         case intentBackend, localModel, ollamaURL
         case maxTaskSteps, maxMediaTaskSteps, llmDeadlineMs, settleMs, settleQuietMs, maxObservedElements
         case localLlmDeadlineMs, localMaxObservedElements
@@ -218,6 +222,9 @@ public struct AppConfig: Codable, Equatable, Sendable {
         d.moveStepPx = try c.decodeIfPresent(Int.self, forKey: .moveStepPx) ?? d.moveStepPx
         d.scrollStepLines = try c.decodeIfPresent(Int.self, forKey: .scrollStepLines) ?? d.scrollStepLines
         d.pointerGlideMs = try c.decodeIfPresent(Int.self, forKey: .pointerGlideMs) ?? d.pointerGlideMs
+        // A wrong type keeps the default rather than failing the whole file: a voice phrase writes these.
+        d.labelSize = (try? c.decodeIfPresent(Int.self, forKey: .labelSize)) ?? d.labelSize
+        d.overlayOpacity = (try? c.decodeIfPresent(Int.self, forKey: .overlayOpacity)) ?? d.overlayOpacity
         // Lenient: a value that is not a bool keeps the default.
         d.stopOnUserInput = (try? c.decodeIfPresent(Bool.self, forKey: .stopOnUserInput)) ?? d.stopOnUserInput
         d.takeoverPauseSeconds = (try? c.decodeIfPresent(Int.self, forKey: .takeoverPauseSeconds)) ?? d.takeoverPauseSeconds
@@ -306,6 +313,8 @@ public struct AppConfig: Codable, Equatable, Sendable {
         config.moveStepPx = min(max(config.moveStepPx, 1), 2000)
         config.scrollStepLines = min(max(config.scrollStepLines, 1), 50)
         config.pointerGlideMs = min(max(config.pointerGlideMs, 0), 300)
+        config.labelSize = min(max(config.labelSize, Look.labelSizes.lowerBound), Look.labelSizes.upperBound)
+        config.overlayOpacity = min(max(config.overlayOpacity, Look.opacities.lowerBound), Look.opacities.upperBound)
         config.takeoverPauseSeconds = min(max(config.takeoverPauseSeconds, 0), 600)
         config.silenceMs = min(max(config.silenceMs, 100), 3000)
         config.earlySilenceMs = min(max(config.earlySilenceMs, 0), 3000)

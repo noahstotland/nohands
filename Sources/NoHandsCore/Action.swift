@@ -71,6 +71,8 @@ public enum Action: Equatable, Codable, Sendable {
     case setMode(Mode)
     /// Change how much NoHands says out loud. Grammar only: the intent decoder has no kind for it.
     case setSpokenFeedback(SpeakLevel)
+    /// Change the pointer speed or the overlay's look (plan U3). Grammar only: the intent decoder has no kind for it.
+    case adjustLook(LookChange)
     case openApp(String)
     /// Open a standard folder, a file or folder found by name, or the newest file of a kind (see `FileRequest`).
     case openFile(FileRequest)
