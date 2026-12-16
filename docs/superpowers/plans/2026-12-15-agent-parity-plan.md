@@ -1,7 +1,7 @@
 # Agent parity plan: a voice assistant on Claude and on the local model
 
 **Date:** 2026-12-15
-**Status:** In progress since 2026-12-15. One ticket per work item, under the epic NH-264; a ticket is filed when its wave starts.
+**Status:** The local path (milestones 1 and 2) is built; every item through wave 5 merged except M1 and A5, and L5 was a no-go. Milestone 3 (M1, A5, M3) waits on a Claude key and a ChatGPT Pro seat. As-built: [2026-12-16-nh-368-agent-parity.md](../as-built/2026-12-16-nh-368-agent-parity.md). The rest of this file is the plan as written on 2026-12-15; tickets and PRs are mapped in section 11.
 **Owner of decisions:** Noah Stotland
 **Audience:** the developers and agents who will build it. Read `AGENTS.md` and `docs/agents/project.md` first; every rule there applies to every item here.
 
@@ -268,3 +268,61 @@ Local model leads, from one web search, unverified:
 - <https://huggingface.co/mlx-community/GUI-Owl-7B-6bit/blob/main/README.md>
 - <https://insiderllm.com/guides/vision-models-locally/>
 - <https://thenewstack.io/ollama-taps-apples-mlx/>
+
+## 11. Tickets and PRs
+
+Added on 2026-12-16 by H4. Tickets are GitHub issues under the epic #264. Extra tickets not in the plan: #305 (loose ends, PR #313), #363 (timing tests, PR #365), #364 (contact matching, PR #366), and the open gaps #372 to #376.
+
+| Item | Ticket | PR |
+|---|---|---|
+| M1 | #369 | none, blocked on a key and D9 |
+| M2 | #272, #285 | #273, #287 |
+| M3 | #371 | none, blocked on D10 |
+| M4 | #266 | #268 |
+| S1 | #271 | #274 |
+| S2 | #276 | #282 |
+| S3 | #293 | #297 |
+| S4 | #277 | #284 |
+| S5 | #295 | #299 |
+| S6 | #296 | #298 |
+| S7 | #303 | #308 |
+| S8 | #309 | #316 |
+| S9 | #306 | #312 |
+| C1 | #279 | #290 |
+| C2 | #286 | #288 |
+| C3 | none (shipped in M4) | #268 |
+| C4 | #280 | #289 |
+| C5 | #281 | #283 |
+| C6 | #294 | #300 |
+| A1 | #330 | #336 |
+| A2 | #339, #352 | #344, #353 |
+| A3 | #331 | #335 |
+| A4 | #355 | #358 |
+| A5 | #370 | none, blocked on M1 |
+| V1 | #332 | #338 |
+| V2 | #340 | #343 |
+| V3 | #349 | #354 |
+| V4 | #351 | #359 |
+| V5 | #333 | #346 |
+| V6 | #350 | #356 |
+| L1 | #270 | #275 |
+| L2 | #278 | #291 |
+| L3 | #292 | #301 |
+| L4 | #302 | #317 |
+| L5 | #348 | #361 (no-go) |
+| L6 | #334 | #342 |
+| L7 | #310 | #315 |
+| L8 | #304 | #314 |
+| L9 | #345 | #347 |
+| P1 | #319 | #328 |
+| P2 | #318 | #329 |
+| P3 | #320 | #327 |
+| P4 | #267 | #269 |
+| P5 | #322 | #323 |
+| U1 | #321 | #325 |
+| U2 | #357 | #360 |
+| U3 | #324 | #326 |
+| H1 | #307 | #311 |
+| H2 | #337 | #341 |
+| H3 | #362 | #367 |
+| H4 | #368 | this item's PR |
