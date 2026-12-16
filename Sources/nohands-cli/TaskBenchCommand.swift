@@ -202,7 +202,10 @@ private func today() -> String {
                 var cfg = config
                 cfg.maxTaskSteps = sc.maxSteps
                 cfg.maxMediaTaskSteps = sc.maxSteps
-                let executor = ActionExecutor(input: synth, ax: AXQuery(), overlay: overlay, config: cfg, harness: harness)
+                // Every skill call of the run passes the scenario's sink gate.
+                let skills = SkillRunner(policy: cfg.skillPolicy, bench: BenchSinkGate(spec: sc.assistant, settings: sinks))
+                let executor = ActionExecutor(input: synth, ax: AXQuery(), overlay: overlay, config: cfg, harness: harness,
+                                              skills: skills)
                 // After a takeover the clipboard may hold what the user just copied: leave it.
                 defer { if !control.tookOver { savedClipboard.restore() } }
 
@@ -247,6 +250,8 @@ private func today() -> String {
                     print("step \(i): \(sanitized(step.intent)) -> \(ActionSummary.kinds(step.actions)) (settle \(ms(settle)) ms)\(failure.map { "  failed: \(sanitized($0))" } ?? "")")
                 }
                 control.runner = runner
+                // The model's own steps in an assistant scenario never send from the screen; cleanup is fixed code.
+                executor.benchFence = sc.assistant != nil
                 let began = Date()
                 let result = await TaskBenchDriver.attempt(
                     runner: runner, scenario: sc, run: n, model: loaded.model,
@@ -269,6 +274,7 @@ private func today() -> String {
                         return try? TextRubric.verdict(answer)
                     })
                 control.runner = nil
+                executor.benchFence = false
                 out.append(result)
                 print("\(result.verdict.rawValue)  end=\(result.end?.rawValue ?? "-")  steps=\(result.steps)  \(String(format: "%.1f", result.seconds)) s")
                 for note in result.notes ?? [] { print("  \(sanitized(note))") }

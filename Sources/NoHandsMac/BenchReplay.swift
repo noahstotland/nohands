@@ -247,7 +247,10 @@ struct NullSystem: SystemControlling {
                                               clipboard: ReplayClipboard(state: state), audio: NullAudio(),
                                               mediaPoll: .milliseconds(1), exposureSettle: .zero, menus: NullMenus(),
                                               volume: NullVolume(), fullScreenSettle: .zero, system: NullSystem(),
-                                              files: files, fileOpener: files)
+                                              files: files, fileOpener: files,
+                                              // A replay runs no real skill, and its calls still meet the gate.
+                                              skills: SkillRunner(registry: SkillRegistry([]),
+                                                                  bench: BenchSinkGate(spec: scenario.assistant, settings: nil)))
                 let runner = TaskRunner(config: cfg, resolver: ReplayResolver(state: state), executor: executor,
                                         observer: ScreenObserver(ax: screen, maxElements: cfg.observedElementCap, audio: NullAudio()),
                                         overlay: overlay, sleep: { _ in })

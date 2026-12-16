@@ -72,6 +72,8 @@ public struct MacMessagesApp: MessagesApp {
 
     public init(app: any MessagesApp = MacMessagesApp()) { self.app = app }
 
+    public func effect(of call: SkillCall) -> SkillEffect? { MessagesSkill.effect(call) }
+
     public func run(_ cleared: ClearedSkillCall) async -> SkillResult {
         let recipient = cleared.call.text("recipient") ?? ""
         guard let handle = MessagesSkill.handle(recipient) else { return .failed(MessagesSkill.unresolvedLine(recipient)) }
@@ -90,6 +92,8 @@ public struct MacMessagesApp: MessagesApp {
     let app: any MessagesApp
 
     public init(app: any MessagesApp = MacMessagesApp()) { self.app = app }
+
+    public func effect(of call: SkillCall) -> SkillEffect? { MessagesSkill.effect(call) }
 
     public func run(_ cleared: ClearedSkillCall) async -> SkillResult {
         let recipient = cleared.call.text("recipient") ?? ""
