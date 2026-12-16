@@ -8,8 +8,7 @@ extension TaskRunner: SkillConsent {
     static let unnamedDraftLine = "draft to someone you didn't name: say send it, or stop"
 
     public func confirm(what: String) async -> Bool {
-        onStatus?(.running("say yes to \(what)"))
-        onPrompt?(.confirm(verb: what))
+        onStatus?(.running("say yes to \(what)"))   // the card speaks the question (`DraftCardConsent.onAsk`)
         let yes = isCancelled ? false : await executor.draftCard.confirm(what: what)
         let taken = yes && !isCancelled
         if !taken { skillDeclined = true }

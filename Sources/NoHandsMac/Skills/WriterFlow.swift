@@ -259,6 +259,8 @@ public struct MailReplyContext: ReplyContextSource {
 @MainActor public final class SpokenAnswerWait {
     private var wait: CheckedContinuation<String?, Never>?
     private var generation = 0
+    /// NoHands' line now playing or just played: the timeout does not run while it plays (plan P5).
+    var spokenLine: (@MainActor () -> SpokenLine?)?
 
     public init() {}
 
@@ -273,8 +275,9 @@ public struct MailReplyContext: ReplyContextSource {
         return await withTaskCancellationHandler {
             await withCheckedContinuation { (c: CheckedContinuation<String?, Never>) in
                 wait = c
+                let line = spokenLine
                 Task { [weak self] in
-                    try? await Task.sleep(for: timeout)
+                    await AnswerTimer.wait(timeout, line: line)
                     if self?.generation == gen { self?.finish(nil) }
                 }
             }

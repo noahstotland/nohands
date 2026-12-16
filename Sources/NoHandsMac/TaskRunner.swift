@@ -165,6 +165,9 @@ public enum TaskOutcome: Equatable, Sendable {
     /// Called when the task starts waiting for an answer: the question the model asked, or the irreversible step it
     /// holds for a spoken yes. The pipeline speaks it at the `all` level (NH-60); the board shows the same words.
     public var onPrompt: ((FeedbackCue) -> Void)?
+    /// NoHands' line now playing or just played (the pipeline's speaker): an answer wait's timeout does not run while it
+    /// plays (plan P5).
+    public var spokenLine: (@MainActor () -> SpokenLine?)?
     /// True once a step of the current (or last) `run` read text the user did not say (clipboard, a field, the page,
     /// notifications) or rewrote the selection: its finish line may repeat that text, so it is spoken only at `all`.
     public internal(set) var readText = false
@@ -1128,8 +1131,9 @@ public enum TaskOutcome: Equatable, Sendable {
         let reply = await withCheckedContinuation { (wait: CheckedContinuation<String?, Never>) in
             answerWait = wait
             awaitedAnswer = kind
+            let line = spokenLine
             timer = Task { @MainActor [weak self] in
-                await sleep(timeout)
+                await AnswerTimer.wait(timeout, line: line, sleep: sleep)
                 self?.endAnswerWait(id: id, with: nil)
             }
         }

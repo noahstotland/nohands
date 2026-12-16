@@ -177,6 +177,14 @@ import NoHandsCore
     private var speaker: (any FeedbackSpeaking)?
     /// Rows whose finish line has been said, so a row is spoken once.
     private var spokenRows: Set<Int> = []
+    /// The line said before the current one, ended when it was replaced: a late echo of a question cut by the next line
+    /// is still its echo (plan P5).
+    private var earlierLine: SpokenLine?
+    /// The words of the last question or confirm said aloud. While an answer is awaited, a few of its words heard over it
+    /// are asked again, never taken as the answer (`SelfEcho.verdict`).
+    private var spokenQuestion: String?
+    /// The row note when words heard over a question could be its own echo.
+    static let heardOverQuestion = "heard over the question: say it again"
 
     // MARK: - Speaker check (NH-220)
 
@@ -230,36 +238,64 @@ import NoHandsCore
     }
 
     /// Says what `cue` is at the current level, if anything. `row` marks a task-slot finish line, said once per row.
+    /// With `speakAnswers` on, every question and confirm is said whatever the level (plan P5).
     private func say(_ cue: FeedbackCue, kind: String, row: Int? = nil) {
-        guard speakLevel != .off, let line = SpokenFeedback.line(for: cue, level: speakLevel) else { return }
+        let questions = config.speakAnswers
+        guard let line = SpokenFeedback.line(for: cue, level: speakLevel, questions: questions) else { return }
         if let row, !spokenRows.insert(row).inserted { return }
-        speak(line, kind: kind)
+        if speak(line, kind: kind, always: questions && cue.asks), cue.asks { spokenQuestion = line }
+    }
+
+    /// The draft card put a message on screen: read aloud with `readDrafts` on (plan P5). The card's countdown holds
+    /// until the reading ends; the user's speech cuts it, and an echo of it never sends or edits.
+    private func readDraft(recipient: String?, text: String) {
+        guard config.readDrafts, let line = QuestionSpeech.draft(recipient: recipient, text: text) else { return }
+        speak(line, kind: "draft", always: true)
+    }
+
+    /// A question waits for the user's spoken answer.
+    private var awaitingAnswer: Bool {
+        writerAnswer.isWaiting || confirming || executor.draftCard.isOpen
+            || runner.map { $0.awaitedAnswer == .question || $0.awaitedAnswer == .confirm } == true
     }
 
     /// Never in dictation (the words would be typed), sleep or while paused. Logged by kind and length; the words only
     /// with the private marker. `always`: spoken whatever `speakFeedback` says (an answer with `speakAnswers` on).
-    func speak(_ line: String, kind: String, always: Bool = false) {
-        guard !stopped, modeMachine.mode == .command, speakLevel != .off || always else { return }
+    @discardableResult
+    func speak(_ line: String, kind: String, always: Bool = false) -> Bool {
+        guard !stopped, modeMachine.mode == .command, speakLevel != .off || always else { return false }
         let voice = speaker ?? speakerFactory?() ?? FeedbackSpeaker(capture: { [weak self] in self?.mic })
         speaker = voice
+        if var last = voice.current {
+            if last.end == nil { last.end = .now }
+            earlierLine = last
+        }
         voice.speak(line)
         syncBusy()
         voiceGate?.warmOwnVoice(voice)   // NH-220: NoHands' own voice print, made once, ready before its echo
         PipelineLog.info("spoke \(kind), \(line.count) chars", detail: line)
+        return true
     }
 
     /// What the user said while NoHands may be talking. A stop phrase is never an echo. Anything else that repeats the
     /// spoken line is NoHands' own voice heard back: dropped (true). `handle` cuts the speech for anything else, after
-    /// the speaker check.
+    /// the speaker check. A few words of a question that waits for its answer, heard over it, may be the answer or the
+    /// question's own echo: never taken as the answer, NoHands says "Say that again." (plan P5).
     private func ownVoiceHeard(_ text: String, trace: LatencyTrace, busy: Bool) -> Bool {
         guard let speaker, !attention.isStop(text, busy: busy) else { return false }
-        guard SelfEcho.isEcho(transcript: text, utteranceEnd: trace.utteranceEnd ?? .now, spoken: speaker.current) else {
-            return false
+        let verdict = SelfEcho.verdict(transcript: text, utteranceEnd: trace.utteranceEnd ?? .now,
+                                       lines: [earlierLine, speaker.current].compactMap { $0 },
+                                       question: awaitingAnswer ? spokenQuestion : nil)
+        guard verdict != .user else { return false }
+        let row = listeningID   // the merge window showed the words: that row must not stay "listening"
+        listeningID = nil
+        if verdict == .again {
+            overlay.report(row ?? newPromptID(), text: text, status: .ignored(Self.heardOverQuestion))
+            speak(QuestionSpeech.againLine, kind: "again", always: true)
+            PipelineLog.utterance(trace: trace, transcript: text, outcome: "ignore(over the question)", detail: "ignore(over the question)")
+            return true
         }
-        if let row = listeningID {   // the merge window showed the words: that row must not stay "listening"
-            overlay.report(row, text: text, status: .ignored(""))
-            listeningID = nil
-        }
+        if let row { overlay.report(row, text: text, status: .ignored("")) }
         PipelineLog.utterance(trace: trace, transcript: text, outcome: "ignore(own voice)", detail: "ignore(own voice)")
         return true
     }
@@ -412,6 +448,13 @@ import NoHandsCore
         }
         executor.onSpokenFeedbackChange = { [weak self] level in self?.spokenFeedbackRequested(level) }
         executor.answerPanel.onShown = { [weak self] answer in self?.answerShown(answer) }
+        // Plan P5: questions are spoken, a draft may be read, and no answer wait times out while NoHands speaks.
+        let spokenLine: @MainActor () -> SpokenLine? = { [weak self] in self?.speaker?.current }
+        executor.draftCard.onAsk = { [weak self] what in self?.say(.confirm(verb: what), kind: "confirm") }
+        executor.draftCard.onShowDraft = { [weak self] recipient, text in self?.readDraft(recipient: recipient, text: text) }
+        executor.draftCard.spokenLine = spokenLine
+        writerAnswer.spokenLine = spokenLine
+        runner?.spokenLine = spokenLine
         if config.acousticScoring, !config.attentionGate.isOn {   // candidates carry no attention word
             let mergeGrammar = self.mergeGrammar
             acoustic = AcousticRescorer(
@@ -1535,7 +1578,7 @@ import NoHandsCore
             await withCheckedContinuation { (wait: CheckedContinuation<ConfirmResult, Never>) in
                 confirmWait = ConfirmWait(id: id, wait: wait)
                 timer = Task { @MainActor [weak self] in
-                    try? await Task.sleep(for: timeout)
+                    await AnswerTimer.wait(timeout, line: { [weak self] in self?.speaker?.current })
                     self?.endConfirmWait(.timeout, id: id)
                 }
             }

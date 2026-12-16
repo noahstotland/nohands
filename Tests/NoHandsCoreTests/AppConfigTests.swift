@@ -347,10 +347,10 @@ import Foundation
     }
 }
 
-/// The corrections log (NH-267), the Messages database read (NH-279) and spoken answers (NH-294) are opt-in: only a real `true` turns one on.
+/// The corrections log (NH-267), the Messages database read (NH-279), spoken answers (NH-294) and drafts read aloud (NH-322) are opt-in: only a real `true` turns one on.
 @Test func optInKeysAreOffUnlessTheConfigSaysTrue() throws {
     let keys: [(String, (AppConfig) -> Bool)] = [("correctionLog", \.correctionLog), ("messagesDatabase", \.messagesDatabase),
-                                                ("speakAnswers", \.speakAnswers)]
+                                                ("speakAnswers", \.speakAnswers), ("readDrafts", \.readDrafts)]
     for (key, read) in keys {
         let table: [(String?, Bool)] = [(nil, false), ("{}", false), ("{\"\(key)\":true}", true),
                                         ("{\"\(key)\":\"yes\"}", false), ("{\"\(key)\":1}", false), ("{", false)]

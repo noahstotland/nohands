@@ -46,3 +46,30 @@ import Testing
         #expect(spoken.count < 200 && spoken.count > 30)
     }
 }
+
+/// Plan P5: with `speakAnswers` on, every question and confirm is spoken at any level, a long one as a pointer to the
+/// screen; statuses still follow the level; a draft is read with its recipient unless it is too long.
+@Test func questionsAreSpokenWithSpeakAnswersAndLongOnesPointToTheScreen() {
+    let long = String(repeating: "which of these many options ", count: 10)
+    // (cue, level, speakAnswers, said)
+    let table: [(FeedbackCue, SpeakLevel, Bool, String?)] = [
+        (.question("which one: Emily Chen or Emily Park"), .off, true, "Which one: Emily Chen or Emily Park?"),
+        (.question("which one: Emily Chen or Emily Park"), .off, false, nil),
+        (.question("which one"), .outcomes, false, nil),
+        (.question("which one"), .all, false, "Which one?"),
+        (.confirm(verb: "send a text message"), .off, true, "Say yes to send a text message."),
+        (.confirm(verb: "send a text message"), .outcomes, false, nil),
+        (.question(long), .off, true, QuestionSpeech.longQuestion),
+        (.status(.done("opened it"), carriesPrivateText: false), .off, true, nil),
+        (.status(.done("opened it"), carriesPrivateText: false), .outcomes, true, "Opened it."),
+    ]
+    for (cue, level, questions, said) in table {
+        #expect(SpokenFeedback.line(for: cue, level: level, questions: questions) == said, "\(cue) \(level) \(questions)")
+    }
+    let drafts: [(String?, String, String?)] = [
+        ("Emily Chen", "Running late,\nstart without me", "To Emily Chen: Running late, start without me"),
+        (nil, "Running late", "Running late"), ("Emily", " \n ", nil),
+        ("Emily", long, "Your message to Emily is on screen."), (nil, long, "Your message is on screen."),
+    ]
+    for (to, text, said) in drafts { #expect(QuestionSpeech.draft(recipient: to, text: text) == said, "\(text)") }
+}
