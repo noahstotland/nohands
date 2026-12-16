@@ -28,6 +28,8 @@ import NoHandsCore
         /// NoHands was busy (a task ran, or it spoke) when the words closed: a near miss of a stop phrase is a stop,
         /// however long the utterance then waits behind another or on its speaker check (NH-231).
         var busy = false
+        /// Typed in the command bar (plan U1) or heard.
+        var source: EntrySource = .speech
     }
 
     /// An utterance that routed to the LLM and runs as a task.
@@ -47,6 +49,8 @@ import NoHandsCore
         var misread: Misread?
         /// Set for "forget everything" (plan S9): it waits in the task slot for a spoken yes.
         var memory: MemoryCommand?
+        /// Typed in the command bar (plan U1) or heard: set by `process` from its job.
+        var source: EntrySource = .speech
     }
 
     let config: AppConfig
@@ -1040,6 +1044,30 @@ import NoHandsCore
         if let pending = await process(job) { startTask(pending) }
     }
 
+    /// A request typed in the command bar (plan U1). It joins here what `handle(transcript:)` does once the words are
+    /// the user's: the answer panel, the draft card and any waiting question hear it first, a running task holds it
+    /// (a typed "stop" stops it), and otherwise `process` routes it as speech is routed. What is left out is on
+    /// purpose (`EntrySource`): no echo, speaker or stop-lane check (it is not sound), no attention word needed
+    /// (`TypedEntry.asHeard`), dictation and sleep do not swallow it (`ModeMachine.routeTyped`), a stop is exact, and
+    /// the corrections log does not count it. False when nothing ran: an empty line, or the pipeline is paused.
+    @discardableResult
+    public func handleTyped(_ typed: String) async -> Bool {
+        guard !stopped, let text = TypedEntry.asHeard(typed, attention: attention) else { return false }
+        syncBusy()
+        speaker?.cut()   // the user acted: NoHands stops talking, as for any utterance
+        var trace = LatencyTrace()
+        trace.speechEnd = .now   // Return is the end of the request: the held-job age limit counts from it
+        trace.asrDone = .now
+        let job = Job(id: newPromptID(), transcript: text, trace: trace, source: .typed)
+        if activeTask == nil, !executor.draftCard.isOpen, answerPanelHeard(text, trace: trace, row: job.id) { return true }
+        if activeTask != nil || executor.draftCard.isOpen { busy(job); return true }
+        if let pending = await process(job) { startTask(pending) }
+        return true
+    }
+
+    /// A task runs or the draft card is up: what Escape in the command bar stops.
+    public var hasRunningRequest: Bool { activeTask != nil || executor.draftCard.isOpen }
+
     /// Waits until no task is running (including held jobs handled after it). For tests.
     func waitForTask() async {
         while let task = activeTask { await task.value }
@@ -1051,7 +1079,7 @@ import NoHandsCore
     /// the answer; anything else replaces the held job.
     private func busy(_ job: Job) {
         guard !stopped else { return }
-        if attention.isStop(job.transcript, busy: true) {
+        if job.source.isStop(job.transcript, attention: attention, busy: true) {
             handledStop = job.trace.speechEnd
             stopTask(job)
         } else if let line = executor.draftCard.hear(job.transcript) {
@@ -1175,6 +1203,12 @@ import NoHandsCore
     /// Routes and executes one job. Returns the task to run when it routed to the LLM (logged when the task ends).
     /// `held` marks a job that waited for a task: it gets the longer age limit and a "dropped" HUD when too old.
     private func process(_ job: Job, held: Bool = false) async -> PendingTask? {
+        var pending = await route(job, held: held)
+        pending?.source = job.source
+        return pending
+    }
+
+    private func route(_ job: Job, held: Bool) async -> PendingTask? {
         // Early start's prepared state belongs to a model task only (NH-227).
         var keepPrepared = false
         defer { if !keepPrepared { runner?.dropPrepared() } }
@@ -1186,7 +1220,7 @@ import NoHandsCore
         if attention.isStop(text) { executor.releaseHeldButton() }
         // A near miss of a stop while NoHands speaks, or one spoken during a task that ended before it got here, was a
         // stop (it cut the speech and skipped the voice checks): it never runs as a request.
-        if !attention.isStop(text), attention.isStop(text, busy: job.busy || isBusy) {
+        if !attention.isStop(text), job.source.isStop(text, attention: attention, busy: job.busy || isBusy) {
             executor.releaseHeldButton()
             if job.shown { overlay.report(job.id, text: text, status: .ignored("")) }
             PipelineLog.utterance(trace: trace, transcript: text, outcome: "stop (near miss)", detail: "stop (near miss)")
@@ -1201,20 +1235,25 @@ import NoHandsCore
         lastTranscript = text
         // A stop phrase lets go of a held mouse button, with or without a task (it keeps the grid up; `cancel` still hides it).
         let modeBefore = modeMachine.mode
+        // Typed text is a request in every mode (plan U1): it takes command mode's rules below.
+        let asCommand = modeBefore == .command || !job.source.dictationTypesIt
         // Edits that name words in the field, and rewrites of the selection, need to know a text field has focus; any
         // other phrase never asks. Dictation types rewrite phrases as words, so only command mode asks for those.
         var textFocused = false
         if ModeMachine.namesTextEdit(text, attention: attention)
-            || (modeBefore == .command && ModeMachine.namesRewrite(text, attention: attention)) {
+            || (asCommand && ModeMachine.namesRewrite(text, attention: attention)) {
             let ax = self.ax
             textFocused = await Task.detached { ax.isTextFocused() }.value
         }
-        var routing = modeMachine.route(text, frontmost: frontmostBundleID(),
-                                        textFocused: textFocused)
+        var routing = job.source.dictationTypesIt
+            ? modeMachine.route(text, frontmost: frontmostBundleID(), textFocused: textFocused)
+            : modeMachine.routeTyped(text, frontmost: frontmostBundleID(), textFocused: textFocused)
         // Words typed in dictation mode are typing, not a command; its own commands ("stop dictating") are commands.
         // A phrase edit with no text field is typed as words, so it is typing too.
-        var isCommand = modeBefore != .dictation || ModeMachine.isDictationCommand(text, attention: attention)
-        if modeBefore == .dictation, case .execute(let actions) = routing, case .typeText = actions.first { isCommand = false }
+        var isCommand = modeBefore != .dictation || !job.source.dictationTypesIt
+            || ModeMachine.isDictationCommand(text, attention: attention)
+        if modeBefore == .dictation, job.source.dictationTypesIt, case .execute(let actions) = routing,
+           case .typeText = actions.first { isCommand = false }
         // A stop phrase with no task running must not start one (held jobs never get here: busy() intercepts them).
         if case .resolveWithLLM(let phrase) = routing, StopWords.isStop(phrase) { routing = .ignore(reason: "stop") }
         if modeMachine.mode != modeBefore { lastTask = nil }   // a mode switch or sleep ends the conversation
@@ -1237,7 +1276,7 @@ import NoHandsCore
         case .reject(let message):
             overlay.report(job.id, text: text, status: .failed(message))
             recordCommand(CommandLogEntry(date: Date(), phrase: text, resolver: .grammar, steps: [],
-                                          outcome: .failed(message), durationMs: 0))
+                                          outcome: .failed(message), durationMs: 0), source: job.source)
         case .confirm(let held):
             overlay.report(job.id, text: text, status: .heard)
             guard canExecute else {
@@ -1257,7 +1296,7 @@ import NoHandsCore
             }
             // A near miss ("hide grit" as "hide grid"): the log and the command log say which phrase it was taken for
             // (a grammar phrase, not the speaker's words; NH-191).
-            let nearMiss = modeBefore == .command ? self.nearMiss(text, textFocused: textFocused) : nil
+            let nearMiss = asCommand ? self.nearMiss(text, textFocused: textFocused) : nil
             let began = Date(), clock = ContinuousClock.now
             let app = ax.frontmostAppName()
             // A reading that names something that is not there (NH-240: "open the website channel" is no app) has run
@@ -1267,12 +1306,12 @@ import NoHandsCore
             var said = text
             if case .addressed(let rest) = attention.check(text) { said = rest }
             let phrase = CommandGrammar.normalize(said)
-            var misread = modeBefore == .command
+            var misread = asCommand
                 ? Misread.beforeRunning(actions, phrase: phrase, browserInFront: { ax.frontmostIsBrowser() }) : nil
             var failure = misread.map(\.noModelHint)
             if misread == nil {
                 failure = await executor.execute(actions, files: .spoken)
-                if modeBefore == .command, let failure { misread = Misread.afterFailure(actions, failure: failure) }
+                if asCommand, let failure { misread = Misread.afterFailure(actions, failure: failure) }
             }
             if let misread {
                 let elements = await executor.lookupElements().elements
@@ -1300,7 +1339,7 @@ import NoHandsCore
                 let described = PipelineText.describe(actions) + (nearMiss.map { " (near miss of \"\($0)\")" } ?? "")
                 recordCommand(.grammar(date: began, phrase: text, action: described,
                                        failure: failure.map(FileRefusal.redacted),
-                                       durationMs: CommandLogEntry.milliseconds(clock.duration(to: .now))))
+                                       durationMs: CommandLogEntry.milliseconds(clock.duration(to: .now))), source: job.source)
                 remember(text, actions, failure: failure, app: app)
             }
             let reading = executor.takeReadings().first   // "is it playing" answers on the row
@@ -1337,7 +1376,7 @@ import NoHandsCore
                 let hint = noResolverHint()
                 overlay.report(job.id, text: text, status: .ignored(hint))
                 recordCommand(CommandLogEntry(date: Date(), phrase: text, resolver: .none, steps: [],
-                                              outcome: .ignored(hint), durationMs: 0))
+                                              outcome: .ignored(hint), durationMs: 0), source: job.source)
                 outcome += " (no resolver)"; detail += " (no resolver)"
             } else if !canExecute {
                 overlay.report(job.id, text: text, status: .dropped(PipelineText.cancelled))
@@ -1425,7 +1464,7 @@ import NoHandsCore
         let action = report.map { "rewrote \($0.from) → \($0.to) characters" } ?? "rewrite \(how.kind)"
         recordCommand(CommandLogEntry(date: began, phrase: text, resolver: .grammar,
                                       steps: [.init(number: 1, action: action, result: result, startedAt: began, durationMs: durationMs)],
-                                      outcome: result, durationMs: durationMs))
+                                      outcome: result, durationMs: durationMs), source: pending.source)
         var trace = pending.trace
         trace.actionsDone = .now
         PipelineLog.utterance(trace: trace, transcript: text, outcome: "rewrite(\(how.kind), \(kind))", detail: "rewrite(\(how.kind), \(kind)) \(action)")
@@ -1552,10 +1591,10 @@ import NoHandsCore
             var failure: String?
             if case .failed(let why) = logged { failure = FileRefusal.redacted(why) }
             recordCommand(.grammar(date: began, phrase: text, action: PipelineText.describe(held.actions), failure: failure,
-                                   durationMs: durationMs))
+                                   durationMs: durationMs), source: pending.source)
         } else {
             recordCommand(CommandLogEntry(date: began, phrase: text, resolver: .grammar, steps: [], outcome: logged,
-                                          durationMs: durationMs))
+                                          durationMs: durationMs), source: pending.source)
         }
         var trace = pending.trace
         trace.actionsDone = .now
@@ -1636,7 +1675,7 @@ import NoHandsCore
                 remember(phrase, actions, failure: failure, app: app)
                 recordCommand(.grammar(date: began, phrase: phrase, action: PipelineText.describe(actions),
                                        failure: failure.map(FileRefusal.redacted),
-                                       durationMs: CommandLogEntry.milliseconds(clock.duration(to: .now))))
+                                       durationMs: CommandLogEntry.milliseconds(clock.duration(to: .now))), source: pending.source)
                 _ = executor.takeReadings()   // a reading ("is it playing") belongs to this step, not the next spoken command
                 if failure == nil, n < total { try? await Task.sleep(for: macroStepPause) }
             case .resolveWithLLM(let goal):
@@ -1675,7 +1714,7 @@ import NoHandsCore
                         remember(phrase, held.actions, failure: failure, app: app)
                         recordCommand(.grammar(date: began, phrase: phrase, action: PipelineText.describe(held.actions),
                                                failure: failure.map(FileRefusal.redacted),
-                                               durationMs: CommandLogEntry.milliseconds(clock.duration(to: .now))))
+                                               durationMs: CommandLogEntry.milliseconds(clock.duration(to: .now))), source: pending.source)
                         _ = executor.takeReadings()
                         if failure == nil, n < total { try? await Task.sleep(for: macroStepPause) }
                     }
@@ -1804,7 +1843,7 @@ import NoHandsCore
             let failure = await executor.openPicked(current.pick.hits[index])
             recordCommand(.grammar(date: began, phrase: text, action: "open file pick \(index + 1)",
                                    failure: failure.map(FileRefusal.redacted),
-                                   durationMs: CommandLogEntry.milliseconds(clock.duration(to: .now))))
+                                   durationMs: CommandLogEntry.milliseconds(clock.duration(to: .now))), source: job.source)
             let shown: PromptStatus = failure.map { .failed($0) } ?? .done("opened")
             overlay.report(job.id, text: text, status: shown)
             overlay.report(current.pick.rowID, text: current.text, status: shown)
@@ -1815,7 +1854,10 @@ import NoHandsCore
         }
     }
 
-    private func recordCommand(_ entry: CommandLogEntry) {
+    /// A typed request is marked in the log; the corrections log sees it, and skips it (`Correction.detect`).
+    private func recordCommand(_ entry: CommandLogEntry, source: EntrySource = .speech) {
+        var entry = entry
+        if !source.countsAsSpeech { entry.typed = true }
         commandLog?.append(entry)
         corrections?.observe(entry)
     }
@@ -1848,7 +1890,7 @@ import NoHandsCore
         case .stopped: ended = .stopped
         }
         recordCommand(.fromTrail(runner.currentTrail, date: began, phrase: pending.transcript, resolver: kind,
-                                 outcome: ended, durationMs: durationMs, usage: .sum(usage), endedAt: Date()))
+                                 outcome: ended, durationMs: durationMs, usage: .sum(usage), endedAt: Date()), source: pending.source)
     }
 
     /// The local backend's answer to a request the grammar did not match (L2): one router call, then one step. It runs
@@ -1926,7 +1968,7 @@ import NoHandsCore
             // As if the user had said the phrase: the grammar's own guards, near-miss rules and asking first apply.
             // The attention word goes first when one is set, as the user had addressed this request.
             let addressed = attention.words.first.map { "\($0) \(phrase)" } ?? phrase
-            let next = await process(Job(id: id, transcript: addressed, trace: pending.trace, shown: true))
+            let next = await process(Job(id: id, transcript: addressed, trace: pending.trace, shown: true, source: pending.source))
             guard let next else { return nil }
             if next.rewrite != nil || next.macro != nil || next.confirm != nil { return next }
             // Never a second model request: a phrase the grammar could not run ends here.
@@ -2005,7 +2047,7 @@ import NoHandsCore
         default: outcome = .ignored("")
         }
         recordCommand(CommandLogEntry(date: began, phrase: pending.transcript, resolver: .localModel, steps: [],
-                                      outcome: outcome, durationMs: CommandLogEntry.milliseconds(clock.duration(to: .now))))
+                                      outcome: outcome, durationMs: CommandLogEntry.milliseconds(clock.duration(to: .now))), source: pending.source)
         var trace = pending.trace
         trace.actionsDone = .now
         PipelineLog.utterance(trace: trace, transcript: pending.transcript, outcome: "router(\(kind))", detail: "router(\(kind))")
