@@ -119,6 +119,23 @@ extension AXQuery {
         return FocusedText(value: value, selection: TextSpan(location: sel.location, length: sel.length), line: line, rangeSettable: canSet)
     }
 
+    /// The selected text of the front app's focused element, or of the nearest of a few ancestors that has one (a web
+    /// page's selection belongs to its web area). A password field is never read. The text is the user's: it goes only
+    /// to `ReadAloud`, never into a log line.
+    public func selectedText() -> SelectionRead {
+        guard var el = focusedElement(timeout: 0.25) else { return .none }
+        if Self.string(el, kAXRoleAttribute) == "AXSecureTextField" || Self.string(el, kAXSubroleAttribute) == "AXSecureTextField" {
+            return .secure
+        }
+        for _ in 0..<4 {
+            if let text = Self.attr(el, kAXSelectedTextAttribute) as? String,
+               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return .text(text) }
+            guard let parent = Self.element(el, kAXParentAttribute, timeout: 0.25) else { break }
+            el = parent
+        }
+        return .none
+    }
+
     /// Selects `span` in the focused field and reads the selection back: true only when the field took it.
     public func setSelection(_ span: TextSpan) -> Bool {
         guard let el = focusedElement(timeout: 0.5) else { return false }

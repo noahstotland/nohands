@@ -63,6 +63,8 @@ public protocol ElementProviding: Sendable {
     func focusedText() -> FocusedText?
     /// Selects `span` in the focused field and reads it back: true only when the field took it.
     func setSelection(_ span: TextSpan) -> Bool
+    /// The front app's selected text (NH-399); `.secure` in a password field. Blocks briefly: call it off the main actor.
+    func selectedText() -> SelectionRead
     /// Whether the focused window is in full screen; nil when unknown.
     func focusedWindowIsFullScreen() -> Bool?
     /// Whether the focused element takes typed text.
@@ -112,6 +114,7 @@ extension ElementProviding {
     public func isTextFocused() -> Bool { false }
     public func focusedText() -> FocusedText? { nil }
     public func setSelection(_ span: TextSpan) -> Bool { false }
+    public func selectedText() -> SelectionRead { .none }
     public func focusedWindowIsFullScreen() -> Bool? { nil }
     public func focusedElementIsTextInput() -> Bool { false }
     public func elementTitle(at point: CGPoint) -> String? { nil }
@@ -241,6 +244,8 @@ extension OverlayController: OverlayPresenting {
     public var onSpokenFeedbackChange: ((SpeakLevel) -> Void)?
     /// Called when `.adjustLook` runs (plan U3).
     public var onLookChange: ((LookChange) -> Void)?
+    /// Says the selected text aloud whatever the spoken feedback level (NH-399); false when it could not be said.
+    public var onReadAloud: ((String) -> Bool)?
     /// How long the pointer glides to a target, in ms: `pointerGlideMs`, changed live by the pointer speed (plan U3).
     public lazy var pointerGlideMs: Int = config.pointerGlideMs
     private let frontTimeout: Duration
@@ -867,6 +872,8 @@ extension OverlayController: OverlayPresenting {
                 if let failure = try await editText(edit, otherwise: otherwise) { return failure }
             case .rewriteText(let how):
                 if let failure = try await rewriteText(how) { return failure }
+            case .readSelection:
+                if let failure = await readSelection() { return failure }
             case .media(let command):
                 if let failure = try await runMedia(command) { return failure }
                 hideStaleOverlay()

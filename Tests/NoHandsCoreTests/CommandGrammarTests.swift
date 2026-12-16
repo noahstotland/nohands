@@ -467,3 +467,13 @@ let g = CommandGrammar()
     // A pack's own phrase still wins in its app.
     #expect(g.parse("scroll to top", frontmost: "com.apple.Terminal") == key(.home))
 }
+
+/// NH-399: the selection read aloud; bare "read this" and reads that name something stay with the model.
+@Test func readSelectionPhrases() {
+    let table: [(String, [Action]?)] = [
+        ("read that", [.readSelection]), ("Read that aloud.", [.readSelection]), ("read this aloud", [.readSelection]),
+        ("read it aloud", [.readSelection]), ("read the selection", [.readSelection]),
+        ("read this", nil), ("read my messages", nil), ("read that email from sam", nil), ("read the page", nil),
+    ]
+    for (said, expected) in table { #expect(g.parse(said) == expected, "\(said)") }
+}
