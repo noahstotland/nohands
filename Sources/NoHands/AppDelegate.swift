@@ -1180,6 +1180,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if config.macros.skipped > 0 {
                 PipelineLog.warning("macros: skipped \(config.macros.skipped) (see docs/configuration.md)")
             }
+            // An agent key that fell back (plan A3): one line each.
+            for note in config.agentNotes { PipelineLog.warning(note) }
             if fileHasKey,
                let perms = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.posixPermissions] as? Int,
                ConfigFileSecurity.isTooOpen(posixPermissions: perms) {

@@ -31,10 +31,20 @@ public struct ConversationRequestBuilder: Sendable {
     public let model: String
     public let effort: String
     public let harness: HarnessKind
+    /// Top-level `speed` (`"fast"`), sent only when set (plan A3); nil leaves the body as it was before the key existed.
+    public let speed: String?
 
-    public init(model: String, effort: String, harness: HarnessKind) {
-        self.model = model; self.effort = effort; self.harness = harness
+    public init(model: String, effort: String, harness: HarnessKind, speed: String? = nil) {
+        self.model = model; self.effort = effort; self.harness = harness; self.speed = speed
     }
+
+    /// The agent harness's request (plan A3): its model, its effort (always sent) and fast mode when on.
+    public init(agent: AgentSettings, harness: HarnessKind) {
+        self.init(model: agent.model, effort: agent.effort, harness: harness, speed: agent.speed)
+    }
+
+    /// `speed` as a body field, or nothing. A speed change invalidates the prompt cache, so the warm-up sends it too.
+    private var speedField: [(String, OrderedJSON)] { speed.map { [("speed", .string($0))] } ?? [] }
 
     public func body(_ conversation: Conversation) -> Data {
         let ephemeral = OrderedJSON.object([("type", .string("ephemeral"))])
@@ -51,7 +61,7 @@ public struct ConversationRequestBuilder: Sendable {
             ])])),
             ("tools", ConversationTools.definitions),
             ("output_config", .object([("effort", .string(effort))])),
-        ]).serialized
+        ] + speedField).serialized
         return Data((String(head.dropLast()) + ",\"messages\":[" + conversation.messages.joined(separator: ",") + "]}").utf8)
     }
 
@@ -70,6 +80,7 @@ public struct ConversationRequestBuilder: Sendable {
             ])])),
             ("tools", ConversationTools.definitions),
             ("output_config", .object([("effort", .string(effort))])),
+        ] + speedField + [
             ("messages", .array([.object([("role", .string("user")), ("content", .string(Self.warmUpPlaceholder))])])),
         ]).serialized.utf8)
     }

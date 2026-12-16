@@ -64,6 +64,15 @@ public enum TaskOutcome: Equatable, Sendable {
     let conversationShots: (any ScreenshotProviding)?
     /// The session's malformed-request count that keeps tasks on the classic loop (NH-206). Test hook.
     var conversationLedger = ConversationLedger.shared
+    /// The agent harness's model and budget (plan A3). The harness sets it (`config.agentSettings`) when it is selected;
+    /// nil runs the classic conversation loop exactly as before: `intentModel`, `intentEffort`, `maxTaskSteps`, no cap.
+    public var agent: AgentSettings?
+
+    /// The conversation request for the task's harness: the agent settings when set, else the classic keys.
+    func conversationBuilder(harness kind: HarnessKind) -> ConversationRequestBuilder {
+        agent.map { ConversationRequestBuilder(agent: $0, harness: kind) }
+            ?? ConversationRequestBuilder(model: config.intentModel, effort: config.intentEffort, harness: kind)
+    }
     /// Saved routes (NH-46); nil (the CLI, most tests) means no task is hinted with a route or saves one.
     let routes: (any RouteStoring)?
     /// Test hook: shortens the capture deadline.
@@ -277,8 +286,7 @@ public enum TaskOutcome: Equatable, Sendable {
             && LoopChooser.useConversation(loop: config.taskLoop, backend: config.effectiveBackend, hasTransport: true,
                                            rejections: conversationLedger.rejections)
         if conversation, let claude = resolver.conversation as? ClaudeIntentResolver {
-            let body = ConversationRequestBuilder(model: config.intentModel, effort: config.intentEffort,
-                                                  harness: harness == nil ? .native : .agentDesktop).warmUpBody()
+            let body = conversationBuilder(harness: harness == nil ? .native : .agentDesktop).warmUpBody()
             Task { await claude.warmUp(body: body) }
         }
         guard harness == nil else { return }
@@ -358,7 +366,7 @@ public enum TaskOutcome: Equatable, Sendable {
         stepTimings = []
         routeAllowed = false
         // A goal about playing media gets a longer budget: stream sites throw overlays and pop-unders first.
-        let maxSteps = max(1, MediaGoal.matches(context) ? config.maxMediaTaskSteps : config.maxTaskSteps)
+        let maxSteps = agent?.maxSteps ?? max(1, MediaGoal.matches(context) ? config.maxMediaTaskSteps : config.maxTaskSteps)
         trail = TaskTrail(maxSteps: maxSteps)
         setPhase(.reading)   // before the first screen read, which can take a second or two
         ledger = TabLedger()
