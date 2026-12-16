@@ -123,6 +123,8 @@ func usage() -> Never {
                                       --judge-model has one fixed Ollama model judge the writer, with
                                       --judge-think as its think, --local-api picks the server's API; a names file: --speech speaks and transcribes each request in
                                       these voices first, --no-hints leaves out the name fix)
+      nohands-cli mcp                (an MCP server on stdin/stdout for other agents: parse, run_phrase, observe and
+                                      the skills that read nothing private; see docs/cli.md)
       nohands-cli listen             (mic -> VAD -> ASR; Ctrl-C to quit)
       nohands-cli claude-check       (sends one small request to Claude with your key and prints whether commands will
                                       work; exits 0 only when connected; spends about one step's input tokens)
@@ -601,6 +603,9 @@ var exitStatus: Int32 = 0
             exitStatus = await visionProbe(rest)
         case "write-dry-run":
             exitStatus = try await writerDryRun(rest)
+        case "mcp":
+            guard rest.isEmpty else { usage() }
+            try await mcpServe()
         case "listen":
             try await listen()
         default:

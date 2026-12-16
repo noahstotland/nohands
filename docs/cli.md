@@ -49,6 +49,7 @@ sudo ln -s /Applications/NoHands.app/Contents/MacOS/nohands-cli /usr/local/bin/n
 | `menu "<words>"` / `menu --list` | After 2 s (3 s for `--list`) presses the frontmost app's named menu item, or lists them |
 | `run "<phrase>"...` | Executes grammar phrases in order; a phrase that asks first (`empty trash`) is refused with `asks first: not run from the CLI` |
 | `observe` | Prints what the task loop sends the model: title, URL, `Media:` line, numbered elements (with Claude, task steps also send a picture of the focused window, which this does not show) |
+| `mcp` | An MCP server on stdin and stdout so another agent (Claude Code, Cursor) can drive NoHands: `parse`, `run_phrase`, `observe` and the skills that read nothing private. See [MCP server](#mcp-server) |
 | `resolve "<text>"` | Dry run: sends text and labels to the backend, prints the step (`intent`, `status`, actions); spends API credit |
 | `task "<goal>"` | Waits 3 s, runs the goal as a task for real, printing each step and, after step 1, a `harness:` line (`agent-desktop`, or `native (fallback: …)`). Ctrl-C stops it, a second quits (130); exits 2 when stuck, failed or stopped |
 | `scenarios [file] [--only name]` | Waits 3 s, runs each goal in `scripts/task-scenarios.json` for real, scored against a fresh screen check: `pass`, `false-done`, `wrong-stuck` (it ended stuck and the check failed), `unclaimed`, `fail`, `stopped`, `start-failed`, `not-run`. Exits 0 only when all pass, 2 otherwise (1 for a bad file or name). Takes over screen, mouse and keyboard. Ctrl-C stops; a second quits (130). Details: `docs/superpowers/specs/2026-11-09-nh-49-task-scenarios-design.md` |
@@ -60,6 +61,27 @@ sudo ln -s /Applications/NoHands.app/Contents/MacOS/nohands-cli /usr/local/bin/n
 | `claude-check` | One-token request with your key; prints connected, key rejected, model not found, request rejected, rate limited, unavailable, timed out, no network, or no key. The key is never shown. Exit 0 only when connected |
 | `desktop-status` | Where agent-desktop was found, version, Accessibility, harness in use |
 | `snapshot [app] [--native] [--time]` | Waits 3 s unless you name the app, then prints the task-loop observation: through agent-desktop when it is in use, else (or with `--native`) the native read of the frontmost app, with states, values, how many elements were left out and whether the read finished. `--time` adds each phase's milliseconds and the node, Accessibility call and element counts |
+
+## MCP server
+
+`nohands-cli mcp` lets another agent drive NoHands over the Model Context Protocol: JSON-RPC 2.0 on stdin and stdout, one message a line, in the CLI's own process. To add it to Claude Code:
+
+```bash
+claude mcp add nohands -- /Applications/NoHands.app/Contents/MacOS/nohands-cli mcp
+```
+
+From source, use the build path instead (`swift build`, then `$PWD/.build/debug/nohands-cli mcp`).
+
+Tools:
+
+- `parse` (`phrase`): what the grammar would do with a phrase, as `parse` prints it, without doing it.
+- `run_phrase` (`phrase`): runs one grammar command, as `run` does. A phrase that asks first (`empty trash`) is refused.
+- `observe`: the front app's title, URL and numbered elements, as `observe` prints them, with no wait first. It hands the agent whatever text the front window shows, so a private window in front goes to that agent's model.
+- One tool per skill, named `area__verb` (`app__open`, `calendar__create`), its input the skill's fields.
+
+Only skills of consequence class `none` are offered (decision D2): nothing that sends, deletes, pays or reads private things (threads, mail, contacts, the calendar, the page, the clipboard) into another agent's model. `shortcuts.run` is left out too: a named Shortcut can do anything, a send included, with no yes, and another agent's model can be talked into naming one. Skills run with no one to ask, so a call that needs a yes or a draft card is refused: another agent can never confirm a send. A recipient must be a phone number or an email address; a name is refused rather than looked up in Contacts, and a result is a status line (`done`, `refused: …`, `failed: …`), never what a lookup found.
+
+The grants are those of the app that started the server (your terminal, or Claude Code's): Accessibility for `run_phrase` and `observe`, and Automation, Calendars or Reminders when a skill first needs one. It does not talk to the running menu-bar app, which keeps listening on its own. Logs go to stderr.
 
 ## Router and writer fixtures
 
