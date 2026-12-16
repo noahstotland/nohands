@@ -343,9 +343,13 @@ private let retryRow = "step 1 · \(TaskRunner.retrying)"
         let w = FakeWatcher(notifies: notifies, notices: notices)
         let overlay = FakeOverlay()
         let executor = ActionExecutor(input: FakeInput(), ax: ax, overlay: overlay, config: AppConfig())
+        // One clock for the whole step: the waits move the watcher's, and a screen read takes none of it, however
+        // slow the machine running the test is.
+        let start = ContinuousClock.now
         let runner = TaskRunner(config: AppConfig(), resolver: FakeResolver([step("", .done)]), executor: executor,
                                 observer: ScreenObserver(ax: ax, maxElements: 120, audio: FakeAudio(), watcher: w),
-                                overlay: overlay, sleep: { w.advance(Int($0 / .milliseconds(1))) })
+                                overlay: overlay, sleep: { w.advance(Int($0 / .milliseconds(1))) },
+                                now: { start.advanced(by: .milliseconds(w.nowMs())) })
         if primed { _ = await runner.settle(mode: .command, after: [.look]) }
         let before = ax.walks
         let (obs, _) = await runner.settle(mode: .command, after: actions)

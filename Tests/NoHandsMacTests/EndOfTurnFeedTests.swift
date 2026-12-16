@@ -17,26 +17,41 @@ private actor FakeDetector: EndOfTurnDetecting {
     func reset() async { heard = 0; resets += 1 }
 }
 
-/// Ends at once, except a feed of 7 samples, which takes a second, and one of 16 samples (1 ms of audio), 40 ms.
+/// Ends at once, except a feed of 7 samples, which runs until the test lets it finish, and one of 16 samples (1 ms of
+/// audio), which takes 40 ms of the test's clock. Counts resets.
 private actor SlowDetector: EndOfTurnDetecting {
+    let clock: ManualClock
+    let late = TestGate()
+    var resets = 0
+    init(clock: ManualClock) { self.clock = clock }
     func feed(_ samples: [Float]) async -> Bool {
-        if samples.count == 7 { try? await Task.sleep(for: .seconds(1)) }
-        if samples.count == 16 { try? await Task.sleep(for: .milliseconds(40)) }
+        if samples.count == 7 { await late.wait() }
+        if samples.count == 16 { clock.advance(.milliseconds(40)) }
         return true
     }
-    func reset() async {}
+    func reset() async { resets += 1 }
+}
+
+/// Waits (a bounded number of turns) until `ready` holds.
+private func until(_ ready: () async -> Bool) async {
+    for _ in 0..<5000 where !(await ready()) { try? await Task.sleep(for: .milliseconds(1)) }
 }
 
 @Test func aSlowModelCallNeverHoldsUpTheAudioLoop() async throws {
-    let bounded = BoundedDetector(SlowDetector(), limitMs: 200)
+    // Every wait is on the test's clock: the 200 ms limit passes when the test says so, never because the machine is busy.
+    let clock = ManualClock()
+    let slow = SlowDetector(clock: clock)
+    let bounded = BoundedDetector(slow, limitMs: 200, now: { clock.now() }, sleep: { try await clock.sleep($0) })
     let piece = [Float](repeating: 0, count: 3200)
     #expect(await bounded.feed(piece))                        // in time: its answer
-    let t0 = ContinuousClock.now
-    #expect(await bounded.feed([Float](repeating: 0, count: 7)) == false)   // late: "not ended", at the limit
-    #expect(t0.duration(to: .now) < .milliseconds(700))
+    async let late = bounded.feed([Float](repeating: 0, count: 7))
+    await until { clock.sleeping == 1 }                       // the late call's limit is running
+    clock.advance(.milliseconds(200))
+    #expect(await late == false)                              // late: "not ended", at the limit, the call still running
     await bounded.reset()                                     // the late call is still running: this utterance too
     #expect(await bounded.feed(piece) == false)
-    try await Task.sleep(for: .milliseconds(1100))
+    slow.late.open()                                          // the late call ends; the reset queued behind it runs
+    await until { await slow.resets == 1 }
     #expect(await bounded.feed(piece) == false)               // the utterance missed audio: sits it out
     await bounded.reset()
     #expect(await bounded.feed(piece))                        // the next utterance has the model again

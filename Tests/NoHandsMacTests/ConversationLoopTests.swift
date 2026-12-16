@@ -9,6 +9,7 @@ actor ScriptedClaude: IntentResolving, ConversationTransport {
     enum Reply {
         case calls([(name: String, input: String)], stop: String = "tool_use"), raw([String]), http(Int, String), hang
         case late([(name: String, input: String)])   // the calls, a moment after the request
+        case held([(name: String, input: String)], TestGate)   // the calls, once the test opens the gate
     }
     private var replies: [Reply]
     private(set) var bodies: [String] = []
@@ -42,6 +43,9 @@ actor ScriptedClaude: IntentResolving, ConversationTransport {
             case .late(let calls):
                 let lines = Self.sse(calls, turn: turn, stop: "tool_use")
                 Task { try? await Task.sleep(for: .milliseconds(300)); for l in lines { c.yield(l) }; c.finish() }
+            case .held(let calls, let gate):
+                let lines = Self.sse(calls, turn: turn, stop: "tool_use")
+                Task { await gate.wait(); for l in lines { c.yield(l) }; c.finish() }
             }
         }
     }
@@ -284,22 +288,24 @@ private let done = (name: "done", input: #"{"summary":"Typed both"}"#)
 
 @MainActor @Test func wordsSaidWhileATaskRunsReachItsNextTurnAndItsGuards() async {
     let point = (name: "act", input: #"{"kind":"click","target_kind":"point","x":10,"y":10}"#)
-    // (words said during step two, cut it off, replies, what was clicked)
-    let table: [(String?, Bool, [ScriptedClaude.Reply], [String])] = [
-        (nil, false, [.calls([typeA]), .late([typeA]), .calls([point]), .calls([done])], []),
+    // (words said during step two, cut it off, what was clicked); step two's reply comes only after the words.
+    let table: [(String?, Bool, [String])] = [
+        (nil, false, []),
         // A correction at step two changes step three: the guard reads the request with the user's words.
-        ("close this window", false, [.calls([typeA]), .late([typeA]), .calls([point]), .calls([done])], ["click:120,120"]),
-        // A negation cuts off step two's reply; it is asked again with the words, and nothing of it ran.
-        ("No, close this window.", true, [.calls([typeA]), .hang, .calls([point]), .calls([done])], ["click:120,120"]),
+        ("close this window", false, ["click:120,120"]),
+        // A negation cuts off step two's reply, which never comes; it is asked again with the words, and nothing of it ran.
+        ("No, close this window.", true, ["click:120,120"]),
     ]
-    for (words, cut, replies, clicked) in table {
-        let claude = ScriptedClaude(replies)
+    for (words, cut, clicked) in table {
+        let gate = TestGate()
+        let claude = ScriptedClaude([.calls([typeA]), cut ? .hang : .held([typeA], gate), .calls([point]), .calls([done])])
         let input = FakeInput(), ax = FakeElements()
         ax.hits = [.element(HitElement(role: "AXButton", subrole: "AXCloseButton"))]
         let r = runner(claude, input: input, ax: ax)
         let task = Task { await r.run(goal: "type alpha", mode: .command) }
         await until { await claude.bodies.count == 2 }
         if let words { #expect(r.acceptsSteering); r.steer(words, cancelStep: cut) }
+        gate.open()
         #expect(await task.value == .done("Typed both"), "\(words ?? "-")")
         let bodies = await claude.bodies
         #expect(input.calls.filter { $0.hasPrefix("click") } == clicked, "\(words ?? "-")")
@@ -317,7 +323,8 @@ private struct NoASR: Transcribing { func transcribe(_ samples: [Float]) async t
     let table: [(Bool, [String], Int)] = [(false, ["type:alpha", "type:gamma"], 4), (true, ["type:alpha"], 2)]
     for (stop, typed, turns) in table {
         // The reply in flight when the words come ends the task; they then run as the next request.
-        let claude = ScriptedClaude([.calls([typeA]), .late([done]), .calls([typeC]), .calls([done])])
+        let gate = TestGate()
+        let claude = ScriptedClaude([.calls([typeA]), .held([done], gate), .calls([typeC]), .calls([done])])
         let input = FakeInput(), ax = FakeElements(), overlay = FakeOverlay()
         ax.front = "Safari"
         var config = AppConfig()
@@ -335,6 +342,7 @@ private struct NoASR: Transcribing { func transcribe(_ samples: [Float]) async t
         await p.handle(transcript: "also add gamma at the end", trace: LatencyTrace())
         #expect(overlay.reports.contains { $0.status == .done(TaskRunner.addedToTask) }, "\(stop)")
         if stop { await p.handle(transcript: "stop", trace: LatencyTrace()) }
+        gate.open()
         await p.waitForTask()
         #expect(input.calls.filter { $0.hasPrefix("type:") } == typed, "\(stop)")
         let bodies = await claude.bodies
