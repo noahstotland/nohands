@@ -1,3 +1,4 @@
+import Accelerate
 import AVFoundation
 import Foundation
 import NoHandsCore
@@ -55,6 +56,7 @@ public final class MicrophoneCapture: @unchecked Sendable {
     private var onChunk: (@Sendable ([Float]) -> Void)?
     private var converter: AVAudioConverter?
     private var pending: [Float] = []
+    private var picker = InputChannelPicker()
 
     public init(echoCancellation: Bool = true, chunkSize: Int = MicrophoneCapture.chunkSize) throws {
         self.echoCancellation = echoCancellation
@@ -72,7 +74,7 @@ public final class MicrophoneCapture: @unchecked Sendable {
         generation += 1
         let gen = generation
         lock.unlock()
-        queue.sync { self.onChunk = onChunk; self.pending.removeAll(); self.converter = nil }
+        queue.sync { self.onChunk = onChunk; self.pending.removeAll(); self.converter = nil; self.picker = InputChannelPicker() }
         do {
             try installTapAndStart(generation: gen)
         } catch {
@@ -110,7 +112,7 @@ public final class MicrophoneCapture: @unchecked Sendable {
         engine.stop()
         setEchoActive(false)
         resetPlayback()
-        queue.sync { self.onChunk = nil; self.pending.removeAll(); self.converter = nil }
+        queue.sync { self.onChunk = nil; self.pending.removeAll(); self.converter = nil; self.picker = InputChannelPicker() }
     }
 
     /// True while the engine runs with voice processing on, so audio played with `play` is the echo reference and is
@@ -235,10 +237,13 @@ public final class MicrophoneCapture: @unchecked Sendable {
     private func startEngine(_ input: AVAudioInputNode, generation gen: Int) throws {
         let inFormat = input.outputFormat(forBus: 0)
         guard inFormat.sampleRate > 0, inFormat.channelCount > 0 else { throw MicrophoneError.noInputFormat }
+        // Voice processing gives the processed voice on channel 0; a plain multichannel input keeps every channel so
+        // the capture queue can listen on the loudest one.
+        let allChannels = !input.isVoiceProcessingEnabled && inFormat.channelCount > 1
         input.removeTap(onBus: 0)
         input.installTap(onBus: 0, bufferSize: 4096, format: inFormat) { [weak self] buffer, _ in
             // Realtime thread: copy and hand off only.
-            guard let self, let copy = Self.copy(buffer) else { return }
+            guard let self, let copy = Self.copy(buffer, allChannels: allChannels) else { return }
             let box = BufferBox(copy)
             self.queue.async { self.consume(box.buffer) }
         }
@@ -261,6 +266,7 @@ public final class MicrophoneCapture: @unchecked Sendable {
         guard isCurrent(gen) else { return }
         pending.removeAll()
         converter = nil
+        picker = InputChannelPicker()
         let echoWasOn = engine.inputNode.isVoiceProcessingEnabled
         resetPlayback()   // the graph is rebuilt; a line playing is dropped and the next one attaches afresh
         do {
@@ -282,8 +288,8 @@ public final class MicrophoneCapture: @unchecked Sendable {
     }
 
     /// Runs on `queue`. Converts to 16 kHz mono and emits exact `chunkSamples`-sample chunks.
-    private func consume(_ buffer: AVAudioPCMBuffer) {
-        guard isRunning else { return }
+    private func consume(_ input: AVAudioPCMBuffer) {
+        guard isRunning, let buffer = loudestChannel(input) else { return }
         if converter == nil || converter?.inputFormat != buffer.format {
             converter = AVAudioConverter(from: buffer.format, to: outFormat)
             pending.removeAll()   // partial chunk from a different format is meaningless
@@ -309,16 +315,39 @@ public final class MicrophoneCapture: @unchecked Sendable {
         }
     }
 
-    /// Copies channel 0 only, as a mono buffer at the source sample rate. A voice-processing input can be
-    /// multichannel; channel 0 is the processed voice, and converting every channel would mix in the rest.
-    private static func copy(_ src: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
-        guard !src.format.isInterleaved,
-              let mono = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: src.format.sampleRate, channels: 1, interleaved: false),
-              let dst = AVAudioPCMBuffer(pcmFormat: mono, frameCapacity: src.frameLength),
+    /// Runs on `queue`. A multichannel buffer becomes mono on the channel `picker` chooses (the loudest, held);
+    /// a mono buffer passes through.
+    private func loudestChannel(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
+        let channels = Int(buffer.format.channelCount)
+        guard channels > 1 else { return buffer }
+        guard let s = buffer.floatChannelData else { return nil }
+        let frames = vDSP_Length(buffer.frameLength)
+        let levels = (0..<channels).map { c -> Float in
+            var rms: Float = 0
+            vDSP_rmsqv(s[c], 1, &rms, frames)
+            return rms
+        }
+        let chosen = picker.update(levels: levels, duration: Double(frames) / buffer.format.sampleRate)
+        return Self.copy(buffer, channel: chosen)
+    }
+
+    /// Copies the input as a mono buffer of `channel` at the source sample rate, or every channel when `allChannels`.
+    /// A voice-processing input can be multichannel; channel 0 is the processed voice, and converting every channel
+    /// would mix in the rest.
+    private static func copy(_ src: AVAudioPCMBuffer, allChannels: Bool = false, channel: Int = 0) -> AVAudioPCMBuffer? {
+        guard !src.format.isInterleaved, channel < Int(src.format.channelCount),
+              let format = allChannels ? src.format
+                : AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: src.format.sampleRate, channels: 1, interleaved: false),
+              let dst = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: src.frameLength),
               let s = src.floatChannelData, let d = dst.floatChannelData else { return nil }
         dst.frameLength = src.frameLength
-        // Non-interleaved Float32 (what the input tap delivers): channel 0 is its own plane.
-        memcpy(d[0], s[0], Int(src.frameLength) * MemoryLayout<Float>.size)
+        // Non-interleaved Float32 (what the input tap delivers): each channel is its own plane.
+        let bytes = Int(src.frameLength) * MemoryLayout<Float>.size
+        if allChannels {
+            for c in 0..<Int(src.format.channelCount) { memcpy(d[c], s[c], bytes) }
+        } else {
+            memcpy(d[0], s[channel], bytes)
+        }
         return dst
     }
 }
