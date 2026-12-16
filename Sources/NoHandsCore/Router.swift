@@ -180,7 +180,7 @@ public enum RouterPrompt {
          #"{"route":"skill","skill":"mail.draft","fields":{"recipient":"priya","subject":"budget","body":"the numbers are in","wording":"reported"}}"#),
         (user(say: "make a note titled gate codes: north gate 4417", app: "Finder", candidates: []),
          #"{"route":"skill","skill":"notes.create","fields":{"title":"gate codes","body":"north gate 4417","wording":"literal"}}"#),
-        (user(say: "save the link on my clipboard as a note", app: "Finder", candidates: []), #"{"route":"chain"}"#),
+        (user(say: "search the web for the link on my clipboard", app: "Finder", candidates: []), #"{"route":"chain"}"#),
         (user(say: "delete every email from the bank", app: "Mail", candidates: []),
          #"{"route":"not_supported","reason":"No skill deletes mail."}"#),
         (user(say: "no I told him that already", app: "Finder", candidates: []),
