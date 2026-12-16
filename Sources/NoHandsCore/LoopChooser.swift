@@ -65,12 +65,18 @@ public enum ConversationPicture {
     /// Why this screen gets no picture, or nil when it may get one. Secure input (a password prompt anywhere) and a
     /// focused secure text field are never captured; a single-window capture would leave an open menu or sheet out.
     public static func withheld(observation: ScreenObservation, secureInput: Bool) -> String? {
+        if let secret = secretFocus(observation: observation, secureInput: secureInput) { return secret }
+        if observation.surface != nil { return surfaceOpen }
+        return nil
+    }
+
+    /// Why nothing typed on this screen may be read (secure input anywhere, or a focused password field); nil when it
+    /// may. The picture rule and the focused text (plan V5) both use it.
+    public static func secretFocus(observation: ScreenObservation, secureInput: Bool) -> String? {
         if secureInput { return Self.secureInput }
         let password = observation.elements.contains {
             ($0.states.contains("secure") || $0.role.lowercased().contains("securetextfield")) && $0.states.contains("focused")
         }
-        if password { return passwordField }
-        if observation.surface != nil { return surfaceOpen }
-        return nil
+        return password ? passwordField : nil
     }
 }

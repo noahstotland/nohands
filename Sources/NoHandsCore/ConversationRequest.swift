@@ -126,15 +126,17 @@ public struct ToolResult: Equatable, Sendable {
 public enum ConversationTurns {
     /// The classic user message (earlier task, goal, site routes, saved route, the screen, `Request:`) and the picture.
     /// `note` (words the user added before the first reply, a takeover) follows the request, cleared like a result.
-    public static func first(_ request: StepRequest, note: String? = nil) -> [OrderedJSON] {
-        [text(ClaudeRequestBuilder.userBlocks(request: request).joined())]
+    /// `elements` replaces the element list (the agent harness's `ElementListing.text`, plan V5); nil is the classic list.
+    public static func first(_ request: StepRequest, note: String? = nil, elements: String? = nil) -> [OrderedJSON] {
+        [text(ClaudeRequestBuilder.userBlocks(request: request, elements: elements).joined())]
             + (note.map { [text(ClaudeRequestBuilder.screenText($0, limit: 800))] } ?? []) + image(request.vision)
     }
 
     /// One `tool_result` per call, in order, then the fresh screen (`Step n of m` first) and its picture. `note` goes
     /// before the screen (the nudge after a reply that called no tool).
-    public static func results(_ results: [ToolResult], request: StepRequest, note: String? = nil) -> [OrderedJSON] {
-        let screen = ClaudeRequestBuilder.userBlocks(request: request, playbooks: false).last ?? ""
+    public static func results(_ results: [ToolResult], request: StepRequest, note: String? = nil,
+                               elements: String? = nil) -> [OrderedJSON] {
+        let screen = ClaudeRequestBuilder.userBlocks(request: request, playbooks: false, elements: elements).last ?? ""
         // A note can quote result text (a call voided by a model switch), so it is cleared like a result.
         let note = note.map { ClaudeRequestBuilder.screenText($0, limit: 800) + "\n" } ?? ""
         return results.map(block) + [text(note + "Step \(request.step) of \(request.maxSteps)\n" + screen)]
