@@ -130,7 +130,7 @@ public enum SpeculativeStep {
         case .planChain, .write: return .runsNow
         case .runSkill(let call): return Writer.needsRecipient(call) ? .runsNow : verdict(skill: call.name, catalog: catalog)
         case .runChain(let chain): return chain.steps.first.map { verdict(skill: $0.skill, catalog: catalog) } ?? .waits
-        case .runCommand, .tell, .nothing: return .waits
+        case .runCommand, .tell, .nothing, .notSupported: return .waits
         }
     }
 }

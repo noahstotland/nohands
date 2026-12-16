@@ -1,6 +1,8 @@
 import Foundation
 
-public enum IntentBackend: String, Codable, Sendable, CaseIterable { case auto, claude, local, off }
+/// `auto`: the local model first, Claude only for what it cannot do (plan L6). `claudeFirst`: what `auto` meant before
+/// L6, Claude for every request when a key is set, else the local model.
+public enum IntentBackend: String, Codable, Sendable, CaseIterable { case auto, claudeFirst, claude, local, off }
 public enum EffectiveBackend: Equatable, Sendable { case claude, local, off }
 /// Where the Anthropic key in effect came from; only for the menu line, never the key itself.
 public enum KeySource: Sendable, Equatable { case file, environment }
@@ -166,6 +168,9 @@ public struct AppConfig: Codable, Equatable, Sendable {
     /// Short tasks (L8): when the local router finds no skill, the local model may choose one of the front app's menu
     /// items or named controls, up to three checked steps. Off, such a request is only "not supported".
     public var shortTasks: Bool = true
+    /// While Claude runs a task, what skills read from private context (threads, mail, contacts, calendar, clipboard)
+    /// and memory stay on the Mac, and writing and answers from them run on the local model (plan L6, decision D5).
+    public var privateCompose: Bool = false
     /// The conversation loop sends a downscaled picture of the focused window with each step's screen (NH-206).
     public var taskScreenshots: Bool = true
     /// Record each command in the command log (NH-156). Off, nothing new is recorded; existing entries stay until cleared.
@@ -218,7 +223,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         case localLlmDeadlineMs, localMaxObservedElements
         case desktopHarness, agentDesktopPath, agentDesktopTimeoutMs, agentDesktopSnapshotMs, agentDesktopHeadedFallback, agentDesktopTrace
         case echoCancellation, speakFeedback, speakAnswers, readDrafts, attentionWord, visionFallback, vocabulary, macros, followUpWindowMs, routeMemory, routeReplay, commandLog, correctionLog, messagesDatabase, recentMemory, autoPacks, submitPacks
-        case confirmDone, taskLoop, agentHarness, taskScreenshots, localTasks, shortTasks
+        case confirmDone, taskLoop, agentHarness, taskScreenshots, localTasks, shortTasks, privateCompose
         case packRegistryURL, packRegistryKey
         case partialTranscripts, shortPauseMs, endOfTurnModel
         case speakerThreshold, speakerShortThreshold, speakerConfidentThreshold
@@ -322,6 +327,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         // Lenient: a missing key, an unknown string or a non-string is `router`.
         d.localTasks = ((try? c.decodeIfPresent(String.self, forKey: .localTasks)) ?? nil).flatMap(LocalTasks.init(rawValue:)) ?? .router
         d.shortTasks = ((try? c.decodeIfPresent(Bool.self, forKey: .shortTasks)) ?? nil) ?? true
+        d.privateCompose = ((try? c.decodeIfPresent(Bool.self, forKey: .privateCompose)) ?? nil) ?? false
         // Lenient: a `vocabulary` that is not a list is ignored and counted as one skipped entry; each bad entry is skipped inside `Vocabulary`.
         if c.contains(.vocabulary) {
             d.vocabulary = (try? c.decode(Vocabulary.self, forKey: .vocabulary)) ?? Vocabulary(skipped: 1)
@@ -428,10 +434,13 @@ public struct AppConfig: Codable, Equatable, Sendable {
 
     public var acousticMargins: AcousticMargins { AcousticMargins(transcript: acousticMargin, runnerUp: acousticRunnerUpMargin) }
 
+    /// The backend a request the grammar did not match goes to first. `auto` is always the local model: Claude gets
+    /// only what it cannot do, through `ClaudeHandoff`.
     public var effectiveBackend: EffectiveBackend {
         let hasKey = !(anthropicAPIKey ?? "").isEmpty
         switch intentBackend {
-        case .auto: return hasKey && !claudeCapped ? .claude : .local
+        case .auto: return .local
+        case .claudeFirst: return hasKey && !claudeCapped ? .claude : .local
         case .claude: return hasKey ? .claude : .off
         case .local: return .local
         case .off: return .off

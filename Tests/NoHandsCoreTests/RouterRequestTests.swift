@@ -18,7 +18,7 @@ private func answer(_ json: String, offered: [String] = ["new tab"]) throws -> R
          .tell("say who it's for")),                                    // never a guessed recipient
         (#"{"route":"write_only","fields":{"body":"thanks","wording":"literal"}}"#, .write(body: "thanks", wording: "literal", call: nil)),
         (#"{"route":"command","command":"new tab"}"#, .runCommand("new tab")),
-        (#"{"route":"not_supported","reason":"no skill deletes mail"}"#, .tell(RouterStep.notSupportedLine)),
+        (#"{"route":"not_supported","reason":"no skill deletes mail"}"#, .notSupported),
         (#"{"route":"ignore"}"#, .nothing),
         // A chain (L4): the router only says so, a second call plans it; a planned chain with a gap asks for it.
         (#"{"route":"chain"}"#, .planChain),
