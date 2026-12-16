@@ -6,6 +6,7 @@ extension SkillRegistry {
         SkillRegistry([
             MessagesSend(),
             MessagesOpenThread(),
+            ContactsFind(),
         ])
     }
 }

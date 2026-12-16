@@ -14,7 +14,32 @@ public struct SkillTurn: Equatable, Codable, Sendable {
 public struct SkillCandidate: Equatable, Codable, Sendable {
     public var id: String
     public var label: String
-    public init(id: String, label: String) { self.id = id; self.label = label }
+    /// Where a person can be reached (a contact's phone numbers and email addresses), for the step that sends. Never
+    /// in a prompt.
+    public var handles: [SkillHandle]
+    /// How well the user's words matched, 0 to 100 (`ContactMatch`); nil when the skill does not match words.
+    public var score: Int?
+    public init(id: String, label: String, handles: [SkillHandle] = [], score: Int? = nil) {
+        self.id = id; self.label = label; self.handles = handles; self.score = score
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        label = try c.decode(String.self, forKey: .label)
+        handles = try c.decodeIfPresent([SkillHandle].self, forKey: .handles) ?? []
+        score = try c.decodeIfPresent(Int.self, forKey: .score)
+    }
+}
+
+/// One way to reach a person: a phone number or an email address, with its label as Contacts shows it ("mobile",
+/// "work"). Messages takes either (a phone number or an iMessage address); Mail takes an email address.
+public struct SkillHandle: Equatable, Codable, Sendable {
+    public enum Kind: String, Codable, Sendable { case phone, email }
+    public var kind: Kind
+    public var value: String
+    public var label: String?
+    public init(_ kind: Kind, _ value: String, label: String? = nil) { self.kind = kind; self.value = value; self.label = label }
 }
 
 /// Data a skill returns for the next step (L3, L4) or an answer (C6).
