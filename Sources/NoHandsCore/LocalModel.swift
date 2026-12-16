@@ -89,3 +89,34 @@ public enum WarmPolicy {
         return last.duration(to: now) >= interval
     }
 }
+
+/// Logic behind the Model submenu's "Local model" list (NH-405): the models the local server has, as menu rows.
+public enum LocalModelPicker {
+    public struct Row: Equatable, Sendable {
+        /// What choosing the row writes to `localModel`; nil for a row that only informs.
+        public let model: String?
+        public let title: String
+        public let checked: Bool
+    }
+
+    /// The models NoHands was measured on: the RAM defaults (`AppConfig.defaultLocalModel`) and the earlier default.
+    public static let tested = ["qwen3.5:9b", "qwen3.5:9b-q4_K_M", "qwen2.5:3b-instruct"] + LocalModelChoice.earlierDefaults
+
+    /// `names` is what the server lists (nil when it is not running). Tested models first in `tested` order, the rest
+    /// by name and marked untested; embedding models are left out; `current` is checked (`api.lists` matching).
+    public static func rows(names: Set<String>?, current: String, api: LocalAPI) -> [Row] {
+        guard let names else { return [Row(model: nil, title: "Local server not running", checked: false)] }
+        let chat = names.filter { !$0.lowercased().contains("embed") }
+        let known = tested.filter(chat.contains)
+        let others = chat.subtracting(known).sorted()
+        let rows = (known + others).map { name in
+            Row(model: name, title: known.contains(name) ? name : name + " (untested)", checked: api.lists(current, in: [name]))
+        }
+        return rows.isEmpty ? [Row(model: nil, title: "No models on the local server", checked: false)] : rows
+    }
+
+    /// `existing` (nil means no file, treated as `{}`) with `localModel` set to `model` and nothing else changed.
+    public static func merged(existing: Data?, model: String) throws -> Data {
+        try ConfigPatch.merged(existing: existing, key: "localModel", value: model)
+    }
+}

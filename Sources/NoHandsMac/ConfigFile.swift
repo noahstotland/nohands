@@ -55,6 +55,11 @@ public enum ConfigFile {
         try save(at: url, keepMode: true) { try BackendMenu.merged(existing: $0, choice: choice) }
     }
 
+    /// Sets `localModel` (NH-405) the same way, every other key kept.
+    public static func saveLocalModel(_ model: String, at url: URL) throws {
+        try save(at: url, keepMode: true) { try LocalModelPicker.merged(existing: $0, model: model) }
+    }
+
     /// Sets `speakFeedback` in the file at `url`, keeping every other key (see `SpeakMenu.merged`). Same steps and
     /// refusals as `saveIntentBackend`.
     public static func saveSpeakFeedback(_ level: SpeakLevel, at url: URL) throws {
