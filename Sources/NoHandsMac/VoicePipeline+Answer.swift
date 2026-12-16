@@ -10,10 +10,19 @@ extension VoicePipeline {
     /// took the result (then the panel, not the row, speaks).
     func runRoutedSkill(_ routed: SkillCall, said: String, row: Int, text: String) async -> (PromptStatus, answered: Bool) {
         var call = routed
-        // A read names a person as spoken: the contact's own name reads the right thread (C2's rule, no guessing).
-        // L3: use the writer's recipient step once it lands, so reads and sends share one resolution.
-        if let lookup = AnswerQuestion.contactLookup(for: call) {
-            call = AnswerQuestion.resolvedRead(call, found: await executor.skills.run(lookup, consent: nil))
+        // A read names a person as spoken: the contact's own name reads the right thread. The same recipient step as a
+        // send, so an ambiguous name asks the same question. Nothing found (or no Contacts grant) keeps the words: the
+        // thread reader still checks the open thread's title against them.
+        if let (words, service) = AnswerQuestion.readRecipient(for: call) {
+            let step = RecipientStep(skills: executor.skills, memory: memory, ask: { [weak self] line in await self?.askUser(line) },
+                                     onProgress: { [weak self] line in self?.overlay.report(row, text: text, status: .running(line)) })
+            switch await step.resolve(words: words, service: service, contactOnly: true) {
+            case .resolved(let r): call = AnswerQuestion.resolvedRead(call, r)
+            case .notFound: break
+            case .failed(let line): return (.failed(line), false)
+            case .cancelled: return (.done(PipelineText.cancelled), false)
+            case .stopped: return (.stopped(PipelineText.stopped), false)
+            }
         }
         if Task.isCancelled { return (.stopped(PipelineText.stopped), false) }
         let result = await executor.skills.run(call, consent: skillConsent, said: said)

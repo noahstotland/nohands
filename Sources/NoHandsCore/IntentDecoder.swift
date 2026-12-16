@@ -269,7 +269,7 @@ public enum IntentDecoder {
             case .invalid: return nil
             }
         case (.absent, .value(let k), .absent):
-            return FileKind(rawValue: k.lowercased()).flatMap { $0 == .folder ? nil : .recent($0) }
+            return FileKind(rawValue: k.lowercased()).flatMap { $0 == .folder || $0 == .any ? nil : .recent($0) }
         default: return nil
         }
     }

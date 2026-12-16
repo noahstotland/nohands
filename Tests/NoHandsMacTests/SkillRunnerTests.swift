@@ -135,3 +135,13 @@ private func call(_ json: String) -> SkillCall {
         if !runs { #expect(consent.asked.isEmpty, "\(name)") }
     }
 }
+
+/// A bench run with no sink settings writes only to the default scratch containers, never the user's own.
+@MainActor @Test func aBenchRunWithNoSinkSettingsUsesTheScratchNames() {
+    let registry = SkillRegistry.bench(sinks: nil)
+    let calls = [#"{"skill":"calendar.create","fields":{"title":"lunch"}}"#, #"{"skill":"reminders.create","fields":{"title":"milk"}}"#,
+                 #"{"skill":"notes.create","fields":{"body":"hi","wording":"literal"}}"#].map(call)
+    for c in calls {
+        #expect(registry.executor(for: c.name)?.effect(of: c)?.container == SinkSettings.defaultScratch, "\(c.name)")
+    }
+}

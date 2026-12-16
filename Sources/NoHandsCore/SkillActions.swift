@@ -93,6 +93,8 @@ public enum SkillActions {
         }
         if kind != "folder", let parsed = CommandGrammar.parseOpenFile(tokens), case .openFile(let request)? = parsed.first,
            parsed.count == 1 {
+            // `any` widens a plain name to folders too; a kind the words said ("the budget spreadsheet") stays.
+            if kind == "any", case .named(let n, .file) = request { return .named(n, kind: .any) }
             return request
         }
         // Dots kept: "notes.txt" is a name, not two words.
@@ -101,7 +103,7 @@ public enum SkillActions {
         if kind == "folder", words.last == "folder", words.count > 1 { words.removeLast() }
         let joined = words.joined(separator: " ")
         guard FileRequest.isValidName(joined) else { return nil }
-        return .named(joined, kind: kind == "folder" ? .folder : kind == "document" ? .document : .file)
+        return .named(joined, kind: kind == "folder" ? .folder : kind == "document" ? .document : kind == "any" ? .any : .file)
     }
 
     /// A site as the router writes it ("the new york times website", "weather dot com") as `WebAddress` reads it.

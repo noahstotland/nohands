@@ -148,7 +148,11 @@ public enum IrreversibleGuard {
         let goalWords = goalVerbs(goal)
         var asked: [String] = []
         var walk = Walk(labels: labels, overlay: overlay, pointer: cursor, app: shortcuts?.app)
-        for action in actions {
+        for step in actions {
+            // An adapted skill is judged as the action it runs: `app.open` Messages brings Messages forward as
+            // `open_app` does, so a Return typed after it is asked about. Other skills pass `SkillGuard` instead.
+            var action = step
+            if case .skill(let call) = step, case .success(let adapted)? = SkillActions.adapt(call) { action = adapted }
             if case .menuItem(let path, _) = action, MenuMatch.leaf(of: path) == nil {
                 if !asked.contains(unnamedMenuItem) { asked.append(unnamedMenuItem) }
                 continue

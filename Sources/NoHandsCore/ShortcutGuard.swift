@@ -19,6 +19,12 @@ public enum ShortcutGuard {
     /// `close_app` quits: it needs a quit word or a close word.
     private static let closeAppWords: Set<String> = allowWords[.w]!.union(allowWords[.q]!)
 
+    /// The line for an `app.quit` the request did not ask for in words.
+    static func quitWordsLine(_ app: String?) -> String {
+        let name = SkillActions.clean(app)
+        return name.isEmpty ? "not quitting: say quit and the app's name" : "not quitting \(name): say quit \(name)"
+    }
+
     /// Whether the goal has a close word (the list command-w uses); `TabGuard` closes tabs on the same words.
     static func allowsClose(goal: String) -> Bool {
         !allowWords[.w]!.isDisjoint(with: IrreversibleGuard.goalVerbs(goal))
@@ -48,8 +54,12 @@ public enum ShortcutGuard {
                 }
                 if let why = menuTitleBlocked(name, words: words) { return why }
             case .skill(let call):
-                // An adapted skill is judged as the action it runs (`app.quit` as `close_app`).
-                if case .success(let adapted)? = SkillActions.adapt(call), let why = blocked([adapted], goal: goal) { return why }
+                // An adapted skill is judged as the action it runs (`app.quit` as `close_app`). The router picks
+                // `app.quit` for words like "get out of Keynote", which may as well mean leave the slideshow: the quit
+                // word stays required, and the line says what to say.
+                if case .success(let adapted)? = SkillActions.adapt(call), let why = blocked([adapted], goal: goal) {
+                    return call.name == "app.quit" ? quitWordsLine(call.text("app")) : why
+                }
             default:
                 continue
             }

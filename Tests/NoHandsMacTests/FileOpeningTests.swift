@@ -60,3 +60,12 @@ private func file(_ name: String, in dir: String = "Documents") -> FileHit { Fil
     #expect(x.takeReadings() == ["opened a file"])
     #expect(files.queries == [FileQuery(words: ["plan"], kind: .pdf)])
 }
+
+/// Spotlight's kind limit: `file` leaves folders out, `folder` keeps only folders, `any` (`files.open` kind any) both.
+@MainActor @Test func aKindLimitsWhatSpotlightFindsAndAnyFindsFoldersToo() {
+    let rows: [(FileKind, excludesFolders: Bool, onlyFolders: Bool)] = [(.file, true, false), (.folder, false, true), (.any, false, false)]
+    for (kind, excludes, only) in rows {
+        let format = SpotlightFileSource.predicate(FileQuery(words: ["invoices"], kind: kind)).predicateFormat
+        #expect(format.contains("NOT") == excludes && format.contains("public.folder") == (excludes || only), "\(kind)")
+    }
+}

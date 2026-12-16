@@ -71,9 +71,7 @@ public struct MailReplyContext: ReplyContextSource {
     public static let writingLine = "writing…"
     public static let needsModelLine = "writing needs a model: set up the local model or add a Claude key"
     public static let writeFailedLine = "couldn't write that: say it again"
-    public static let noAnswerLine = "no answer: say it again"
-    /// Questions asked about one recipient before giving up.
-    static let maxQuestions = 3
+    public static let noAnswerLine = RecipientStep.noAnswerLine
 
     let skills: SkillRunner
     let card: any DraftWriting
@@ -151,85 +149,17 @@ public struct MailReplyContext: ReplyContextSource {
 
     private enum Resolved { case resolved(ResolvedRecipient), failed(String), stopped }
 
-    /// The spoken recipient to one contact and one handle: a handle said aloud needs no lookup; otherwise
-    /// `contacts.find`, then `RecipientResolution`. A question goes to the user; never a contact they did not name.
+    /// The spoken recipient to one contact and one handle, through `RecipientStep` (the one recipient step reads use too).
     private func resolve(_ call: SkillCall) async -> Resolved {
         guard let service = RecipientService(skill: call.name) else { return .failed(SkillRunner.unavailableLine) }
-        let words = call.text("recipient") ?? ""
-        var outcome = RecipientResolution.resolve(words: words, candidates: [], service: service)
-        if case .notFound = outcome, !words.trimmingCharacters(in: .whitespaces).isEmpty {
-            switch await find(words, service: service) {
-            case .resolved(let next): outcome = next
-            case .failed(let line): return .failed(line)
-            case .stopped: return .stopped
-            }
-        }
-        var asked = 0
-        // "my boss" that no contact or memory matches: ask who, and keep the answer (plan S9).
-        var relation: String?
-        if case .notFound = outcome, memory != nil, let r = MemoryOffer.relation(words) {
-            asked += 1
-            let question = MemoryOffer.question(r)
-            onProgress(question)
-            let answer = await ask(question)
-            if Task.isCancelled { return .stopped }
-            guard let answer, !StopWords.isStop(answer) else { return .failed(Self.noAnswerLine) }
-            relation = r
-            switch await find(answer, service: service) {
-            case .resolved(let next): outcome = next
-            case .failed(let line): return .failed(line)
-            case .stopped: return .stopped
-            }
-        }
-        var chose = false
-        while true {
-            switch outcome {
-            case .resolved(let r):
-                if let name = r.contact?.label {
-                    if let relation, let edit = MemoryOffer.answered(relation, name: name), let line = memory?.keep(edit) {
-                        onProgress(line)
-                    } else if chose {
-                        memory?.offer(MemoryOffer.choice(said: words, name: name))
-                    }
-                }
-                return .resolved(r)
-            case .notFound(let line): return .failed(line)
-            case .ask(let question):
-                // A choice among contacts (not among one contact's handles) may be kept with "remember that".
-                if question.options.count == 1 || Set(question.options.map(\.id)).count > 1 { chose = true }
-                var reply: RecipientQuestion.Reply = .retry
-                while case .retry = reply {
-                    guard asked < Self.maxQuestions else { return .failed(Self.noAnswerLine) }
-                    asked += 1
-                    onProgress(question.line)
-                    let answer = await ask(question.line)
-                    if Task.isCancelled { return .stopped }
-                    guard let answer else { return .failed(Self.noAnswerLine) }
-                    reply = question.reply(answer)
-                }
-                switch reply {
-                case .outcome(let next): outcome = next
-                case .cancel, .retry: return .failed(SkillRunner.notSentLine)
-                }
-            }
+        let step = RecipientStep(skills: skills, memory: memory, ask: ask, onProgress: { [weak self] in self?.onProgress($0) })
+        switch await step.resolve(words: call.text("recipient") ?? "", service: service) {
+        case .resolved(let r): return .resolved(r)
+        case .notFound(let line), .failed(let line): return .failed(line)
+        case .cancelled: return .failed(SkillRunner.notSentLine)
+        case .stopped: return .stopped
         }
     }
-
-    /// `contacts.find` for `words`, then `RecipientResolution` over what it found.
-    private func find(_ words: String, service: RecipientService) async -> Found {
-        onProgress(Writer.findingLine(words))
-        let found = await skills.run(Writer.findContact(words), consent: nil)
-        if Task.isCancelled { return .stopped }
-        let candidates: [SkillCandidate]
-        switch found {
-        case .value(.candidates(let c), _), .needsChoice(_, let c): candidates = c
-        case .failed(let line): return line == ActionExecutor.cancelled ? .stopped : .failed(line)
-        case .done, .value: candidates = []
-        }
-        return .resolved(RecipientResolution.resolve(words: words, candidates: candidates, service: service))
-    }
-
-    private enum Found { case resolved(RecipientOutcome), failed(String), stopped }
 
     // MARK: Writing
 

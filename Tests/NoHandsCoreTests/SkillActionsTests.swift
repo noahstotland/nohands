@@ -35,6 +35,7 @@ private func decoded(_ o: [String: Any]) -> Action? {
         (call("clipboard.set", ["text": "meeting id 445 221"]), decoded(["kind": "clipboard_set", "value": "meeting id 445 221"])),
         (call("app.open", ["app": "spotify"]), grammar("open spotify")?.first),
         (call("app.quit", ["app": "zoom"]), decoded(["kind": "close_app", "app_name": "zoom"])),
+        (call("files.open", ["name": "the invoices", "kind": "any"]), decoded(["kind": "open_file", "text": "invoices", "option": "any"])),
     ]
     for (c, want) in rows {
         let got = try? SkillActions.adapt(c)?.get()
@@ -59,7 +60,8 @@ private func decoded(_ o: [String: Any]) -> Action? {
     for goal in ["quit zoom", "close slack completely", "get out of keynote", "don't quit zoom", "open zoom", "zoom"] {
         let asAction = ShortcutGuard.blocked([.closeApp("zoom")], goal: goal)
         let asSkill = ShortcutGuard.blocked([.skill(call("app.quit", ["app": "zoom"]))], goal: goal)
-        #expect(asAction == asSkill, "\(goal)")
+        // Blocked in both forms; the skill's line says what to say instead.
+        #expect((asAction == nil) == (asSkill == nil) && (asSkill == nil || asSkill == "not quitting zoom: say quit zoom"), "\(goal)")
     }
     #expect(ShortcutGuard.blocked([.skill(call("app.quit", ["app": "zoom"]))], goal: "open zoom") != nil)
     #expect(SkillActions.adapt(call("browser.search", ["query": "x", "site": "my blog"])) == .failure(.unknownSite("my blog")))

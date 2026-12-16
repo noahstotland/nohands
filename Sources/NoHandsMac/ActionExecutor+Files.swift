@@ -33,7 +33,7 @@ extension ActionExecutor {
             case 0:
                 if let refusal { return refusal }
                 guard fileContext != .model else { return "no file matched" }
-                return "no \(kind == .folder ? "folder" : "file") called \"\(name)\""
+                return "no \(kind == .folder ? "folder" : kind == .any ? "file or folder" : "file") called \"\(name)\""
             case 1:
                 return await open(allowed[0])
             default:
