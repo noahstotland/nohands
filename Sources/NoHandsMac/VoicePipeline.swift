@@ -61,6 +61,8 @@ import NoHandsCore
         var source: EntrySource = .speech
         /// The speculative router call on these same words (plan P1), for `runRouted` to use; cancelled otherwise.
         var flight: SpeculativeFlight?
+        /// "dry run …" (NH-393): the model's first choice is shown, and nothing runs.
+        var dryRun = false
     }
 
     let config: AppConfig
@@ -1265,7 +1267,7 @@ import NoHandsCore
             } else {
                 hold(job)
             }
-        } else if let runner, runner.acceptsSteering,
+        } else if let runner, runner.acceptsSteering, DryRun.strip(job.transcript, attention: attention) == nil,
                   case let verdict = Steering.classify(job.transcript, state: .init(mode: modeMachine.mode, conversation: true),
                                                        attention: attention),
                   verdict == .append || verdict == .cancelAndAppend {
@@ -1378,14 +1380,16 @@ import NoHandsCore
         let modeBefore = modeMachine.mode
         // Typed text is a request in every mode (plan U1): it takes command mode's rules below.
         let asCommand = modeBefore == .command || !job.source.dictationTypesIt
+        let dryRest = asCommand ? DryRun.strip(text, attention: attention) : nil
         // Edits that name words in the field, and rewrites of the selection, need to know a text field has focus; any
         // other phrase never asks. Dictation types rewrite phrases as words, so only command mode asks for those.
         var textFocused = false
-        if ModeMachine.namesTextEdit(text, attention: attention)
-            || (asCommand && ModeMachine.namesRewrite(text, attention: attention)) {
+        if ModeMachine.namesTextEdit(dryRest ?? text, attention: attention)
+            || (asCommand && ModeMachine.namesRewrite(dryRest ?? text, attention: attention)) {
             let ax = self.ax
             textFocused = await Task.detached { ax.isTextFocused() }.value
         }
+        if let dryRest { return dryRun(job, rest: dryRest, textFocused: textFocused) }
         var routing = job.source.dictationTypesIt
             ? modeMachine.route(text, frontmost: frontmostBundleID(), textFocused: textFocused)
             : modeMachine.routeTyped(text, frontmost: frontmostBundleID(), textFocused: textFocused)
@@ -1540,6 +1544,50 @@ import NoHandsCore
         return nil
     }
 
+    /// "dry run <command>" (NH-393): what `rest` would do goes on the row, and nothing runs. The grammar routes it on a
+    /// copy of the mode machine, so a mode phrase switches nothing; a request for the model becomes a dry-run task,
+    /// which asks for the first choice only (`runRouted`).
+    private func dryRun(_ job: Job, rest: String, textFocused: Bool) -> PendingTask? {
+        var machine = modeMachine
+        let routing: Routing = rest.isEmpty ? .ignore(reason: "dry run")
+            : job.source.dictationTypesIt ? machine.route(rest, frontmost: frontmostBundleID(), textFocused: textFocused)
+            : machine.routeTyped(rest, frontmost: frontmostBundleID(), textFocused: textFocused)
+        var said = rest
+        if case .addressed(let words) = attention.check(rest) { said = words }
+        let phrase = nearMiss(rest, textFocused: textFocused) ?? CommandGrammar.normalize(said).joined(separator: " ")
+        let status: PromptStatus
+        switch routing {
+        case .execute(let actions):
+            // Outline what a numbered label points at, when the numbers are up; a named element is not looked up.
+            if case .labels(let shown) = overlay.state, let outliner = overlay as? any TargetOutlining {
+                for n in LabelUse.numbers(actions, overlay: overlay.state).sorted() { if let e = shown[n] { outliner.outline(e.frame) } }
+            }
+            status = .done(PipelineText.would(phrase))
+        case .macro(let macro): status = .done(PipelineText.would("run \(macro.name)"))
+        case .confirm(let held): status = .done(PipelineText.would("\(held.phrase), after a yes"))
+        case .memory, .forgetRoutes: status = .done(PipelineText.would(phrase))
+        case .reject(let message): status = .failed(message)
+        case .ignore: status = .ignored(rest.isEmpty ? PipelineText.dryRunEmpty : "")
+        case .resolveWithLLM(let goal):
+            guard runner != nil else { status = .ignored(noResolverHint()); break }
+            overlay.report(job.id, text: job.transcript, status: .heard)
+            return PendingTask(id: job.id, goal: goal, transcript: job.transcript, trace: job.trace, dryRun: true)
+        }
+        showDryRun(id: job.id, text: job.transcript, trace: job.trace, status: status,
+                   detail: PipelineText.summary(routing, detailed: true))
+        return nil
+    }
+
+    /// A dry run's row, spoken line and log line. It ran nothing, so it is not in the command log or History.
+    private func showDryRun(id: Int, text: String, trace: LatencyTrace, status: PromptStatus, detail: String) {
+        overlay.report(id, text: text, status: status)
+        say(.status(status, carriesPrivateText: true), kind: "status", row: id)
+        var trace = trace
+        trace.actionsDone = .now
+        PipelineLog.utterance(trace: trace, transcript: text, outcome: "dry run", detail: "dry run(\(detail))")
+        publishStatus()
+    }
+
     /// Runs `first` in `activeTask`, then the held job (if any) inside the same task so it stays serialized; a held
     /// job that routes to the LLM runs as the next task.
     private func startTask(_ first: PendingTask) {
@@ -1564,6 +1612,10 @@ import NoHandsCore
                 } else if let runner, pending.misread == nil,
                           LoopChooser.useRouter(runner.config.localTasks, backend: runner.config.effectiveBackend) {
                     next = await runRouted(pending, config: runner.config)
+                } else if pending.dryRun {
+                    // The task loop chooses each step from the screen it acts on: nothing to show short of running it.
+                    showDryRun(id: pending.id, text: pending.transcript, trace: pending.trace,
+                               status: .done(PipelineText.would("start a task")), detail: "task")
                 } else if let runner {
                     await runTask(pending, runner: runner, pausable: true)
                 } else { break }
@@ -2050,9 +2102,11 @@ import NoHandsCore
         var config = config
         var said = text
         if case .addressed(let rest) = attention.check(text) { said = rest }
+        if pending.dryRun { said = DryRun.strip(said) ?? said }
         // A route compiled from a task finished before, on Claude or locally, replays here with no model (plan L9).
         // Only now, after the end of speech: a speculative start (P1) runs the router call alone, never a replay.
-        if pending.misread == nil, TeachRequest.topic(said) == nil, let runner {
+        // A dry run skips it and shows the router's choice.
+        if pending.misread == nil, !pending.dryRun, TeachRequest.topic(said) == nil, let runner {
             switch await replayRoute(pending, goal: said, runner: runner) {
             case .ended: return nil
             // It stopped short and acted: a hand-off from here must not replay the same route again.
@@ -2110,6 +2164,15 @@ import NoHandsCore
         if !canExecute {
             finishRouted(pending, status: .stopped(PipelineText.stopped), kind: "stopped", began: began, clock: clock)
             return nil
+        }
+        // A dry run stops at the router's choice. A short task chooses from the screen as it acts, so it only says so.
+        if pending.dryRun {
+            var line = PipelineText.would(RouterStep.from(result))
+            if case .notSupported = result, config.shortTasks, ShortTaskGate.mayTry(said) { line = PipelineText.would("try the app's menus") }
+            if let line {
+                showDryRun(id: id, text: text, trace: pending.trace, status: .done(line), detail: "router")
+                return nil
+            }
         }
         // No skill fits: the front app's own menus and controls may (L8), unless the request must never be guessed at.
         if case .notSupported = result, config.shortTasks, ShortTaskGate.mayTry(said), let runner {
@@ -2239,6 +2302,7 @@ import NoHandsCore
             return .failed(line)
         case .claude(let claude):
             guard canExecute else { return .stopped(PipelineText.stopped) }
+            if pending.dryRun { return .done(PipelineText.would("hand it to Claude")) }
             guard let resolver = handoffResolver(config), let local = runner else { return .failed(ClaudeHandoff.localOnlyLine) }
             let handoff = TaskRunner(config: claude, resolver: resolver, executor: executor,
                                      observer: local.observer.capped(claude.observedElementCap), overlay: overlay, harness: harness,

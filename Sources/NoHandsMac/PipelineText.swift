@@ -31,6 +31,23 @@ public enum PipelineText {
     public static let noYes = "no yes in 30 s"
     /// The row while a fixed phrase waits for its spoken yes.
     public static func sayYes(to phrase: String) -> String { "say yes to \(phrase)" }
+    /// A dry run's row (NH-393): what the words would do; nothing ran.
+    public static func would(_ what: String) -> String { "would: \(what)" }
+    public static let dryRunEmpty = "dry run: say a command after it"
+
+    /// A dry run of the router's choice; nil for a choice that runs nothing anyway (a line, nothing) or hands off.
+    public static func would(_ step: RouterStep) -> String? {
+        func skill(_ name: String) -> String {
+            SkillCatalog.named(name)?.about.split(separator: ",").first.map(String.init) ?? name
+        }
+        switch step {
+        case .runSkill(let call): return would(skill(call.name))
+        case .runCommand(let phrase): return would(phrase)
+        case .write(_, _, let call): return would(call.map { "write it, then " + skill($0.name) } ?? "write it into the field")
+        case .runChain(let chain): return would(chain.steps.map { skill($0.skill) }.joined(separator: ", then "))
+        case .notSupported, .planChain, .tell, .nothing: return nil
+        }
+    }
 
     /// The finish HUD for a task.
     public static func hud(for outcome: TaskOutcome) -> String {
