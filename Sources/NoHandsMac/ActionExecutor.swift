@@ -191,6 +191,13 @@ extension OverlayController: OverlayPresenting {
     /// Set by the task loop for a model step: a press whose live title holds a guarded verb the goal did not name and
     /// the user did not confirm fails the step (`pressRefusal`). Nil for spoken commands, macros and packs.
     public var pressGuard: PressGuard?
+    /// Every `.skill` action runs through this, behind `SkillGuard` (plan S1).
+    public let skills: SkillRunner
+    /// Who answers a skill's spoken yes or draft: set by the task loop around a step, like `pressGuard`. Nil (a spoken
+    /// command, a macro) refuses a skill that needs one.
+    public weak var skillConsent: (any SkillConsent)?
+    /// Each skill run since the last `takeSkillResults()`, in order: what L3 and L4 feed into the next call.
+    public private(set) var skillResults: [(skill: String, result: SkillResult)] = []
     public var onModeChange: ((Mode) -> Void)?
     /// Called when `.setSpokenFeedback` runs.
     public var onSpokenFeedbackChange: ((SpeakLevel) -> Void)?
@@ -269,7 +276,8 @@ extension OverlayController: OverlayPresenting {
                 fullScreenSettle: Duration = .milliseconds(800), system: any SystemControlling = MacSystemControl(),
                 files: any FileSource = SpotlightFileSource(), fileOpener: any FileOpening = WorkspaceFileOpener(),
                 hardware: (any HardwareInputReading)? = nil, labelWalker: (any ElementProviding)? = nil,
-                watcher: (any ScreenWatching)? = nil) {
+                watcher: (any ScreenWatching)? = nil, skills: SkillRunner? = nil) {
+        self.skills = skills ?? SkillRunner()
         self.watcher = watcher
         self.hardware = hardware
         self.labelWalker = labelWalker
@@ -305,8 +313,25 @@ extension OverlayController: OverlayPresenting {
         return found
     }
 
+    public func takeSkillResults() -> [(skill: String, result: SkillResult)] {
+        defer { skillResults = [] }
+        return skillResults
+    }
+
     /// A result the model reads as it is ("opened a file"), with no label.
     func addResult(_ text: String) { readings.append(text) }
+
+    /// A skill's data as one reading for the task loop; `SkillResult.promptBlock` is the full form for later prompts.
+    static func readingText(_ data: SkillData, line: String) -> String {
+        let items: [String]
+        switch data {
+        case .text(let t): items = [t]
+        case .list(let l): items = l
+        case .candidates(let c): items = c.enumerated().map { "\($0 + 1). \($1.label)" }
+        case .turns(let t): items = t.map { "\($0.speaker): \($0.text)" }
+        }
+        return ([line] + items).joined(separator: " | ")
+    }
 
     func addReading(_ label: String, _ text: String) {
         // A label can come from the page (an element's title), so it can never spell the page reading's `page: `
@@ -690,6 +715,15 @@ extension OverlayController: OverlayPresenting {
                 hideStaleOverlay()
             case .ignore, .look:
                 break
+            case .skill(let call):
+                let result = await skills.run(call, consent: skillConsent)
+                skillResults.append((call.name, result))
+                switch result {
+                case .done: break
+                // Data for the task loop's next observation; the builder sanitizes every reading (`screenText`).
+                case .value(let data, let line): addReading(call.name, Self.readingText(data, line: line))
+                case .needsChoice(let line, _), .failed(let line): return line
+                }
             case .readPage:
                 if let failure = await readPage() { return failure }
             case .closeTab(let n):
