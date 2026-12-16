@@ -35,6 +35,8 @@ private func swiftFiles() -> [(path: String, text: String)] {
     #expect(mentioning(["URLSession"], in: files) == ["NoHandsMac/ClaudeConnectionCheck.swift", "NoHandsMac/OllamaClient.swift", "NoHandsMac/TextRewriter.swift",
                                                        "NoHandsMac/OllamaIntentResolver.swift", "NoHandsMac/IntentHTTP.swift", "NoHandsMac/ClaudeIntentResolver.swift",
                                                        "NoHandsMac/PackFetcher.swift",
+                                                       // One JSON prompt (router, writer, rubric) through the two sends above (NH-266).
+                                                       "NoHandsMac/PromptRunner.swift",
                                                        // The Setup Assistant's Ollama download, on a button click only (NH-237).
                                                        "NoHandsMac/OllamaInstaller.swift"], "URLSession users")
 }

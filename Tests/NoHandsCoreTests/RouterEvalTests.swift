@@ -90,6 +90,8 @@ private func object(_ json: String) -> [String: Any] {
         ("Your approach worries me.", ["missing disappointed"]),
         ("I'm disappointed with yourapproach", ["missing your approach or the way you"]),   // whole words only
         (long, ["29 words, limit 20"]),
+        ("Type: I'm disappointed with your approach.", [#"starts with the instruction "type""#]),
+        ("Tell Emily I'm disappointed with your approach", [#"starts with the instruction "tell emily""#]),
     ]
     for (text, want) in rows { #expect(ComposeChecks.failures(text, for: c) == want, "\(text)") }
     // Thread text cannot close its block and become instructions.

@@ -106,13 +106,17 @@ public enum ComposeChecks {
 
     public static func words(_ s: String) -> Int { s.split { $0.isWhitespace }.count }
 
-    /// Each failure as a short reason; empty when the message passes.
+    /// Each failure as a short reason; empty when the message passes. Besides the case's own phrases, a message that
+    /// starts with the user's instruction ("Type: …", "Ask Carlos whether…") fails: it would be sent as written.
     public static func failures(_ text: String, for c: ComposeCase) -> [String] {
         let padded = " " + RouterEval.normalize(text) + " "
         func has(_ phrase: String) -> Bool { padded.contains(" " + RouterEval.normalize(phrase) + " ") }
         var out: [String] = []
         for any in c.must where !any.contains(where: has) { out.append("missing \(any.joined(separator: " or "))") }
         for phrase in c.mustNot where has(phrase) { out.append("has \(phrase)") }
+        let name = RouterEval.normalize(c.recipient.split(separator: " ").first.map(String.init) ?? "")
+        let leaked = ["type", "write exactly", "dictate", "tell \(name)", "ask \(name)", "let \(name) know"]
+        if let cue = leaked.first(where: { padded.hasPrefix(" " + $0 + " ") }) { out.append("starts with the instruction \"\(cue)\"") }
         let limit = c.maxWords ?? defaultMaxWords(request: c.request)
         if words(text) > limit { out.append("\(words(text)) words, limit \(limit)") }
         return out
