@@ -6,9 +6,16 @@ import os
 
 /// What the system voice commands need beyond key presses. `MacSystemControl` is the real one; tests use a fake.
 public protocol SystemControlling: Sendable {
-    /// Opens Mission Control, or shows the desktop (`showDesktop`: Mission Control's own argument), whatever the user
-    /// has bound the shortcuts to. False when the app would not open.
-    func openMissionControl(showDesktop: Bool) async -> Bool
+    /// Opens Mission Control in `view` (its own argument), whatever the user has bound the shortcuts to. False when the
+    /// app would not open.
+    func openMissionControl(_ view: MissionControlView) async -> Bool
+    /// The pids of the apps command-tab lists (regular apps, NoHands left out), front to back: apps with a window on
+    /// screen in window order, then the rest (hidden, minimized, on another Space).
+    func appsFrontToBack() -> [Int32]
+    /// The pid of the app in front, nil when none.
+    func frontmostPID() -> Int32?
+    /// Brings the app forward (unhiding it) without asking it for a new window. False when it is gone or refused.
+    func bringForward(pid: Int32) -> Bool
     /// Whether the screenshot tool's own process (`screencaptureui`, the crosshair and window camera) is running.
     func isScreenCaptureUIRunning() -> Bool
     /// Presses the menu-bar clock, which opens Notification Center on macOS 14. False when no clock is found.
@@ -31,6 +38,14 @@ public protocol SystemControlling: Sendable {
     func listShortcuts() async -> String?
 }
 
+/// What Mission Control shows; the raw value is its launch argument.
+public enum MissionControlView: String, Sendable {
+    case all = ""
+    case desktop = "1"
+    /// App Exposé: the front app's windows.
+    case appWindows = "2"
+}
+
 public struct MacSystemControl: SystemControlling {
     public init() {}
 
@@ -39,16 +54,47 @@ public struct MacSystemControl: SystemControlling {
     /// The apps whose menu bar extras hold the clock: Control Center on macOS 14, SystemUIServer on older systems.
     private static let extraHosts = ["com.apple.controlcenter", "com.apple.systemuiserver"]
 
-    public func openMissionControl(showDesktop: Bool) async -> Bool {
+    public func openMissionControl(_ view: MissionControlView) async -> Bool {
         let config = NSWorkspace.OpenConfiguration()
         config.activates = false
-        if showDesktop { config.arguments = ["1"] }
+        if view != .all { config.arguments = [view.rawValue] }
         do {
             _ = try await NSWorkspace.shared.openApplication(at: Self.missionControl, configuration: config)
             return true
         } catch {
             return false
         }
+    }
+
+    public func appsFrontToBack() -> [Int32] {
+        let own = ProcessInfo.processInfo.processIdentifier
+        let apps = NSWorkspace.shared.runningApplications
+            .filter { $0.activationPolicy == .regular && !$0.isTerminated && $0.processIdentifier != own }
+        let listed = Set(apps.map(\.processIdentifier))
+        var order: [Int32] = []
+        // Owner pid and layer need no Screen Recording permission (only window titles do).
+        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+            as? [[String: Any]] ?? []
+        for window in windows where (window[kCGWindowLayer as String] as? Int) == 0 {
+            guard let pid = (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value,
+                  listed.contains(pid), !order.contains(pid) else { continue }
+            order.append(pid)
+        }
+        for app in apps where !order.contains(app.processIdentifier) { order.append(app.processIdentifier) }
+        return order
+    }
+
+    public func frontmostPID() -> Int32? { NSWorkspace.shared.frontmostApplication?.processIdentifier }
+
+    public func bringForward(pid: Int32) -> Bool {
+        guard let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated else { return false }
+        if app.isHidden { app.unhide() }
+        // Accessibility's frontmost flag works where activate() can be refused (cooperative activation), and unlike
+        // reopening the app it never makes a new window.
+        let element = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(element, 0.5)
+        if AXUIElementSetAttributeValue(element, kAXFrontmostAttribute as CFString, kCFBooleanTrue) == .success { return true }
+        return app.activate()
     }
 
     public func isScreenCaptureUIRunning() -> Bool {

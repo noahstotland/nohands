@@ -16,7 +16,12 @@ private final class FakeSystem: SystemControlling {
     init(warns: Bool? = nil, clock: Bool = true, opens: Bool = true, captureUI: Bool = true, before: Bool = false) {
         self.warns = warns; self.clock = clock; self.opens = opens; self.captureUI = captureUI; self.captureUIBefore = before
     }
-    func openMissionControl(showDesktop: Bool) async -> Bool { calls.withLock { $0.append(showDesktop ? "desktop" : "mission") }; return opens }
+    func openMissionControl(_ view: MissionControlView) async -> Bool {
+        calls.withLock { $0.append(["": "mission", "1": "desktop", "2": "windows"][view.rawValue]!) }; return opens
+    }
+    func appsFrontToBack() -> [Int32] { [] }
+    func frontmostPID() -> Int32? { nil }
+    func bringForward(pid: Int32) -> Bool { false }
     func isScreenCaptureUIRunning() -> Bool { looks.withLock { $0 += 1; return $0 == 1 ? captureUIBefore : captureUI } }
     func pressMenuBarClock() -> Bool { calls.withLock { $0.append("clock") }; return clock }
     func finderWarnsOnEmptyTrash() -> Bool? { warns }
@@ -44,7 +49,7 @@ private final class FakeSystem: SystemControlling {
         (.screenshot(.selection), [KeyChord(.four, [.command, .shift])], [], []),
         (.screenshot(.window), [KeyChord(.four, [.command, .shift]), KeyChord(.space)], [], []),
         (.space(.right), [], [KeyChord(.right, [.control])], []), (.space(.left), [], [KeyChord(.left, [.control])], []),
-        (.missionControl, [], [], ["mission"]), (.showDesktop, [], [], ["desktop"]), (.notificationCenter, [], [], ["clock"]),
+        (.missionControl, [], [], ["mission"]), (.showDesktop, [], [], ["desktop"]), (.appWindows, [], [], ["windows"]), (.notificationCenter, [], [], ["clock"]),
     ]
     for (command, chords, arrows, calls) in table {
         let fake = FakeSystem()
