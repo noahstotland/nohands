@@ -2,6 +2,7 @@ import Foundation
 import AppKit
 import ApplicationServices
 import Carbon.HIToolbox
+import CoreImage
 import CoreMedia
 import CoreVideo
 import ScreenCaptureKit
@@ -100,6 +101,8 @@ public final class LiveFrameStore<Pixels: Sendable>: Sendable {
 @MainActor public protocol LiveFrameCapturing: AnyObject {
     var store: LiveFrameStore<LivePixels> { get }
     var isRunning: Bool { get }
+    /// The display being captured while running.
+    var display: UInt32? { get }
     /// Starts capturing `display` (the main display when nil or gone). False when it could not start (no Screen
     /// Recording grant, no display, ScreenCaptureKit refused); the task goes on without live frames.
     func start(display: UInt32?) async -> Bool
@@ -115,13 +118,18 @@ public final class LiveFrameStore<Pixels: Sendable>: Sendable {
     private var generation = 0
     private var began: (wall: Double, cpu: Double)?
     public private(set) var isRunning = false
+    public private(set) var display: UInt32?
     /// Called with the cost line when a stream stops (the CLI prints it; the app logs it).
     public var onStop: ((String) -> Void)?
 
     public init() {}
 
+    /// Starting again on another display moves the stream there (the buffer starts empty).
     public func start(display: UInt32?) async -> Bool {
-        if isRunning { return true }
+        if isRunning {
+            if display == nil || display == self.display { return true }
+            stop()
+        }
         // Preflight never prompts; only the menu item asks for the grant.
         guard Permissions.screenRecordingGranted() else { return false }
         generation += 1
@@ -136,19 +144,24 @@ public final class LiveFrameStore<Pixels: Sendable>: Sendable {
                 try? await Task.sleep(for: .milliseconds(1000 / LiveViewPolicy.framesPerSecond))
             }
         }
-        let ok = await stream.start(display: display, store: store)
+        let started = await stream.start(display: display, store: store)
         if gen != generation {   // stopped while starting
             await stream.stop()
             return false
         }
-        if !ok { stop() }
-        return ok
+        guard let started else {
+            stop()
+            return false
+        }
+        self.display = started
+        return true
     }
 
     public func stop() {
         guard isRunning else { return }
         generation += 1
         isRunning = false
+        display = nil
         sampler?.cancel()
         sampler = nil
         let stats = store.close()
@@ -201,13 +214,14 @@ actor LiveStream {
     private var stream: SCStream?
     private var sink: FrameSink?
 
-    func start(display wanted: UInt32?, store: LiveFrameStore<LivePixels>) async -> Bool {
-        if stream != nil { return true }
+    /// The display it captures, or nil when it could not start.
+    func start(display wanted: UInt32?, store: LiveFrameStore<LivePixels>) async -> UInt32? {
+        if stream != nil { await stop() }
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
             let main = CGMainDisplayID()
             guard let display = content.displays.first(where: { $0.displayID == wanted })
-                    ?? content.displays.first(where: { $0.displayID == main }) ?? content.displays.first else { return false }
+                    ?? content.displays.first(where: { $0.displayID == main }) ?? content.displays.first else { return nil }
             // NoHands' own windows (HUD, badges, draft card) are left out of the frames.
             let own = content.applications.filter { $0.processID == ProcessInfo.processInfo.processIdentifier }
             let filter = SCContentFilter(display: display, excludingApplications: own, exceptingWindows: [])
@@ -230,10 +244,10 @@ actor LiveStream {
             }
             self.stream = stream
             self.sink = sink
-            return true
+            return display.displayID
         } catch {
             PipelineLog.warning("live view: capture did not start", detail: error.localizedDescription)
-            return false
+            return nil
         }
     }
 
@@ -294,5 +308,53 @@ final class FrameSink: NSObject, SCStreamOutput, SCStreamDelegate, Sendable {
         guard let luma = plane(0, bytesPerPixel: 1), let chroma = plane(1, bytesPerPixel: 2) else { return nil }
         return LiveViewFrame(display: display, at: at, width: CVPixelBufferGetWidth(pixels), height: CVPixelBufferGetHeight(pixels),
                              bytes: luma.count + chroma.count, pixels: LivePixels(luma: luma, chroma: chroma))
+    }
+}
+
+/// A live frame as the turn's JPEG (V2): pixels back into a pixel buffer, converted to RGB, badges drawn, encoded in
+/// memory. Nothing is written or logged.
+enum LiveFrameEncoder {
+    private static let context = CIContext(options: [.cacheIntermediates: false])
+
+    static func image(_ frame: LiveViewFrame) -> CGImage? {
+        var made: CVPixelBuffer?
+        let attrs = [kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary] as CFDictionary
+        guard CVPixelBufferCreate(nil, frame.width, frame.height, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, attrs, &made) == kCVReturnSuccess,
+              let buffer = made else { return nil }
+        CVPixelBufferLockBaseAddress(buffer, [])
+        func fill(_ i: Int, _ data: Data, bytesPerPixel: Int) -> Bool {
+            guard let base = CVPixelBufferGetBaseAddressOfPlane(buffer, i) else { return false }
+            let rowBytes = CVPixelBufferGetWidthOfPlane(buffer, i) * bytesPerPixel
+            let rows = CVPixelBufferGetHeightOfPlane(buffer, i), stride = CVPixelBufferGetBytesPerRowOfPlane(buffer, i)
+            guard data.count >= rowBytes * rows else { return false }
+            data.withUnsafeBytes { src in
+                guard let s = src.baseAddress else { return }
+                for r in 0..<rows { memcpy(base + r * stride, s + r * rowBytes, rowBytes) }
+            }
+            return true
+        }
+        let ok = fill(0, frame.pixels.luma, bytesPerPixel: 1) && fill(1, frame.pixels.chroma, bytesPerPixel: 2)
+        CVPixelBufferUnlockBaseAddress(buffer, [])
+        guard ok else { return nil }
+        let ci = CIImage(cvPixelBuffer: buffer)
+        return context.createCGImage(ci, from: ci.extent)
+    }
+
+    static func shot(_ frame: LiveViewFrame, display: DisplaySpace, badges: [Int: UIElementInfo], app: String) -> StepScreenshot? {
+        guard let image = image(frame) else { return nil }
+        let size = CGSize(width: image.width, height: image.height)
+        let blank = TurnFrame.shot(jpeg: Data(), imageSize: size, display: display, app: app)
+        guard let jpeg = WindowScreenshotter.encode(image, badges: badges, shot: blank) else { return nil }
+        return TurnFrame.shot(jpeg: jpeg, imageSize: size, display: display, app: app)
+    }
+
+    /// The displays as the turn frame maps them, from `NSScreen` (the first is the main display).
+    @MainActor static func displays() -> [DisplaySpace] {
+        let screens = NSScreen.screens
+        guard let main = screens.first else { return [] }
+        return screens.compactMap { screen in
+            guard let id = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value else { return nil }
+            return DisplaySpace(id: id, appKitFrame: screen.frame, mainHeight: main.frame.height, scale: screen.backingScaleFactor)
+        }
     }
 }

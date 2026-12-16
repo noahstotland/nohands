@@ -60,6 +60,7 @@ private actor ScriptedClaude: IntentResolving, ConversationTransport {
 @MainActor private func runner(_ claude: ScriptedClaude, input: FakeInput, ledger: ConversationLedger = ConversationLedger(),
                                shots: FakeScreenshots? = FakeScreenshots(), confirmDone: Bool = false, maxSteps: Int = 12,
                                ax: FakeElements = FakeElements(), routes: FakeRouteStore? = nil, dailyCap: Double? = nil,
+                               harness: AgentHarness = .classic,
                                sleep: @escaping @Sendable (Duration) async -> Void = { _ in }) -> TaskRunner {
     let overlay = FakeOverlay(), audio = FakeAudio(), clock = FakeClock()
     ax.front = "Safari"
@@ -71,6 +72,7 @@ private actor ScriptedClaude: IntentResolving, ConversationTransport {
     config.maxTaskSteps = maxSteps
     config.taskScreenshots = shots != nil
     config.claudeDailyCapUSD = dailyCap
+    config.agentHarness = harness
     let executor = ActionExecutor(input: input, ax: ax, overlay: overlay, config: config, frontTimeout: .milliseconds(100), audio: audio)
     let r = TaskRunner(config: config, resolver: claude, executor: executor,
                        observer: ScreenObserver(ax: ax, maxElements: config.maxObservedElements, audio: audio),
@@ -402,13 +404,16 @@ private struct NoASR: Transcribing { func transcribe(_ samples: [Float]) async t
 @MainActor private final class FakeLiveCapture: LiveFrameCapturing {
     let store = LiveFrameStore<LivePixels>()
     private(set) var isRunning = false
+    private(set) var display: UInt32?
     private(set) var starts = 0, stops = 0
     func start(display: UInt32?) async -> Bool {
+        if isRunning, display == self.display { return true }
         starts += 1
         isRunning = true
+        self.display = display ?? 1
         store.open()
         store.observe(FrameGuardSample(at: 1, secureInput: false, passwordFocus: false))
-        store.offer(LiveViewFrame(display: 1, at: 1.05, width: 2, height: 2, bytes: 6, pixels: LivePixels(luma: Data(count: 4), chroma: Data(count: 2))))
+        store.offer(LiveViewFrame(display: self.display ?? 1, at: 1.05, width: 2, height: 2, bytes: 6, pixels: LivePixels(luma: Data(count: 4), chroma: Data(count: 2))))
         return true
     }
     func stop() {
@@ -422,10 +427,9 @@ private struct NoASR: Transcribing { func transcribe(_ samples: [Float]) async t
 @MainActor @Test func liveViewRunsForTheAgentHarnessTaskAndKeepsNothingAfterIt() async {
     for agent in [false, true] {
         let claude = ScriptedClaude([.calls([typeA]), .calls([done])])
-        let r = runner(claude, input: FakeInput())
+        let r = runner(claude, input: FakeInput(), harness: agent ? .agent : .classic)
         let live = FakeLiveCapture()
         r.liveView = live
-        r.agentHarnessSelected = agent
         #expect(await r.run(goal: "type alpha", mode: .command) == .done("Typed both"))
         #expect(live.starts == (agent ? 1 : 0) && live.stops == (agent ? 1 : 0), "agent \(agent)")
         #expect(live.store.isEmpty && !live.store.isOpen)
@@ -433,10 +437,9 @@ private struct NoASR: Transcribing { func transcribe(_ samples: [Float]) async t
         #expect(live.store.offer(late) == nil && live.store.isEmpty)
     }
     // A stop (or a takeover) ends the stream at once.
-    let r = runner(ScriptedClaude([]), input: FakeInput())
+    let r = runner(ScriptedClaude([]), input: FakeInput(), harness: .agent)
     let live = FakeLiveCapture()
     r.liveView = live
-    r.agentHarnessSelected = true
     await r.startLiveView()
     #expect(live.isRunning && !live.store.isEmpty)
     r.cancel()
