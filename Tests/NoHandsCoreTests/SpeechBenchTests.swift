@@ -127,6 +127,19 @@ import Testing
                                    results: results)
     #expect(abs((report.realTimeFactor ?? 0) - 0.05) < 1e-9)
     #expect(report.breakdowns["voice"]?["B"]?.files == 3 && report.breakdowns["expect"]?["nothing"]?.falseAccepts == 1)
+    // NH-267: a recorded voice is reported apart, with its one- and two-word commands and stops by phrase.
+    func own(_ text: String, _ expect: SpeechExpect, _ verdict: SpeechVerdict) -> SpeechResult {
+        var x = r(expect, verdict, voice: "own", total: 100)
+        x.text = text
+        return x
+    }
+    let real = [own("tab", .command, .correct), own("tab", .command, .wrong), own("halt", .stop, .missed),
+                own("scroll down a bit", .command, .correct), own("tab", .nothing, .correct)]
+    let split = SpeechBenchReport(settings: report.settings, results: results + real).bySource
+    #expect(split.keys.sorted() == ["real voice", "synthetic"] && split["synthetic"]?.overall.files == 6)
+    #expect(split["real voice"]?.overall.files == 5 && split["real voice"]?.byExpect["command"]?.files == 3)
+    #expect(split["real voice"]?.shortCommands.files == 3 && split["real voice"]?.shortCommands.correct == 1)
+    #expect(split["real voice"]?.shortByPhrase.mapValues(\.accuracy) == ["tab": 0.5, "halt": 0])
 }
 
 @Test func corpusPlanSpreadsPhrasesOverEveryCondition() {
@@ -148,7 +161,15 @@ import Testing
     let done = SpeechCorpusEntry(phrase: stop, file: "0000-own.wav", voice: "own", rate: nil, snr: nil, speechEnd: nil)
     let list = [stop, typed, stop, SpeechPhrase(text: "hello", expect: .nothing, family: "x")]
     #expect(SpeechCorpusPlan.pendingRecordings(phrases: list, recorded: [done]).map(\.expect) == [.dictation, .nothing])
-    #expect(SpeechCorpusPlan.pendingRecordings(phrases: list, recorded: [], only: .stop) == [stop])
+    #expect(SpeechCorpusPlan.pendingRecordings(phrases: list, recorded: [], only: .expect(.stop)) == [stop])
+    // NH-267: the short commands first, a named phrase again (recorded or not), and a new take replaces the old one.
+    let long = SpeechPhrase(text: "scroll down a little", expect: .command, family: "scroll")
+    let tab = SpeechPhrase(text: "new tab", expect: .command, family: "tabs")
+    #expect(SpeechCorpusPlan.pendingRecordings(phrases: list + [long, tab], recorded: [done], only: .short) == [tab])
+    #expect(SpeechCorpusPlan.pendingRecordings(phrases: list + [long], recorded: [done], redo: ["Stop!"]) == [stop])
+    let retake = SpeechCorpusEntry(phrase: stop, file: "0000-own.wav", voice: "own", rate: nil, snr: 1, speechEnd: nil)
+    let other = SpeechCorpusEntry(phrase: typed, file: "0001-own.wav", voice: "own", rate: nil, snr: nil, speechEnd: nil)
+    #expect(SpeechCorpusPlan.replacing([done, other], with: retake) == [other, retake])
 }
 
 @Test func noiseMixerHitsTheRatioDeterministically() {
