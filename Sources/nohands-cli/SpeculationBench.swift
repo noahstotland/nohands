@@ -122,6 +122,9 @@ struct SpeculationBench {
         print("   first action, off: p50=\(p(rows.map(\.offMs), 50)) p95=\(p(rows.map(\.offMs), 95))")
         print("   first action, on:  p50=\(p(rows.map(\.onMs), 50)) p95=\(p(rows.map(\.onMs), 95))")
         if !started.isEmpty {
+            // Model-free: how much sooner the call starts. With a router under this, its whole time is hidden.
+            let head = started.compactMap { r in r.startMs.map { r.releaseMs - $0 } }
+            print("   head start (release minus speculative start) p50=\(p(head, 50)) p95=\(p(head, 95)) min=\(LatencyStats.format(head.min()))")
             print("   files it was used on, off: p50=\(p(started.map(\.offMs), 50)) on: p50=\(p(started.map(\.onMs), 50))")
         }
         let drafts = rows.compactMap { r in r.writerMs.map { (off: r.offMs + $0, on: r.onMs + $0) } }

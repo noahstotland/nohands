@@ -33,6 +33,7 @@ Optional file `~/.config/nohands/config.json`; every key may be omitted. Changes
 | `overlayOpacity` | `100` | 30 to 100; how opaque the badges and the grid are, in percent. `overlay dimmer` and `overlay brighter` change it by 20 and save it; `reset the overlay` puts both back |
 | `stopOnUserInput` | `true` | `false` lets a task keep going while you use the keyboard, mouse or trackpad; see [Tasks](tasks.md#multi-step-tasks) |
 | `takeoverPauseSeconds` | `60` | 0 to 600; how long a task you took over waits for "continue" (conversation loop); `0` stops it at once |
+| `speculativeStart` | `true` | On the local router path, start the router's call at the first pause in a request (or when the end-of-utterance model hears you finish) on the words so far; only reads run before you finish, and speech that goes on cancels the call. `false` waits for the end of the request. The early words go only to the local model on `127.0.0.1`; see [Tasks](tasks.md#speculative-start) and [Privacy](privacy.md) |
 | `earlyStart` | `true` | `false` waits for the end of a request before reading the screen or warming up Claude; see [Tasks](tasks.md#multi-step-tasks) |
 | `maxTaskSteps` | `12` | 1 to 30 |
 | `maxMediaTaskSteps` | `24` | 1 to 30 |
