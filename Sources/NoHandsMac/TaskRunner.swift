@@ -64,6 +64,9 @@ public enum TaskOutcome: Equatable, Sendable {
     let conversationShots: (any ScreenshotProviding)?
     /// Live view (plan V1): the capture stream of a task on the agent harness; made on first use. Test hook.
     var liveView: (any LiveFrameCapturing)?
+    /// The earlier moments (plan V3) taken with the turn pictures since the last turn was sent; the conversation loop
+    /// moves them into the turn it sends (`takeTurnMoments`).
+    var turnMoments: [EarlierMoment] = []
     /// The session's malformed-request count that keeps tasks on the classic loop (NH-206). Test hook.
     var conversationLedger = ConversationLedger.shared
     /// The agent harness's model and budget (plan A3), set from `config.agentSettings` when `agentHarness` is `agent`;

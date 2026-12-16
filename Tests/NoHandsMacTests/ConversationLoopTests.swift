@@ -16,7 +16,11 @@ actor ScriptedClaude: IntentResolving, ConversationTransport {
     private(set) var recorded = 0
     /// Fed each turn's usage, as `ClaudeIntentResolver.record` feeds the app's meter.
     let meter: ClaudeUsageMeter?
-    init(_ replies: [Reply], meter: ClaudeUsageMeter? = nil) { self.replies = replies; self.meter = meter }
+    /// Called with each request's number as it is sent: what happens on screen while the model thinks.
+    let onTurn: (@Sendable (Int) -> Void)?
+    init(_ replies: [Reply], meter: ClaudeUsageMeter? = nil, onTurn: (@Sendable (Int) -> Void)? = nil) {
+        self.replies = replies; self.meter = meter; self.onTurn = onTurn
+    }
 
     nonisolated var conversation: (any ConversationTransport)? { self }
     func resolve(_ request: StepRequest) async throws -> IntentStep {
@@ -28,6 +32,7 @@ actor ScriptedClaude: IntentResolving, ConversationTransport {
         bodies.append(String(decoding: body, as: UTF8.self))
         let reply = replies.isEmpty ? Reply.hang : replies.removeFirst()
         let turn = bodies.count
+        onTurn?(turn)
         return AsyncThrowingStream { c in
             switch reply {
             case .calls(let calls, let stop): for l in Self.sse(calls, turn: turn, stop: stop) { c.yield(l) }; c.finish()
@@ -417,9 +422,24 @@ private struct NoASR: Transcribing { func transcribe(_ samples: [Float]) async t
         isRunning = true
         self.display = display ?? 1
         store.open()
-        store.observe(FrameGuardSample(at: 1, secureInput: false, passwordFocus: false))
-        store.offer(LiveViewFrame(display: self.display ?? 1, at: 1.05, width: 2, height: 2, bytes: 6, pixels: LivePixels(luma: Data(count: 4), chroma: Data(count: 2))))
+        show(at: 1.05, on: self.display)
         return true
+    }
+
+    /// A 192 by 96 frame of a dark screen, with a light card at the top left when `card`, as the stream delivers it.
+    nonisolated static func frame(display: UInt32, at: Double, card: Bool) -> (LiveViewFrame, LumaThumb) {
+        var luma = [UInt8](repeating: 30, count: 192 * 96)
+        if card { for y in 0..<48 { for x in 0..<96 { luma[y * 192 + x] = 220 } } }
+        let frame = LiveViewFrame(display: display, at: at, width: 192, height: 96, bytes: luma.count * 3 / 2,
+                                  pixels: LivePixels(luma: Data(luma), chroma: Data(repeating: 128, count: luma.count / 2)))
+        return (frame, LumaThumb(width: 192, height: 96, luma: Data(luma)))
+    }
+
+    /// Delivers one frame at host time `at`, vouched for by a clear guard sample just before it.
+    nonisolated func show(at: Double, card: Bool = false, on display: UInt32? = nil) {
+        store.observe(FrameGuardSample(at: at - 0.01, secureInput: false, passwordFocus: false))
+        let (frame, thumb) = Self.frame(display: display ?? 1, at: at, card: card)
+        store.offer(frame, thumb: thumb)
     }
     func stop() {
         if isRunning { stops += 1 }
@@ -510,5 +530,31 @@ private struct NoASR: Transcribing { func transcribe(_ samples: [Float]) async t
         #expect(second.contains("Visible elements:") == !agent, "agent \(agent)")
         #expect(bodies[2].contains("there is no element 5 in the list") == agent, "agent \(agent)")
         #expect(!input.calls.contains { $0.hasPrefix("click") }, "agent \(agent)")
+    }
+}
+
+/// Plan V3: a card shown and gone while the model thought reaches the next turn as an earlier moment, cropped and
+/// labelled as not the current screen; the classic harness sends none.
+@MainActor @Test func aCardShownAndGoneBetweenTurnsReachesTheNextTurn() async {
+    for agent in [false, true] {
+        let live = FakeLiveCapture()
+        let type = agent ? (name: "type_text", input: #"{"text":"alpha"}"#) : typeA
+        let claude = ScriptedClaude([.calls([type]), .calls([done])], onTurn: { turn in
+            guard turn == 1 else { return }
+            // While the first reply is on its way: the card comes, stays a moment, and goes.
+            let display = live.store.freshest()?.display
+            for (i, card) in [true, true, false].enumerated() { live.show(at: 2 + Double(i) / 10, card: card, on: display) }
+        })
+        let r = runner(claude, input: FakeInput(), harness: agent ? .agent : .classic)
+        r.liveView = live
+        #expect(await r.run(goal: "type alpha", mode: .command) == .done("Typed both"), "agent \(agent)")
+        let bodies = await claude.bodies
+        #expect(bodies.count == 2, "agent \(agent)")
+        #expect(!bodies[0].contains(EarlierMoment.intro))
+        let second = bodies[1].dropFirst(bodies[0].count - 2)
+        #expect(second.contains(EarlierMoment.intro) == agent, "agent \(agent)")
+        #expect(second.contains("Earlier moment 1: 0.") == agent && !second.contains("Earlier moment 2:"), "agent \(agent)")
+        // The card's area, padded to the smallest crop: x 0-120, y 0-80 of the current screenshot's pixels.
+        #expect(second.contains("the area x 0-120, y 0-80") == agent, "agent \(agent)")
     }
 }

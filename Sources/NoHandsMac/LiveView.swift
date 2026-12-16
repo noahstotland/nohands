@@ -74,10 +74,10 @@ public final class LiveFrameStore<Pixels: Sendable>: Sendable {
     }
 
     @discardableResult
-    public func offer(_ frame: LiveFrame<Pixels>, copyNs: UInt64 = 0) -> FrameOffer? {
+    public func offer(_ frame: LiveFrame<Pixels>, thumb: LumaThumb? = nil, copyNs: UInt64 = 0) -> FrameOffer? {
         state.withLock { s in
             guard s.isOpen else { return nil }
-            let offer = s.ring.offer(frame)
+            let offer = s.ring.offer(frame, thumb: thumb)
             s.stats.count(offer)
             s.stats.copyNs += copyNs
             s.stats.peakBytes = max(s.stats.peakBytes, s.ring.bytes)
@@ -87,6 +87,10 @@ public final class LiveFrameStore<Pixels: Sendable>: Sendable {
 
     /// The newest frame of `display` (any when nil): the turn's frame (V2) and the keyframe search (V3) start here.
     public func freshest(display: UInt32? = nil) -> LiveFrame<Pixels>? { state.withLock { $0.ring.freshest(display: display) } }
+
+    /// The earlier moments for the turn being built (plan V3), oldest first; the newest frame becomes the next
+    /// turn's reference. Empty while closed.
+    public func takeKeyframes() -> [KeyframeChoice<Pixels>] { state.withLock { $0.isOpen ? $0.ring.takeKeyframes() : [] } }
 
     /// The frames taken after `time` (host-clock seconds), oldest first.
     public func frames(since time: Double, display: UInt32? = nil) -> [LiveFrame<Pixels>] {
@@ -276,7 +280,9 @@ final class FrameSink: NSObject, SCStreamOutput, SCStreamDelegate, Sendable {
         guard type == .screen else { return }
         let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
         guard let frame = Self.copy(sampleBuffer, display: display) else { return }
-        store.offer(frame, copyNs: clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start)
+        // The keyframe set (plan V3) and the action check (plan V4) compare frames by this thumbnail.
+        let thumb = LumaThumb(width: frame.width, height: frame.height, luma: frame.pixels.luma)
+        store.offer(frame, thumb: thumb, copyNs: clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start)
     }
 
     func stream(_ stream: SCStream, didStopWithError error: any Error) {
@@ -346,6 +352,16 @@ enum LiveFrameEncoder {
         let blank = TurnFrame.shot(jpeg: Data(), imageSize: size, display: display, app: app)
         guard let jpeg = WindowScreenshotter.encode(image, badges: badges, shot: blank) else { return nil }
         return TurnFrame.shot(jpeg: jpeg, imageSize: size, display: display, app: app)
+    }
+
+    /// An earlier moment (plan V3): the changed part of a frame, no badges (its numbers would not be the current
+    /// list's), encoded in memory.
+    static func moment(_ choice: KeyframeChoice<LivePixels>, current: LiveViewFrame) -> EarlierMoment? {
+        guard let image = image(choice.frame)?.cropping(to: choice.crop) else { return nil }
+        let size = CGSize(width: image.width, height: image.height)
+        let blank = StepScreenshot(jpeg: Data(), imageSize: size, windowFrame: CGRect(origin: .zero, size: size), app: "")
+        guard let jpeg = WindowScreenshotter.encode(image, badges: [:], shot: blank) else { return nil }
+        return EarlierMoment(jpeg: jpeg, size: size, region: choice.crop, secondsBefore: max(0, current.at - choice.frame.at))
     }
 
     /// The displays as the turn frame maps them, from `NSScreen` (the first is the main display).
