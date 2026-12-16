@@ -11,6 +11,36 @@ extension TaskRunner {
     /// The History line that tells the model a replay ended and why.
     static let replayEnded = "replay a saved route"
 
+    /// How a replay on the local router path ended (plan L9).
+    public enum LocalReplay: Equatable, Sendable {
+        /// No compiled route matched this request on this screen; nothing ran.
+        case none
+        /// A route started and stopped short (a target missing, a check not met): the request goes on as usual.
+        case handedOver(steps: Int)
+        /// The replay ended the request (done, stopped, or a spoken yes that never came).
+        case ended(TaskOutcome)
+    }
+
+    /// Whether a replay could apply to `goal`, from the words alone: no screen read when it cannot.
+    public func mayReplay(goal: String) -> Bool {
+        guard config.routeReplay, let routes else { return false }
+        return RouteMatcher.mayMatch(goal: goal, in: routes.routes)
+    }
+
+    /// Replays a saved route for a request on the local router path (plan L9), compiled from a task on either backend,
+    /// with no model: the same match, guards and per-step checks as `run`. It never asks a model, so a miss ends the
+    /// run instead of handing the task to a loop.
+    public func replayRoute(goal: String, mode: Mode) async -> LocalReplay {
+        guard mayReplay(goal: goal) else { return .none }
+        replayOnly = true
+        localReplay = .none
+        defer { replayOnly = false }
+        let outcome = await run(goal: goal, mode: mode)
+        if case .none = localReplay { return .none }
+        if case .handedOver = localReplay { return localReplay }
+        return .ended(outcome)
+    }
+
     /// The compiled route this request replays, if any: replay on, routes kept, not a follow-up, and an exact match.
     func routeToReplay(goal: String, observation: ScreenObservation, earlier: EarlierTask?, maxSteps: Int) -> RouteMatch? {
         guard config.routeReplay, let routes, earlier == nil else { return nil }

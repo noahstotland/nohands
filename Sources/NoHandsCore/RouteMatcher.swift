@@ -62,6 +62,15 @@ public enum RouteMatcher {
         return nil
     }
 
+    /// Whether some compiled route could apply to `goal` by its words alone, before the screen is read (plan L9): the
+    /// local path reads the screen for a replay only when this holds. `match` still decides, with the screen.
+    public static func mayMatch(goal: String, in routes: [Route]) -> Bool {
+        routes.contains { route in
+            guard let compiled = route.compiled, let values = values(goal: goal, pattern: compiled.pattern) else { return false }
+            return values.count == compiled.slots && zip(values, compiled.slotWords).allSatisfy { fits($0, recorded: $1) }
+        }
+    }
+
     /// Words that join a second instruction on ("…and play the first one"): a slot value never holds one.
     static let joiners: Set<String> = ["and", "then", "also", "after", "before", "but", "plus", "to", "saying", "that", "with"]
 
