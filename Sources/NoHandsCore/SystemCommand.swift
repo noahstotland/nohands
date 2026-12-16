@@ -50,6 +50,10 @@ public enum SystemCommand: Equatable, Codable, Sendable {
     case screenshot(ScreenshotKind)
     case missionControl
     case showDesktop
+    /// App Exposé: every window of the front app ("show all windows").
+    case appWindows
+    /// "next app" (`true`) and "previous app": one step through the open apps, as holding command-tab does (`AppCycle`).
+    case cycleApp(forward: Bool)
     /// Switch Space; the grammar only makes `.left` and `.right`.
     case space(Direction)
     case notificationCenter

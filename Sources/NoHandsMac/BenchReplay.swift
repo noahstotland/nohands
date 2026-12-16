@@ -128,7 +128,10 @@ struct NullVolume: VolumeControlling {
 }
 
 struct NullSystem: SystemControlling {
-    func openMissionControl(showDesktop: Bool) async -> Bool { false }
+    func openMissionControl(_ view: MissionControlView) async -> Bool { false }
+    func appsFrontToBack() -> [Int32] { [] }
+    func frontmostPID() -> Int32? { nil }
+    func bringForward(pid: Int32) -> Bool { false }
     func isScreenCaptureUIRunning() -> Bool { false }
     func pressMenuBarClock() -> Bool { false }
     func finderWarnsOnEmptyTrash() -> Bool? { nil }

@@ -216,6 +216,8 @@ extension OverlayController: OverlayPresenting {
     var labelSnapshot: [Int: UIElementInfo]?
     /// The `Tabs:` list the current batch was chosen from; tab and window numbers resolve only against this.
     private var tabSnapshot: TabListing?
+    /// Where "next app" and "previous app" are in their walk through the open apps.
+    var appCycle = AppCycle()
     /// The order tabs opened in (NH-235), fed by every tab read: the executor's, the pipeline's and a task's.
     private var tabArrivals = TabArrivals()
     /// Titles of the tabs that opened since `watchTabs` last handed them over.

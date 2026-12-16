@@ -5,7 +5,7 @@ extension ActionExecutor {
     static let systemSettings = "System Settings"
     private static let emptyTrashTitles: Set<String> = ["Empty Trash…", "Empty Trash..."]
 
-    /// "lock screen", "screenshot", "mission control", "next space", "notification center", "open bluetooth settings",
+    /// "lock screen", "screenshot", "mission control", "show all windows", "next app", "next space", "notification center", "open bluetooth settings",
     /// "empty trash". Chords are the system's own hotkeys (the WindowServer and Dock take them before any app), so a
     /// shortcut the user rebound makes the phrase do nothing. Returns the failure line, nil on success.
     func runSystem(_ command: SystemCommand) async -> String? {
@@ -34,9 +34,16 @@ extension ActionExecutor {
                     try input.press(KeyChord(.space))
                 }
             case .missionControl:
-                guard await system.openMissionControl(showDesktop: false) else { return "couldn't open Mission Control" }
+                guard await system.openMissionControl(.all) else { return "couldn't open Mission Control" }
             case .showDesktop:
-                guard await system.openMissionControl(showDesktop: true) else { return "couldn't show the desktop" }
+                guard await system.openMissionControl(.desktop) else { return "couldn't show the desktop" }
+            case .appWindows:
+                guard await system.openMissionControl(.appWindows) else { return "couldn't show the windows" }
+            case .cycleApp(let forward):
+                let now = ProcessInfo.processInfo.systemUptime
+                guard let pid = appCycle.step(forward: forward, apps: system.appsFrontToBack(), front: system.frontmostPID(), now: now)
+                else { return "no other app open" }
+                guard system.bringForward(pid: pid) else { return "couldn't switch app" }
             case .space(let direction):
                 guard direction == .left || direction == .right else { return "can't switch space that way" }
                 try input.pressHardwareArrow(KeyChord(direction == .left ? .left : .right, [.control]))
