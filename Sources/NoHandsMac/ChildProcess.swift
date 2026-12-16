@@ -5,15 +5,27 @@ import os
 /// Runs a child by absolute path with an argument array: no shell, stdin closed, stdout and stderr together, killed at
 /// the deadline. Blocks a GCD thread, never the caller's actor or the cooperative pool.
 enum ChildProcess {
-    static func run(_ path: String, _ arguments: [String], deadline: Duration) async -> ChildResult {
-        await withCheckedContinuation { (continuation: CheckedContinuation<ChildResult, Never>) in
-            DispatchQueue.global().async {
-                continuation.resume(returning: runBlocking(path, arguments, deadline: deadline))
+    /// `stopOnCancel`: a cancelled task (a spoken stop) terminates the child at once instead of waiting for it or the
+    /// deadline. Off by default, so a child that is mid-send is not cut short.
+    static func run(_ path: String, _ arguments: [String], deadline: Duration, stopOnCancel: Bool = false) async -> ChildResult {
+        // The child's pid once started; -1 before start, 0 once cancelled before it started.
+        let pid = OSAllocatedUnfairLock(initialState: Int32(-1))
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<ChildResult, Never>) in
+                DispatchQueue.global().async {
+                    continuation.resume(returning: runBlocking(path, arguments, deadline: deadline, pid: stopOnCancel ? pid : nil))
+                }
+            }
+        } onCancel: {
+            guard stopOnCancel else { return }
+            pid.withLock { p in
+                if p > 0 { kill(p, SIGTERM) } else { p = 0 }
             }
         }
     }
 
-    private static func runBlocking(_ path: String, _ arguments: [String], deadline: Duration) -> ChildResult {
+    private static func runBlocking(_ path: String, _ arguments: [String], deadline: Duration,
+                                    pid: OSAllocatedUnfairLock<Int32>? = nil) -> ChildResult {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: path)
         process.arguments = arguments
@@ -29,7 +41,18 @@ enum ChildProcess {
             let chunk = handle.availableData
             if !chunk.isEmpty { collected.withLock { $0.append(chunk) } }
         }
-        do { try process.run() } catch {
+        // Started under the lock when cancellable, so a cancel either sees the pid or stops the start.
+        let ran: Bool
+        if let pid {
+            ran = pid.withLock { p in
+                guard p != 0, (try? process.run()) != nil else { return false }
+                p = process.processIdentifier
+                return true
+            }
+        } else {
+            ran = (try? process.run()) != nil
+        }
+        guard ran else {
             pipe.fileHandleForReading.readabilityHandler = nil
             return .couldNotStart
         }

@@ -26,6 +26,7 @@ extension SkillRegistry {
             RemindersCreate(events),
             RemindersMove(events),
             RemindersComplete(events),
+            ShortcutsRun(),
         ] + ActionSkill.all)
     }
 }

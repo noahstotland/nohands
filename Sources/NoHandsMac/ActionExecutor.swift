@@ -739,7 +739,8 @@ extension OverlayController: OverlayPresenting {
             case .ignore, .look:
                 break
             case .skill(let call):
-                let result = await skills.run(call, consent: skillConsent)
+                // A model step's goal is the user's words for the call (a shortcut runs unasked only if they named it).
+                let result = await skills.run(call, consent: skillConsent, said: pressGuard?.goal)
                 skillResults.append((call.name, result))
                 switch result {
                 case .done: break
