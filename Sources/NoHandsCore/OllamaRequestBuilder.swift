@@ -5,6 +5,16 @@ public struct OllamaRequestBuilder: Sendable {
     /// Ollama's default context is 4096 tokens; a 120-element observation plus history is already ~4k, and an
     /// overflow silently drops the system prompt. The model (qwen2.5) is trained to 32k.
     public static let numCtx = 8192
+    /// Prompt tokens per batch. Ollama keeps a hybrid model's state (Qwen3.5 on llama.cpp) only at a checkpoint some
+    /// batches before the end of the last prompt, so with the default 512 every request with a new last message
+    /// recomputes about 1,000 tokens (1 s on the q4 build); at 128 the router's fixed prefix stays cached (L2). Every
+    /// request sends the same value: a change reloads the model.
+    public static let numBatch = 128
+
+    /// The `options` every Ollama request sends, plus `extra`.
+    public static func options(_ extra: [(String, OrderedJSON)] = []) -> OrderedJSON {
+        .object([("temperature", .int(0)), ("num_ctx", .int(numCtx)), ("num_batch", .int(numBatch))] + extra)
+    }
 
     public let model: String
     public init(model: String) { self.model = model }
@@ -20,7 +30,7 @@ public struct OllamaRequestBuilder: Sendable {
             ("model", .string(model)),
             ("stream", .bool(false)),
             ("format", IntentSchema.orderedSchema(for: request)),
-            ("options", .object([("temperature", .int(0)), ("num_ctx", .int(Self.numCtx))])),
+            ("options", Self.options()),
             ("keep_alive", .string(Self.ollamaKeepAlive)),
             ("think", OllamaThink.off.json),
             ("messages", .array(Self.messages(ending: ClaudeRequestBuilder.userMessage(request: request),
@@ -39,7 +49,7 @@ public struct OllamaRequestBuilder: Sendable {
         let obj: OrderedJSON = .object([
             ("model", .string(model)),
             ("stream", .bool(false)),
-            ("options", .object([("temperature", .int(0)), ("num_ctx", .int(Self.numCtx)), ("num_predict", .int(1))])),
+            ("options", Self.options([("num_predict", .int(1))])),
             ("keep_alive", .string(Self.ollamaKeepAlive)),
             ("think", OllamaThink.off.json),
             ("messages", .array(Self.messages(ending: ClaudeRequestBuilder.userMessage(request: placeholder), harness: harness))),

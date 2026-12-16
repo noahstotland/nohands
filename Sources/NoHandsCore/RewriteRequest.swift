@@ -71,7 +71,7 @@ public enum RewriteRequestBuilder {
             ("model", .string(model)),
             ("stream", .bool(false)),
             ("format", schema),
-            ("options", .object([("temperature", .int(0)), ("num_ctx", .int(OllamaRequestBuilder.numCtx))])),
+            ("options", OllamaRequestBuilder.options()),
             ("keep_alive", .string(OllamaRequestBuilder.ollamaKeepAlive)),
             ("think", OllamaThink.off.json),
             ("messages", .array([message("system", system),

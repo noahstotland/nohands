@@ -14,6 +14,11 @@ import Foundation
     #expect((o["options"] as? [String: Any])?["temperature"] as? Double == 0)
     // 120 elements plus history is ~4k tokens; Ollama's default 4096 context would silently truncate the system prompt.
     #expect((o["options"] as? [String: Any])?["num_ctx"] as? Int == 8192)
+    // The router's request sends the same options as a task step, or Ollama reloads the model between them; a batch
+    // of 128 keeps the router's prefix cached on the llama.cpp build (L2).
+    let router = try JSONSerialization.jsonObject(with: RouterPrompt.prompt(say: "x", app: "Finder", candidates: []).ollamaBody(model: "m")) as? [String: Any]
+    #expect(router?["options"] as? NSDictionary == o["options"] as? NSDictionary)
+    #expect((o["options"] as? [String: Any])?["num_batch"] as? Int == 128)
     // The tab kinds are offered only to a request with a Tabs list (a 7B model otherwise answers "close the current tab" with one).
     let request = StepRequest(oneShot: "go back please", context: ctx)
     #expect(o["format"] as? NSDictionary == IntentSchema.orderedSchema(for: request).foundationObject as? NSDictionary)
