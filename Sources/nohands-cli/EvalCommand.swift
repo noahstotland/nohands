@@ -104,6 +104,21 @@ func runEval(_ rest: [String]) async throws -> Int32 {
                 print("\(problems.isEmpty ? "PASS" : "FAIL") \(ms)ms  \(c.request)  -> \(text)\(problems.isEmpty ? "" : "  [\(problems.joined(separator: "; "))]")")
             }
         }
+    case .answer(let cases):
+        // Deterministic checks only: `TextRubric` judges a message to send, not an answer.
+        for c in cases {
+            for _ in 1...runs {
+                let (got, ms) = await timed { try AnswerPrompt.text(try await runner.run(c.prompt)) }
+                let problems: [String]
+                switch got {
+                case .failure(let e): problems = ["error: \(e)"]
+                case .success(let text): problems = AnswerChecks.failures(text, for: c)
+                }
+                record(problems.isEmpty, ms, tags: c.tags)
+                let text = (try? got.get()).map { "\"\(sanitized($0))\"" } ?? ""
+                print("\(problems.isEmpty ? "PASS" : "FAIL") \(ms)ms  \(c.question)  -> \(text)\(problems.isEmpty ? "" : "  [\(problems.joined(separator: "; "))]")")
+            }
+        }
     }
     for (tag, n) in byTag.sorted(by: { $0.key < $1.key }) where byTag.count > 1 {
         print("  \(tag): \(n.passed)/\(n.total)")
