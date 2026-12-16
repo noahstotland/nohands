@@ -24,11 +24,27 @@ public struct ClearedSkillCall: Sendable {
     /// The yes line for this call when the executor can say more than the skill's plain words ("move Dentist to
     /// Fri, Dec 18 4:00 PM and update its 2 invitees"); nil keeps the plain words.
     func confirmation(of call: SkillCall) -> String?
+    /// Called by `SkillRunner` after the guard, the bench gate and the grants, before any consent: code's own look at
+    /// the call with the user's words (`said`, nil when none reached it). It may fill a field by code (the exact
+    /// installed name), ask for a yes the guard would not, or stop the call. It cannot loosen the guard: the runner
+    /// keeps the guard's decision whenever that is stricter. Default: go ahead unchanged.
+    func precheck(_ call: SkillCall, said: String?) async -> SkillPrecheck
 }
 
 extension SkillExecuting {
     public func effect(of call: SkillCall) -> SkillEffect? { nil }
     public func confirmation(of call: SkillCall) -> String? { nil }
+    public func precheck(_ call: SkillCall, said: String?) async -> SkillPrecheck { .proceed(call) }
+}
+
+/// An executor's answer to `precheck`. A returned call must be the same skill and pass the catalog again.
+public enum SkillPrecheck: Equatable, Sendable {
+    /// Go ahead with this call (the same one, or with a field code resolved).
+    case proceed(SkillCall)
+    /// Go ahead only after a spoken yes to `what`, even when the guard would run it at once.
+    case confirm(SkillCall, what: String)
+    /// Run nothing: this is the result (not found, which one, failed).
+    case stop(SkillResult)
 }
 
 /// Skill name to executor. A new skill adds its executor to `SkillRegistry.standard` (SkillRegistry+Standard.swift).
@@ -87,9 +103,11 @@ extension SkillExecuting {
 
     /// Runs `call` when the guard, the grants and `consent` allow it; otherwise says why in `.failed`. With no
     /// `consent` a call that needs a yes or a draft is refused. A cancelled task (stop, takeover) runs nothing.
-    public func run(_ call: SkillCall, consent: (any SkillConsent)?) async -> SkillResult {
+    /// `said` is the user's own words for this call (the routed request, or the task's goal); nil when there are none
+    /// (a macro, a spoken command). Only an executor's `precheck` reads it, and only to ask more, never less.
+    public func run(_ call: SkillCall, consent: (any SkillConsent)?, said: String? = nil) async -> SkillResult {
         if Task.isCancelled { return .failed(ActionExecutor.cancelled) }
-        let decision = SkillGuard.decide(call, policy: policy, catalog: catalog)
+        var decision = SkillGuard.decide(call, policy: policy, catalog: catalog)
         if case .refuse(let why) = decision { return .failed(why) }
         guard let executor = registry.executor(for: call.name) else { return .failed(Self.unavailableLine) }
         if let bench, let why = bench.refusal(call, effect: executor.effect(of: call)) { return .failed(why) }
@@ -100,17 +118,31 @@ extension SkillExecuting {
             if let line = AutomationAccess.missingLine(grant, status: status) { return .failed(line) }
         }
         var cleared = call
+        let extraYes: String?
+        switch await executor.precheck(call, said: said) {
+        case .stop(let result): return result
+        case .proceed(let next): cleared = next; extraYes = nil
+        case .confirm(let next, let what): cleared = next; extraYes = what
+        }
+        if Task.isCancelled { return .failed(ActionExecutor.cancelled) }
+        if cleared != call {
+            // A resolved call is the same skill, checked again: the guard's decision for it is kept if stricter.
+            guard cleared.name == call.name else { return .failed(Self.unavailableLine) }
+            do { _ = try cleared.checked(catalog: catalog) } catch { return .failed(error.reason) }
+            if let bench, let why = bench.refusal(cleared, effect: executor.effect(of: cleared)) { return .failed(why) }
+        }
+        if let extraYes, decision == .run { decision = .confirm(what: extraYes) }
         switch decision {
         case .run, .refuse: break
         case .confirm(let plain):
             guard let consent else { return .failed(Self.cannotAskLine) }
-            let what = executor.confirmation(of: call) ?? plain
-            guard await consent.confirm(what: what) else { return .failed(Self.notConfirmedLine(plain)) }
+            let what = extraYes ?? executor.confirmation(of: cleared) ?? plain
+            guard await consent.confirm(what: what) else { return .failed(Self.notConfirmedLine(extraYes ?? plain)) }
         case .showDraft(let draft, let after):
             guard let consent else { return .failed(Self.cannotAskLine) }
             guard case .send(let text) = await consent.presentDraft(draft, sendAfter: after),
                   !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return .failed(Self.notSentLine) }
-            cleared = call.replacing(draft.field, with: text)
+            cleared = cleared.replacing(draft.field, with: text)
             do { _ = try cleared.checked(catalog: catalog) } catch { return .failed(error.reason) }
             if let bench, let why = bench.refusal(cleared, effect: executor.effect(of: cleared)) { return .failed(why) }
         }

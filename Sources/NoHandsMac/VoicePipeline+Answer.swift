@@ -16,7 +16,7 @@ extension VoicePipeline {
             call = AnswerQuestion.resolvedRead(call, found: await executor.skills.run(lookup, consent: nil))
         }
         if Task.isCancelled { return (.stopped(PipelineText.stopped), false) }
-        let result = await executor.skills.run(call, consent: skillConsent)
+        let result = await executor.skills.run(call, consent: skillConsent, said: said)
         guard let step = AnswerStep.plan(said: said, call: call, result: result) else { return (Self.status(of: result), false) }
         switch step {
         case .tell(let line):
