@@ -86,7 +86,7 @@ public enum TaskOutcome: Equatable, Sendable {
     /// agent-desktop, when installed and chosen. The task's harness kind is decided by the first observation.
     private let harness: (any DesktopHarness)?
     /// The harness the running (or last) task observes through; `.native` after a fallback. Set by the first observation.
-    public private(set) var taskHarness: HarnessKind = .native
+    public internal(set) var taskHarness: HarnessKind = .native
     /// One line for the CLI step log: the harness the task ran on, with the reason when it fell back.
     public var harnessReport: String {
         taskHarness == .agentDesktop ? "agent-desktop" : "native" + (harnessFallbackReason.map { " (fallback: \($0))" } ?? "")
@@ -114,7 +114,7 @@ public enum TaskOutcome: Equatable, Sendable {
     /// True until the task's first observation has been annotated.
     private var atTaskStart = true
     /// Set by `cancel()`, cleared when a run starts. Readable so tests can tell which runner a stop reached.
-    private(set) var cancelled = false
+    var cancelled = false
     /// While a plan runs, the element cap for each observation (the model is not sent those lists); nil otherwise.
     private var planLimit: Int?
     /// The steps of the current (or last) `run`, kept so `finish` can hand them to the next request as an `EarlierTask`.

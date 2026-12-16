@@ -1820,9 +1820,9 @@ import NoHandsCore
         if case .addressed(let rest) = attention.check(text) { said = rest }
         let request = RouterRequest(say: said, app: ax.frontmostAppName() ?? "Finder",
                                     grammar: mergeGrammar.withLock { $0 }, frontmost: frontmostBundleID())
-        let step: RouterStep
+        let result: RouterResult
         do {
-            step = RouterStep.from(try request.decode(try await routerModel(config).run(request.prompt)))
+            result = try request.decode(try await routerModel(config).run(request.prompt))
         } catch {
             let line = (error as? IntentError).map(PipelineText.hud(for:)) ?? PipelineText.didntCatch
             let status: PromptStatus = line.map { .failed($0) } ?? .stopped(PipelineText.stopped)
@@ -1833,6 +1833,13 @@ import NoHandsCore
             finishRouted(pending, status: .stopped(PipelineText.stopped), kind: "stopped", began: began, clock: clock)
             return nil
         }
+        // No skill fits: the front app's own menus and controls may (L8), unless the request must never be guessed at.
+        if case .notSupported = result, config.shortTasks, ShortTaskGate.mayTry(said), let runner {
+            let status = await runShortTask(pending, request: said, runner: runner, config: config)
+            finishRouted(pending, status: status, kind: "short-task", began: began, clock: clock)
+            return nil
+        }
+        let step = RouterStep.from(result)
         switch step {
         case .nothing:
             overlay.report(id, text: text, status: .ignored(""))
@@ -1873,6 +1880,33 @@ import NoHandsCore
         }
         return nil
     }
+
+    /// A short task (L8) in the task slot: the runner observes and acts through the task guards, the router's model
+    /// chooses. A stop cancels the runner and the call. Nothing that fits ends as `nothingLocalCanDo`.
+    private func runShortTask(_ pending: PendingTask, request: String, runner: TaskRunner, config: AppConfig) async -> PromptStatus {
+        let id = pending.id, text = pending.transcript
+        overlay.report(id, text: text, status: .running(PipelineText.shortTaskLooking))
+        runner.onStatus = { [weak self] status in self?.overlay.report(id, text: text, status: status) }
+        runner.onPrompt = { [weak self] cue in self?.say(cue, kind: "prompt") }
+        defer { runner.onStatus = nil; runner.onPrompt = nil }
+        let model = routerModel(config)
+        do {
+            switch try await runner.runShortTask(request: request, mode: modeMachine.mode, choose: { try await model.run($0) }) {
+            case .done(let line): return .done(line)
+            case .failed(let line): return .failed(line)
+            case .stopped(let line): return .stopped(line ?? PipelineText.stopped)
+            case .notSupported: return nothingLocalCanDo()
+            }
+        } catch {
+            if Task.isCancelled || !canExecute { return .stopped(PipelineText.stopped) }
+            if let e = error as? IntentError { return PipelineText.hud(for: e).map { .failed($0) } ?? .stopped(PipelineText.stopped) }
+            return .failed(PipelineText.didntCatch)
+        }
+    }
+
+    /// The one answer for a request nothing on the Mac can do: no skill, no command and no menu item fits. L6 hands
+    /// such a request to Claude when a key is set.
+    private func nothingLocalCanDo() -> PromptStatus { .failed(RouterStep.notSupportedLine) }
 
     /// The writer (L3, `WriterFlow`): text the user asked NoHands to compose (`write_only`, or a skill whose `wording`
     /// is `reported`), and any send that names a person. Runs in the task slot: a stop cancels every stage.

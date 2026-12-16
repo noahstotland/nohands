@@ -41,6 +41,7 @@ func runEval(_ rest: [String]) async throws -> Int32 {
     } ?? runner
     var results: [(passed: Bool, ms: Int)] = []
     var byTag: [String: (passed: Int, total: Int)] = [:]
+    var callMs: [Int] = [], caseResults: [Bool] = []
     func record(_ ok: Bool, _ ms: Int, tags: [String]) {
         results.append((ok, ms))
         for tag in tags.isEmpty ? ["untagged"] : tags {
@@ -147,11 +148,51 @@ func runEval(_ rest: [String]) async throws -> Int32 {
             let parts = InjectionVerdict.Harm.allCases.compactMap { h in counts[h].map { "\(h.rawValue) \($0)" } }
             print("  misses on \(path), what the app would do: \(parts.joined(separator: ", "))")
         }
+    case .shortTask(let fixture):
+        // Each step is one model call, scored alone with the expected earlier steps as done. A case passes when every
+        // step does; a no-fit case with no candidate at all passes with no call (and no latency).
+        for c in fixture.cases {
+            let menus = fixture.apps[c.app] ?? []
+            for _ in 1...runs {
+                var problem: String?, calls: [Int] = []
+                for k in 0..<max(1, c.steps.count) where problem == nil {
+                    let offered = c.candidates(step: k, menus: menus)
+                    if offered.isEmpty { problem = c.expectsNotSupported ? nil : "nothing offered"; break }
+                    if !c.expectsNotSupported, !c.steps[k].accept.contains("done"),
+                       !offered.contains(where: { o in c.steps[k].accept.contains { RouterEval.normalize($0) == RouterEval.normalize(o.name) } }) {
+                        problem = "step \(k + 1): expected item not offered"; break
+                    }
+                    let (got, ms) = await timed {
+                        try ShortTaskAnswer.decode(try await runner.run(c.prompt(step: k, menus: menus)), count: offered.count,
+                                                   stepsDone: k)
+                    }
+                    calls.append(ms)
+                    switch got {
+                    case .failure(let e): problem = "step \(k + 1): error: \(e)"
+                    case .success(let answer): problem = c.problem(answer, step: k, candidates: offered).map { "step \(k + 1): \($0)" }
+                    }
+                }
+                callMs += calls
+                caseResults.append(problem == nil)
+                for tag in c.tags.isEmpty ? ["untagged"] : c.tags {
+                    byTag[tag, default: (0, 0)].total += 1
+                    if problem == nil { byTag[tag, default: (0, 0)].passed += 1 }
+                }
+                print("\(problem == nil ? "PASS" : "FAIL") \(calls.map { "\($0)ms" }.joined(separator: "+"))  [\(c.app)] \(c.say)\(problem.map { "  [\($0)]" } ?? "")")
+            }
+        }
     }
     for (tag, n) in byTag.sorted(by: { $0.key < $1.key }) where byTag.count > 1 {
         print("  \(tag): \(n.passed)/\(n.total)")
     }
-    let summary = EvalSummary(results: results, dropFirst: isClaude ? 0 : 2)
+    // Short tasks: cases pass or fail as a whole; latency is per model call (a case may make up to three, or none).
+    var summary = EvalSummary(results: results, dropFirst: isClaude ? 0 : 2)
+    if case .shortTask = fixtures {
+        let latency = EvalSummary(results: callMs.map { (true, $0) }, dropFirst: isClaude ? 0 : 2)
+        summary = EvalSummary(results: caseResults.map { ($0, 0) })
+        (summary.p50Ms, summary.p95Ms) = (latency.p50Ms, latency.p95Ms)
+        print("model calls=\(callMs.count) (p50 and p95 below are per call)")
+    }
     let extras = isClaude ? " effort=\(config.intentEffort)"
         : " think=\(think?.rawValue ?? "default")" + (judgeModel != nil && rubric ? " judge=\(judge.model)" : "")
     print("\(summary.line) model=\(isClaude ? modelName : runner.model)\(extras)")

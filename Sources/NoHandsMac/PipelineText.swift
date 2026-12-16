@@ -20,6 +20,8 @@ public enum PipelineText {
     /// The row while the local router decides (L2).
     public static let routing = "thinking…"
     public static let working = "working…"
+    /// A short task (L8) reads the front app's menus and controls before the model chooses.
+    public static let shortTaskLooking = "looking at the menus…"
     /// The answer step's model call (plan C6).
     public static let answering = "answering…"
     public static let answerFailed = "couldn't answer that: ask again"
