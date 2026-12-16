@@ -49,6 +49,7 @@ import Foundation
         (#"{"skill":"messages.open_thread","fields":{"recipient":"emily"}}"#, true),
         (#"{"skill":"mail.draft","fields":{"recipient":"sam","body":"hi","wording":"literal"}}"#, true),
         (#"{"skill":"messages.read_thread","fields":{"recipient":"emily"}}"#, false),
+        (#"{"skill":"mail.draft_reply","fields":{"recipient":"sam","body":"hi","wording":"reported"}}"#, false),
         (#"{"skill":"notes.create","fields":{"body":"hi","wording":"literal"}}"#, false),
         (#"{"skill":"contacts.find","fields":{"name":"emily"}}"#, false),
     ]

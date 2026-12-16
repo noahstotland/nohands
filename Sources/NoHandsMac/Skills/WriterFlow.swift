@@ -44,6 +44,20 @@ public struct MessagesReplyContext: ReplyContextSource {
     }
 }
 
+/// Mail (S3): a reply drafts from the mail open in Mail, read through `mail.read_message` with the sender and subject
+/// the user said, so a different open mail is refused and the reply is written from the request alone.
+public struct MailReplyContext: ReplyContextSource {
+    public let skill = "mail.draft_reply"
+
+    public init() {}
+
+    public func turns(for call: SkillCall, recipient: ResolvedRecipient?, skills: SkillRunner) async -> [SkillTurn] {
+        let read = Writer.readMessage(from: call.text("recipient"), about: call.text("about"))
+        if case .value(.turns(let turns), _) = await skills.run(read, consent: nil) { return turns }
+        return []
+    }
+}
+
 /// The writer's flow (plan L3), as code: resolve the recipient, read the context, write, show, send. The model only
 /// writes the text; everything around it is fixed. It runs in the task slot, so a spoken stop cancels it at any stage.
 @MainActor public final class WriterFlow {
@@ -75,7 +89,7 @@ public struct MessagesReplyContext: ReplyContextSource {
     public private(set) var marks: [(String, ContinuousClock.Instant)] = []
 
     public init(skills: SkillRunner, card: any DraftWriting, writer: (any PromptRunning)?,
-                contexts: [any ReplyContextSource] = [MessagesReplyContext()],
+                contexts: [any ReplyContextSource] = [MessagesReplyContext(), MailReplyContext()],
                 ask: @escaping @MainActor (String) async -> String?, type: @escaping @MainActor (String) async -> String?) {
         self.skills = skills; self.card = card; self.writer = writer; self.ask = ask; self.type = type
         var map: [String: any ReplyContextSource] = [:]

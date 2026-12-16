@@ -19,13 +19,23 @@ public enum Writer {
     }
 
     /// Whether a call names a person who must be resolved to one contact and one handle before it runs: a Messages or
-    /// Mail skill with a `recipient`. `messages.read_thread` keeps the spoken name: it matches the open thread's title.
+    /// Mail skill with a `recipient`. `messages.read_thread` and `mail.draft_reply` keep the spoken name: they match it
+    /// against the open thread's title or the selected mail's sender, and a reply goes to the address Mail already has.
     public static func needsRecipient(_ call: SkillCall) -> Bool {
-        RecipientService(skill: call.name) != nil && call.text("recipient") != nil && call.name != "messages.read_thread"
+        RecipientService(skill: call.name) != nil && call.text("recipient") != nil
+            && !["messages.read_thread", "mail.draft_reply"].contains(call.name)
     }
 
     /// The row while `contacts.find` runs.
     public static func findingLine(_ words: String) -> String { "finding \(ClaudeRequestBuilder.screenText(words, limit: 40))…" }
+
+    /// `mail.read_message` for a reply's context: the open mail, checked against the sender and subject said.
+    public static func readMessage(from: String?, about: String?) -> SkillCall {
+        var fields: [String: SkillValue] = [:]
+        if let from, !from.isEmpty { fields["from"] = .text(from) }
+        if let about, !about.isEmpty { fields["about"] = .text(about) }
+        return SkillCall(name: "mail.read_message", fields: fields)
+    }
 
     // The calls of the chain, built here because only `NoHandsCore` makes a `SkillCall` without decoding one.
 
