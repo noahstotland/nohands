@@ -7,7 +7,7 @@ func runEval(_ rest: [String]) async throws -> Int32 {
     guard let file = rest.first else { usage() }
     var runs = 1, rubric = true, notes = true, hints = true
     var speech: [String]?
-    var model: String?, effort: String?, backend: IntentBackend?, judgeModel: String?
+    var model: String?, effort: String?, backend: IntentBackend?, judgeModel: String?, localAPI: LocalAPI?
     var think: OllamaThink? = .off, judgeThink: OllamaThink? = .off
     let args0 = Array(rest.dropFirst())
     var args = args0
@@ -25,16 +25,21 @@ func runEval(_ rest: [String]) async throws -> Int32 {
         case "--effort": guard AppConfig.efforts.contains(value) else { usage() }; effort = value
         case "--backend": guard let b = IntentBackend(rawValue: value), b == .local || b == .claude else { usage() }; backend = b
         case "--judge-model": judgeModel = value
+        case "--local-api": guard let a = LocalAPI(rawValue: value) else { usage() }; localAPI = a
         case "--think": guard value == "default" || OllamaThink(rawValue: value) != nil else { usage() }; think = OllamaThink(rawValue: value)
         case "--judge-think": guard value == "default" || OllamaThink(rawValue: value) != nil else { usage() }; judgeThink = OllamaThink(rawValue: value)
         default: usage()
         }
     }
     let fixtures = try EvalFile.decode(try Data(contentsOf: URL(fileURLWithPath: file)))
-    let (config, resolver, modelName) = try loadResolver(model: model, effort: effort, backend: backend, modelOnLocal: true)
+    let (config, resolver, modelName) = try loadResolver(model: model, effort: effort, backend: backend, localAPI: localAPI,
+                                                         modelOnLocal: true)
     let isClaude = config.effectiveBackend == .claude
-    if isClaude, args0.contains(where: { ["--think", "--judge-model", "--judge-think"].contains($0) }) {
-        fail("error: --think, --judge-model and --judge-think apply to the local backend")
+    if isClaude, args0.contains(where: { ["--think", "--judge-model", "--judge-think", "--local-api"].contains($0) }) {
+        fail("error: --think, --judge-model, --judge-think and --local-api apply to the local backend")
+    }
+    if !isClaude, config.localAPI == .openai, case .intent = fixtures {
+        fail("error: intent fixtures run the classic loop, which needs localAPI ollama")
     }
     guard let runner = isClaude ? PromptRunners.make(config: config) : OllamaPromptRunner(config: config, think: think)
     else { fail("error: LLM off") }

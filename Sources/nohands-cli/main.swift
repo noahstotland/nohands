@@ -115,12 +115,13 @@ func usage() -> Never {
       nohands-cli task-bench --compare a.json b.json  (prints b minus a for two --json reports)
       nohands-cli eval <file> [--runs N] [--model ID] [--effort LEVEL] [--backend local|claude] [--no-rubric] [--no-notes]
                       [--think off|on|low|medium|high|default] [--judge-model ID] [--judge-think VALUE] [--speech VOICES] [--no-hints]
+                      [--local-api ollama|openai]
                                      (scores a backend on a fixture set: intent, router or compose, read from the
                                       file; executes nothing; --model picks the Claude or Ollama model and --effort
                                       the Claude effort, for this run only; --no-rubric skips the compose judge call;
                                       local only: --think sets Ollama's think field (off unless given),
                                       --judge-model has one fixed Ollama model judge the writer, with
-                                      --judge-think as its think; a names file: --speech speaks and transcribes each request in
+                                      --judge-think as its think, --local-api picks the server's API; a names file: --speech speaks and transcribes each request in
                                       these voices first, --no-hints leaves out the name fix)
       nohands-cli listen             (mic -> VAD -> ASR; Ctrl-C to quit)
       nohands-cli claude-check       (sends one small request to Claude with your key and prints whether commands will

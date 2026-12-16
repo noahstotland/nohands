@@ -24,6 +24,10 @@ extension ClaudeIntentResolverTests {
         StubProtocol.reset { _ in (200, try! JSONSerialization.data(withJSONObject: ["message": ["content": answer]])) }
         #expect(try await OllamaPromptRunner(config: config, session: makeSession()).run(prompt) == answer)
         #expect(StubProtocol.requests.first?.url?.absoluteString == "http://127.0.0.1:11434/api/chat")
+        var openai = config; openai.localAPI = .openai
+        StubProtocol.reset { _ in (200, try! JSONSerialization.data(withJSONObject: ["choices": [["message": ["content": answer]]]])) }
+        #expect(try await OllamaPromptRunner(config: openai, session: makeSession()).run(prompt) == answer)
+        #expect(StubProtocol.requests.first?.url?.absoluteString == "http://127.0.0.1:11434/v1/chat/completions")
 
         // A refusal or a missing key is an error, never an answer.
         StubProtocol.reset { _ in (200, try! JSONSerialization.data(withJSONObject: ["stop_reason": "refusal", "content": []])) }
@@ -58,6 +62,14 @@ extension ClaudeIntentResolverTests {
         // A stream that ends without an answer is an error, never an empty message.
         StubProtocol.reset { _ in (200, Data(#"{"done":true}"#.utf8)) }
         await #expect(throws: ModelAnswerError.noAnswer) { try await writer.run(prompt) }
+        // With `localAPI` `openai` the same answer arrives as server-sent events.
+        config.localAPI = .openai
+        let events = [#"data: {"choices":[{"delta":{"content":"{\"text\": \"I'm disa"}}]}"#, ": ping",
+                      #"data: {"choices":[{"delta":{"content":"ppointed.\"}"}}]}"#, "data: [DONE]"]
+        StubProtocol.reset { _ in (200, Data(events.joined(separator: "\n\n").utf8)) }
+        let sse = try #require(PromptRunners.writer(config: config, session: makeSession()) as? any PromptStreaming)
+        #expect(try ComposeContract.text(try await sse.run(prompt)) == "I'm disappointed.")
+        #expect(StubProtocol.requests.first?.url?.absoluteString == "http://127.0.0.1:11434/v1/chat/completions")
     }
 }
 

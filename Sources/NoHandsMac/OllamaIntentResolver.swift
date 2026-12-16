@@ -1,7 +1,8 @@
 import Foundation
 import NoHandsCore
 
-/// Resolves a transcript with a local Ollama model. One request, no retries, hard deadline.
+/// Resolves a transcript with a local Ollama model. One request, no retries, hard deadline. Its bodies are Ollama's
+/// alone: with `localAPI` `openai` it refuses with `needsOllama` (the classic loop is not carried over, NH-389).
 public actor OllamaIntentResolver: IntentResolving {
     static let bodyPrefixLimit = 200
 
@@ -16,6 +17,7 @@ public actor OllamaIntentResolver: IntentResolving {
     }
 
     public func resolve(_ stepRequest: StepRequest) async throws -> IntentStep {
+        guard config.localAPI == .ollama else { throw IntentError.needsOllama }
         let body: Data
         do {
             body = try OllamaRequestBuilder(model: config.resolvedLocalModel).body(request: stepRequest)
@@ -36,6 +38,7 @@ public actor OllamaIntentResolver: IntentResolving {
     }
 
     public func plan(goal: String) async throws -> TaskPlan? {
+        guard config.localAPI == .ollama else { return nil }
         let started = ContinuousClock.now
         let data = try await post(OllamaRequestBuilder(model: config.resolvedLocalModel).planBody(goal: goal))
         let plan = TaskPlan.decode(fromOllamaResponse: data)
@@ -49,10 +52,10 @@ public actor OllamaIntentResolver: IntentResolving {
         try await Self.send(body, config: config, session: session, deadline: deadline)
     }
 
-    /// The one local POST, shared with the rewrite request. A refused connection is `localUnavailable`, an unknown
-    /// model `modelMissing`.
+    /// The one local POST, shared with the rewrite request, to the chat path of `localAPI` (the body must match it). A
+    /// refused connection is `localUnavailable`, an unknown model `modelMissing`.
     static func send(_ body: Data, config: AppConfig, session: URLSession, deadline: Duration) async throws -> Data {
-        var request = URLRequest(url: config.ollamaBaseURL.appendingPathComponent("api/chat"))
+        var request = URLRequest(url: config.ollamaBaseURL.appendingPathComponent(config.localAPI.chatPath))
         request.httpMethod = "POST"
         request.timeoutInterval = TimeInterval(deadline.components.seconds) + 2
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")

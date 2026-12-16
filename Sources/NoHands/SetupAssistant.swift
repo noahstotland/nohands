@@ -221,7 +221,7 @@ final class SetupModel: ObservableObject {
         var config = hooks.config()
         config.anthropicAPIKey = key
         let check = ClaudeConnectionCheck(config: config)
-        let ollama = OllamaClient(baseURL: config.ollamaBaseURL), localName = config.resolvedLocalModel
+        let ollama = OllamaClient(config: config), localName = config.resolvedLocalModel
         Task {
             let result = await check.run()
             guard result.kind == .connected else {
@@ -263,11 +263,16 @@ final class SetupModel: ObservableObject {
         guard localTask == nil else { return }
         let config = hooks.config()
         let model = config.resolvedLocalModel
-        let client = OllamaClient(baseURL: config.ollamaBaseURL)
+        let client = OllamaClient(config: config)
         local = .running("Checking for Ollama…", nil)
         localTask = Task {
             defer { localTask = nil }
             do {
+                // An OpenAI-compatible server (NH-389): nothing to install or download, only a check.
+                if config.localAPI == .openai, await client.status(model: model) != .ready {
+                    local = .failed("Start your local model server and load \(model) in it, then try again.")
+                    return
+                }
                 if await client.status(model: model) == .notRunning {
                     let app: URL
                     if let installed = OllamaClient.installedAppURL() {
