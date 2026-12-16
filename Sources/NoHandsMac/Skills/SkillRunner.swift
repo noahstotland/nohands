@@ -59,7 +59,7 @@ public struct ClearedSkillCall: Sendable {
     let registry: SkillRegistry
     let grants: any GrantChecking
     let catalog: [SkillDefinition]
-    /// C5 sets it from config.
+    /// From config (`AppConfig.skillPolicy`) when `ActionExecutor` makes the runner.
     public var policy: SkillPolicy
 
     public init(registry: SkillRegistry = .standard, grants: any GrantChecking = MacGrantChecker(),

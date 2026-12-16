@@ -356,3 +356,27 @@ import Foundation
         #expect(config.correctionLog == expected, "\(json ?? "nil")")
     }
 }
+
+/// Skill autonomy (plan C5): `pays` and `deletes` stay `ask` whatever the file says, a bad class or value keeps the safe
+/// default (D1: `sends` counts down 4 s), and the countdown stays between 2 and 15 s.
+@Test func skillAutonomyIsParsedLenientlyAndClamped() throws {
+    let safe = SkillPolicy.safe.byClass
+    func with(_ changes: [Consequence: Autonomy]) -> [Consequence: Autonomy] { safe.merging(changes) { $1 } }
+    let table: [(String?, [Consequence: Autonomy], Duration)] = [
+        (nil, safe, .seconds(4)),
+        ("{}", safe, .seconds(4)),
+        (#"{"skillAutonomy":{"sends":"auto","reads_private":"ask","none":"countdown"}}"#,
+         with([.sends: .auto, .readsPrivate: .ask, .none: .countdown]), .seconds(4)),
+        (#"{"skillAutonomy":{"pays":"auto","deletes":"countdown","sends":"ask"}}"#, with([.sends: .ask]), .seconds(4)),
+        (#"{"skillAutonomy":{"sends":"always","reads_private":1,"buys":"auto","none":"ask"}}"#, with([.none: .ask]), .seconds(4)),
+        (#"{"skillAutonomy":"auto"}"#, safe, .seconds(4)),
+        (#"{"skillCountdownMs":0}"#, safe, .seconds(2)),
+        (#"{"skillCountdownMs":60000}"#, safe, .seconds(15)),
+        (#"{"skillCountdownMs":6500}"#, safe, .milliseconds(6500)),
+        (#"{"skillCountdownMs":"soon"}"#, safe, .seconds(4)),
+    ]
+    for (json, byClass, countdown) in table {
+        let config = try AppConfig.load(from: json.map { Data($0.utf8) }, environment: [:])
+        #expect(config.skillPolicy == SkillPolicy(byClass: byClass, countdown: countdown), "\(json ?? "nil")")
+    }
+}

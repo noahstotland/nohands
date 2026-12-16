@@ -66,8 +66,12 @@ private func decode(_ action: String) -> Result<Action, IntentDecodeError> {
         (send, .safe, .showDraft(draft, sendAfter: .seconds(4))),
         (send, allAuto, .showDraft(draft, sendAfter: .seconds(4))),
         (send, allAsk, .showDraft(draft, sendAfter: nil)),
-        // A send with nothing to draft waits for a yes unless the policy says auto.
+        // A send with nothing to draft waits for a yes. `auto` skips only a wait, never the showing: a draft the model
+        // may have written still waits; only a send that carries no text runs at once.
         (try call(#"{"skill":"mail.send_draft"}"#), .safe, .confirm(what: "send a draft email that already exists")),
+        (try call(#"{"skill":"mail.send_draft"}"#), allAuto, .confirm(what: "send a draft email that already exists")),
+        (try call(#"{"skill":"calendar.move","fields":{"event":"standup","to":"3pm"}}"#), allAuto, .run),
+        (try call(#"{"skill":"calendar.move","fields":{"event":"standup","to":"3pm"}}"#), .safe, .confirm(what: "move an existing event to a new time")),
         // `pays` and `deletes` wait for a yes whatever the policy.
         (try call(#"{"skill":"test.erase","fields":{"name":"x"}}"#), allAuto, .confirm(what: "erase a test thing")),
         (try call(#"{"skill":"test.buy"}"#), allAuto, .confirm(what: "buy a test thing")),
