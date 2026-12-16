@@ -10,10 +10,10 @@ public enum AnswerStep: Equatable, Sendable {
     case ask(ModelPrompt)
     /// The panel shows this text as it is, with no model call.
     case show(String)
-    /// One line on the prompt's row, no model call and no panel.
+    /// One line on the prompt's row, no model call and no panel: the read found nothing, which is the answer.
     case tell(String)
 
-    /// The read came back with nothing in it.
+    /// The read came back with nothing in it and no line of its own.
     public static let emptyLine = "nothing to answer from: the read came back empty"
 
     /// The step for a routed skill's result. Nil when the skill is not a read or did not return data: the row then
@@ -22,7 +22,10 @@ public enum AnswerStep: Equatable, Sendable {
                             catalog: [SkillDefinition] = SkillCatalog.all) -> AnswerStep? {
         guard catalog.first(where: { $0.name == call.name })?.consequence == .readsPrivate,
               case .value(let data, _) = result else { return nil }
-        guard AnswerData.hasContent(data) else { return .tell(emptyLine) }
+        guard AnswerData.hasContent(data) else {
+            // The skill's own line says what was not there ("no events on Friday").
+            return .tell(result.line.contains(where: \.isLetter) ? result.line : emptyLine)
+        }
         // Contact cards are shown, not answered: their phone numbers and addresses never reach a model
         // (`SkillResult.promptBlock` shows labels only), so a model could only say it does not know.
         if case .candidates(let people) = data { return .show(AnswerData.panelText(people)) }
@@ -61,7 +64,9 @@ public enum AnswerQuestion {
     /// A read with a spoken `recipient` (not a phone number or address): the `contacts.find` call that looks the name
     /// up, so the read can use the contact's own name (`resolvedRead`). Nil for any other call.
     public static func contactLookup(for call: SkillCall) -> SkillCall? {
-        guard SkillCatalog.named(call.name)?.consequence == .readsPrivate, RecipientService(skill: call.name) != nil,
+        // A skill with a `body` writes to the recipient (`mail.draft_reply`): it needs an address, which L3 resolves.
+        guard let skill = SkillCatalog.named(call.name), skill.consequence == .readsPrivate, skill.field("body") == nil,
+              RecipientService(skill: call.name) != nil,
               let words = call.text("recipient"), words.contains(where: \.isLetter), !MessagesHistory.isAddress(words)
         else { return nil }
         return SkillCall(name: "contacts.find", fields: ["name": .text(words)])

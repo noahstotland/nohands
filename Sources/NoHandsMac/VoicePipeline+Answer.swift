@@ -20,7 +20,7 @@ extension VoicePipeline {
         guard let step = AnswerStep.plan(said: said, call: call, result: result) else { return (Self.status(of: result), false) }
         switch step {
         case .tell(let line):
-            return (.failed(line), false)
+            return (.done(line), false)
         case .show(let data):
             return showAnswer(title: result.line, data)
         case .ask(let prompt):

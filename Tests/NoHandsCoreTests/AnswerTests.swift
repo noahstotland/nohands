@@ -78,6 +78,7 @@ private func call(_ name: String, _ fields: [String: String] = [:]) -> SkillCall
     #expect(AnswerQuestion.contactLookup(for: read) == call("contacts.find", ["name": "emily"]))
     #expect(AnswerQuestion.contactLookup(for: call("messages.read_thread", ["recipient": "+1 555 0100"])) == nil)
     #expect(AnswerQuestion.contactLookup(for: call("messages.send", ["recipient": "emily", "body": "hi"])) == nil)   // not a read
+    #expect(AnswerQuestion.contactLookup(for: call("mail.draft_reply", ["recipient": "emily", "body": "hi"])) == nil)   // writes
 }
 
 /// The panel cuts a long answer at a sentence, stays up longer for a longer answer within limits, and closes only on

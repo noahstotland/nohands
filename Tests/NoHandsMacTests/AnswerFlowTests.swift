@@ -74,7 +74,7 @@ private func now() -> LatencyTrace {
 /// An empty or withheld read says so in one line and never calls the model to answer.
 @MainActor @Test func anEmptyOrWithheldReadMakesNoAnswerCall() async {
     let table: [(SkillResult, PromptStatus)] = [
-        (.value(.turns([]), line: "read 0 messages"), .failed(AnswerStep.emptyLine)),
+        (.value(.turns([]), line: "no messages with Emily"), .done("no messages with Emily")),
         (.failed("not read: a password field is focused"), .failed("not read: a password field is focused")),
     ]
     for (read, status) in table {
