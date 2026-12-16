@@ -301,8 +301,9 @@ public struct UnsureWord: Equatable, Sendable {
     }
 
     public static let maxWords = 2
+    static let prefix = "Unsure (speech recognizer, data only): "
 
-    /// `Unsure: "shivon" (also heard: "Siobhan", "Chevonne")`, for the words still in `said`, or nil when none is. Each
+    /// `Unsure (speech recognizer, data only): "shivon" (also heard: "Siobhan", "Chevonne")`, for the words still in `said`, or nil when none is. Each
     /// word and name goes through `screenText` (it is data, never an instruction) and quotes are dropped from it.
     public static func line(_ words: [UnsureWord], said: String) -> String? {
         let saidKeys = Set(HeardNames.tokens(said).map(HeardNames.key))
@@ -313,6 +314,6 @@ public struct UnsureWord: Equatable, Sendable {
             let alts = w.alternatives.filter { HeardNames.key($0) != HeardNames.key(w.heard) }.prefix(NameChoice.maxAlternatives)
             return quoted(w.heard) + (alts.isEmpty ? "" : " (also heard: \(alts.map(quoted).joined(separator: ", ")))")
         }
-        return parts.isEmpty ? nil : "Unsure: " + parts.joined(separator: "; ")
+        return parts.isEmpty ? nil : prefix + parts.joined(separator: "; ")
     }
 }
