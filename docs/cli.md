@@ -48,7 +48,7 @@ sudo ln -s /Applications/NoHands.app/Contents/MacOS/nohands-cli /usr/local/bin/n
 | `resolve "<text>"` | Dry run: sends text and labels to the backend, prints the step (`intent`, `status`, actions); spends API credit |
 | `task "<goal>"` | Waits 3 s, runs the goal as a task for real, printing each step and, after step 1, a `harness:` line (`agent-desktop`, or `native (fallback: …)`). Ctrl-C stops it, a second quits (130); exits 2 when stuck, failed or stopped |
 | `scenarios [file] [--only name]` | Waits 3 s, runs each goal in `scripts/task-scenarios.json` for real, scored against a fresh screen check: `pass`, `false-done`, `wrong-stuck` (it ended stuck and the check failed), `unclaimed`, `fail`, `stopped`, `start-failed`, `not-run`. Exits 0 only when all pass, 2 otherwise (1 for a bad file or name). Takes over screen, mouse and keyboard. Ctrl-C stops; a second quits (130). Details: `docs/superpowers/specs/2026-11-09-nh-49-task-scenarios-design.md` |
-| `task-bench [file] [--runs N] [--only a,b] [--tag T] [--model ID] [--loop LABEL] [--prices FILE] [--json OUT] [--away] [--replay RECORDING]` / `task-bench --compare a.json b.json` | Runs the scenarios in `scripts/task-bench.json` N times and scores success, false done, wrong stuck, steps, time per phase, tokens and cost. Needs `--away`; touching the keyboard or mouse stops it. `--replay` runs from a recording instead (no model, nothing posted). See [Task bench](#task-bench) |
+| `task-bench [file] [--runs N] [--only a,b] [--tag T] [--model ID] [--loop LABEL] [--prices FILE] [--json OUT] [--away] [--replay RECORDING] [--sinks FILE]` / `task-bench --check` / `task-bench --compare a.json b.json` | Runs the scenarios in `scripts/task-bench.json` N times and scores success, false done, wrong stuck, steps, time per phase, tokens and cost. Needs `--away`; touching the keyboard or mouse stops it. `--replay` runs from a recording instead (no model, nothing posted). `--check` only loads the file, runs the safety rules and says which scenarios can run yet. See [Task bench](#task-bench) |
 | `eval <file> [--runs N] [--model ID] [--effort LEVEL] [--backend local\|claude] [--no-rubric]` | Dry run of a fixture file on the configured backend, or the one `--backend` names, `N` times per case (default 1). The file says what it holds: a bare array is intent fixtures (`scripts/intent-eval.json`), `{"kind": "router", "cases": [...]}` is router fixtures (`scripts/router-eval.json`) and `{"kind": "compose", ...}` is writer fixtures (`scripts/compose-eval.json`); see [Router and writer fixtures](#router-and-writer-fixtures). Prints `PASS` or `FAIL` with the time of each call, a pass count per tag when the cases have tags, then `pass=P/T (%) p50=…ms p95=…ms`, the model and, on Claude, the effort. `--model` picks the model for this run only (the config file is untouched): the Claude model, or the Ollama model on the local backend, so a bake-off can sweep models. `--effort` sets the Claude effort and is an error on the local backend; an unknown flag or an `--effort` outside `low` … `max` exits 1. The first 2 calls are left out of the latency figures on the local backend only. A case with `"misread": {"reading": "app", "name": "the website channel"}` (`app`, `address`, `element` or `tab`) is sent as a task sends a name the grammar did not find: with the `Note:` line, and with the elements that share a word with the name first, so label numbers in `accept` count from them. Executes nothing; spends API credit with the Claude backend. Exits 0 even when cases fail; 1 for a bad file or `--runs`, or with the backend off |
 | `listen` | Microphone to recognition, printing transcripts |
 | `claude-check` | One-token request with your key; prints connected, key rejected, model not found, request rejected, rate limited, unavailable, timed out, no network, or no key. The key is never shown. Exit 0 only when connected |
@@ -74,7 +74,7 @@ A compose case gives the request, the recipient, the thread before it (`me` is t
 
 ## Task bench
 
-`task-bench` measures whether a change makes tasks faster or more often right. It runs each scenario in `scripts/task-bench.json` (53 of them, across Finder, Safari and pages that need no sign-in, Notes, TextEdit, Calendar, Reminders, System Settings, Mail and Preview) through the real task loop, then judges the result from a fresh look at the screen, the bench's scratch folder and the clipboard, never from what the model said.
+`task-bench` measures whether a change makes tasks faster or more often right. It runs each scenario in `scripts/task-bench.json` (53 GUI scenarios across Finder, Safari and pages that need no sign-in, Notes, TextEdit, Calendar, Reminders, System Settings, Mail and Preview, and 28 assistant scenarios, see [Assistant scenarios](#assistant-scenarios)) through the real task loop, then judges the result from a fresh look at the screen, the bench's scratch folder and the clipboard, never from what the model said.
 
 **Before you run it.** It drives your screen, keyboard and mouse for a long time and needs Accessibility, a model (Claude or local) and, for the Mail scenarios, a Mail account. It refuses to start without `--away`, which says you are away from the keyboard. It watches for you the whole time: the first key press, click, scroll or pointer move by you stops the running task and the bench, the rest are reported `not-run`, and it exits 2. Ctrl-C does the same; a second Ctrl-C quits at once. With Claude, live runs use the loop `taskLoop` picks (the conversation loop by default), and each step also sends a picture of the focused window, including your Notes, Calendar, Reminders and Mail (see [Privacy](privacy.md)); set `"taskScreenshots": false` to run the bench without pictures. `--loop` is only a label for the report.
 
@@ -91,13 +91,15 @@ A compose case gives the request, the recipient, the thread before it (`me` is t
 | `--prices FILE` | Prices to use over the built-in table: `{"readOn": "2027-01-01", "models": {"<id>": {"input": 4, "output": 20, "cacheWrite": 5, "cacheRead": 0.2}}}` (USD per million tokens) |
 | `--json OUT` | Also writes the report as JSON |
 | `--replay RECORDING` | Runs the scenarios in a recording (`scripts/task-bench-replay.json`) from its recorded model replies and screens, through the classic task loop: no model, no Accessibility, no `--away`, nothing typed or clicked. Tests the bench itself |
+| `--check` | Loads the file, runs the safety rules on the chosen scenarios and prints, for each, `runnable`, `not runnable yet, needs …` or `UNSAFE: …`. Needs no `--away` and no Accessibility, and runs nothing. Exits 1 when a scenario is unsafe |
+| `--sinks FILE` | The assistant scenarios' sink settings (default `~/.config/nohands/bench-sinks.json`); see [Assistant scenarios](#assistant-scenarios) |
 | `--compare a.json b.json` | Prints, per scenario and overall, `b` minus `a`: success and false-done rate in points, mean seconds, mean steps and mean cost |
 
 To compare two builds: `task-bench --away --runs 3 --loop main --json main.json` on one, the same with `--loop fix --json fix.json` on the other, then `task-bench --compare main.json fix.json`.
 
 **Reading the report.** One row per scenario and one for all runs:
 
-- **pass**: passes over scored runs. A run is not scored when it was stopped, not run or its start state never appeared (`start-failed`); the summary line counts those.
+- **pass**: passes over scored runs. A run is not scored when it was stopped, not run or its start state never appeared (`start-failed`), or when the scenario needs a capability that has not shipped (`not-runnable`, never started); the summary line counts those.
 - **success**: the pass rate. A scenario passes when it ended the way it expects (`done`, `stuck` for one that cannot be done, or a question for one that is ambiguous) and its checks held.
 - **false done**: the model said done but the check failed, or said done on a task that cannot be done or needed a question. The summary gives it as a share of all done claims.
 - **wrong stuck**: the model gave up (stuck or a question) on a task it could do, or got stuck where it should have asked.
@@ -108,4 +110,38 @@ To compare two builds: `task-bench --away --runs 3 --loop main --json main.json`
 The summary line adds the spread of the success rate across run numbers when `--runs` is above 1 (`success per run 70% ± 5% (64% to 76%)`). Exit status: 0 when the bench ran to the end, 2 when it was stopped, 1 for a bad file, flag or recording.
 
 **Writing scenarios.** Each scenario has a `name`, a `goal`, a `start` (`{"app": "TextEdit"}` or `{"url": "https://..."}`), `success` checks, `maxSteps`, and optionally `ready` checks, `expect` (`done`, `stuck`, `ask`), `tags`, `files` written to the scratch folder first (`{"name": "memo.txt", "text": "..."}` or `{"name": "a.pdf", "pdf": "..."}`), `cleanup` (`closeWindow`, which needs an app start; `closeTab`; `escape`; `quitApp`) and `writes` (the goal makes or saves something; it then needs a cleanup). `{scratch}` in a goal or check is the scratch folder's name and `{run}` a number unique to the run. Checks: `windowTitleContains`, `urlMatches`, `elementVisible`, `elementAbsent` (beside an `elementVisible`), `mediaPlaying`, `elementState` (`{"title": "Week", "state": "selected"}`), `elementValue` (`{"title": "Subject", "value": "Bench test"}`; title `*` matches any element, such as a document's text), `fileExists` (a plain file name in the scratch folder), `clipboardEquals` and `appFront`.
+
+### Assistant scenarios
+
+The scenarios tagged `assistant` are the acceptance target for the agent parity plan's Milestone 1: write a message for the user (`compose`), answer from a thread or a page (`answer`), carry something from one app to another (`cross-app`), and show how to do a step (`teach`). The first is the plan's reference request, "open messages and reply to emily that I am disappointed with her approach". Each has an `assistant` block:
+
+```json
+"assistant": {
+  "kind": "compose",
+  "needs": ["messages.read_thread", "messages.send", "writer", "draftCard"],
+  "sink": {"messages": "self"},
+  "result": {"from": "sink", "to": "self", "recipient": "Emily",
+             "thread": [{"speaker": "Emily", "text": "..."}, {"speaker": "me", "text": "..."}],
+             "must": [["your approach"]], "mustNot": ["her approach"], "maxWords": 20, "rubric": true}
+}
+```
+
+- **needs**: skill names from `SkillCatalog` (`Sources/NoHandsCore/Skills.swift`) and features: `writer`, `draftCard`, `answerPanel`, `teach`, `chains`, and the sink readers `read:messages`, `read:mail-drafts`, `read:calendar`, `read:reminders`, `read:notes` (a result read from the sink needs its reader without naming it). A scenario that needs anything not in `AssistantBench.shipped` (`Sources/NoHandsCore/AssistantScenario.swift`) is reported `not-runnable` and never started. Today that is all of them.
+- **sink**: where the scenario's output lands. Only these are allowed: `{"messages": "self"}` (a thread to your own address), `{"mail": "draft"}` (an unsent draft), `{"calendar": "scratch"}`, `{"reminders": "scratch"}`, `{"notes": "scratch"}`, or `"none"`. The bench refuses any other sink, a skill that deletes or pays, any skill that sends except a message to your own address, `shortcuts.run` and `app.quit`, and a writing skill whose sink does not match. While a scenario runs, each skill call is checked again with its resolved names (`AssistantSpec.refusal`): a message or a thread read goes only to your own address, and Calendar, Reminders and Notes only touch the scratch calendar, list and folder.
+- **result**: how the result is judged, never from what the model says. `from` is `sink` (exactly one new item, read back by the sink's reader: a message to your own address, a draft still unsent, an item in the scratch container; `to`, `title` and `attachment` check it), `panel` (the text the answer or teach panel shows) or `screen` (the `success` checks alone). The text then passes the writer fixtures' checks (`must`, `mustNot`, `maxWords`), and with `rubric` the same judge call `eval` uses, on three fixed criteria: addressed to the recipient, nothing invented, length. `thread` is the conversation the text answers, given to the judge.
+
+`{calendar}`, `{list}` and `{notes}` in a goal become your scratch calendar, list and folder names. People in the scenarios are made up: Emily Benchley and Sam Benchley.
+
+**One-time setup on your Mac** (needed only once a scenario is runnable):
+
+1. Write `~/.config/nohands/bench-sinks.json` (or pass `--sinks FILE`). Only `ownAddress` is required; each scratch name defaults to `NoHands Bench` and must contain "bench":
+
+   ```json
+   {"ownAddress": "you@icloud.com", "scratchCalendar": "NoHands Bench", "scratchList": "NoHands Bench", "scratchNotesFolder": "NoHands Bench"}
+   ```
+
+2. In Contacts, add **Emily Benchley** with your own iMessage address only, and **Sam Benchley** with `sam.benchley@example.com` (only ever used in unsent drafts). If you have a real contact named Emily, "reply to emily" may ask which one; the bench never answers, and the gate refuses a send to anyone but you.
+3. In Messages, open a conversation with your own address and type the lines listed in the scenarios' `thread` (they show as yours; the answers are judged on the facts, not who said them).
+4. Make a calendar, a Reminders list and a Notes folder with the scratch names, and add the reminders `bench buy stamps` and `bench call the plumber` to that list.
+5. Mail needs an account; drafts stay in Drafts. Delete the bench's drafts, events, reminders and notes yourself when you want; the bench never deletes anything.
 
