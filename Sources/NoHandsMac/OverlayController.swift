@@ -23,6 +23,10 @@ public final class OverlayController {
     /// The bottom-right panel with the current prompt's phrase, steps and progress (see `TaskPanelText`).
     private var taskPanel: NSPanel?
     private var shownTask: (content: TaskPanelContent, size: CGSize)?
+    /// The draft card (plan C4), bottom centre of the pointer's screen: the one multi-line surface besides the corner
+    /// panel. Like every overlay panel it never becomes key, so the app the user is in keeps the keyboard.
+    private var draftPanel: NSPanel?
+    private var shownDraft: (content: DraftCardContent, size: CGSize)?
 
     /// Where the status bar sits; changing it redraws at once.
     public var statusBarPosition: StatusBarPosition = .corner {
@@ -123,6 +127,31 @@ public final class OverlayController {
     public func report(_ id: Int, trail: TaskTrail) {
         board.report(id: id, trail: trail, now: .now)
         renderBoard()
+    }
+
+    /// Draws the card, or redraws it when its content changed. True once it is on screen.
+    public func showDraftCard(_ content: DraftCardContent) -> Bool {
+        let screenCG = Self.visibleBoundsCG(containing: Self.pointerCG())
+        guard screenCG.width > 0, screenCG.height > 0 else { return false }
+        let width = min(DraftCardView.width, max(1, screenCG.width - 32))
+        let height = min(DraftCardView.height(of: content, width: width), max(1, screenCG.height - 32))
+        let size = CGSize(width: width, height: height)
+        let originCG = CGPoint(x: screenCG.midX - width / 2, y: screenCG.maxY - Self.taskPanelInset - height)
+        let frame = CoordinateMapper.toAppKit(CGRect(origin: originCG, size: size), primaryScreenHeight: Self.primaryHeight)
+        let panel = draftPanel ?? Self.makePanel()
+        draftPanel = panel
+        if panel.frame != frame { panel.setFrame(frame, display: false) }
+        if shownDraft?.content != content || shownDraft?.size != size {
+            panel.contentView = DraftCardView(frame: CGRect(origin: .zero, size: size), content: content)
+            shownDraft = (content, size)
+        }
+        show(panel)
+        return panel.isVisible
+    }
+
+    public func hideDraftCard() {
+        shownDraft = nil
+        if let draftPanel { fadeOut(draftPanel) }
     }
 
     static let boardWidth: CGFloat = 720

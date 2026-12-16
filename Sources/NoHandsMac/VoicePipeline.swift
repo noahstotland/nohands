@@ -294,9 +294,10 @@ import NoHandsCore
     /// Re-reads `isBusy` once NoHands' speech has ended, so the flag does not stay set until the next utterance.
     private var busyRecheck: Task<Void, Never>?
 
-    /// A task runs, or NoHands' speech plays (or ended under a second ago): a near miss of a stop phrase stops then.
+    /// A task runs, the draft card is up, or NoHands' speech plays (or ended under a second ago): a near miss of a stop
+    /// phrase stops then.
     var isBusy: Bool {
-        activeTask != nil || speaker.map { SpeakerRule.isSpeaking(at: .now, spoken: $0.current) } == true
+        activeTask != nil || executor.draftCard.isOpen || speaker.map { SpeakerRule.isSpeaking(at: .now, spoken: $0.current) } == true
     }
 
     /// Hands `isBusy` to the merge buffer and to `emit`.
@@ -321,7 +322,7 @@ import NoHandsCore
     func stopReleased(_ text: String, trace: LatencyTrace) {
         guard !stopped, !fastStopActive, let at = trace.speechEnd, handledStop != at else { return }
         speaker?.cut()   // a stop phrase is never NoHands' own line heard back
-        guard activeTask != nil else { return }
+        guard activeTask != nil || executor.draftCard.isOpen else { return }
         let row = listeningID ?? newPromptID()
         listeningID = nil
         releasedStop = at
@@ -345,6 +346,11 @@ import NoHandsCore
         PipelineLog.utterance(trace: trace, transcript: text, outcome: "dropped", detail: "dropped")
         return true
     }
+
+    /// The consent to pass to `SkillRunner.run` for a skill the user asked for outside a task (plan C4): the draft card.
+    /// Run the skill inside the task slot, as a rewrite is, so other speech waits behind it; the card hears speech and
+    /// stops either way.
+    public var skillConsent: DraftCardConsent { executor.draftCard }
 
     /// The outcome of the most recent task (for tests and diagnostics).
     private(set) var lastTaskOutcome: TaskOutcome?
@@ -818,6 +824,7 @@ import NoHandsCore
         recent.clear()
         stopped = true
         closePick(.stopped(PipelineText.cancelled))
+        executor.draftCard.stop()
         speaker?.cut()
         mic?.stop()
         mic = nil
@@ -898,7 +905,8 @@ import NoHandsCore
         guard !stopped, !fastStopActive else { return }
         syncBusy()
         let speaking = speaker?.current.map { $0.end == nil } ?? false
-        let state = StopFastPath.State(mode: modeMachine.mode, taskRunning: activeTask != nil, speaking: speaking)
+        let state = StopFastPath.State(mode: modeMachine.mode, taskRunning: activeTask != nil || executor.draftCard.isOpen,
+                                       speaking: speaking)
         guard StopFastPath.shouldStop(partial, state: state, attention: attention) else {
             prepareEarly(partial)
             return
@@ -909,7 +917,7 @@ import NoHandsCore
         speaker?.cut()
         // With no task, cutting the speech is all: the stop utterance still runs as usual when it ends ("cancel" hides
         // the numbers and closes a file list).
-        guard activeTask != nil else { return }
+        guard activeTask != nil || executor.draftCard.isOpen else { return }
         let row = listeningID ?? newPromptID()
         listeningID = nil
         stoppedFromPartial = .now
@@ -968,7 +976,8 @@ import NoHandsCore
         if handledByStopLane(text, trace: trace, row: row) { return }
         speaker?.cut()   // anything else, a stop included, is the user: NoHands stops talking
         let job = Job(id: row ?? newPromptID(), transcript: text, trace: trace, shown: row != nil, busy: busy)
-        if activeTask != nil { self.busy(job); return }
+        // The draft card hears speech first, even when no task slot holds it (L2 may run a skill outside one).
+        if activeTask != nil || executor.draftCard.isOpen { self.busy(job); return }
         if let pending = await process(job) { startTask(pending) }
     }
 
@@ -986,6 +995,14 @@ import NoHandsCore
         if attention.isStop(job.transcript, busy: true) {
             handledStop = job.trace.speechEnd
             stopTask(job)
+        } else if let line = executor.draftCard.hear(job.transcript) {
+            // The draft card is up (plan C4): its edits, "send it", or a yes to its question. Never routed as a command.
+            if line.isEmpty {
+                if job.shown { overlay.report(job.id, text: job.transcript, status: .ignored("")) }
+            } else {
+                overlay.report(job.id, text: job.transcript, status: .done(line))
+            }
+            PipelineLog.utterance(trace: job.trace, transcript: job.transcript, outcome: "draft card", detail: "draft card: \(line)")
         } else if confirming {
             // A held fixed phrase: these words are its answer and are never routed as a command. Anything but a yes
             // (an unaddressed reply with the attention word on included) drops the phrase.
@@ -1050,6 +1067,7 @@ import NoHandsCore
     /// A stop while a task runs, from a whole utterance (`busy`) or a partial (`partialHeard`): cancels the task and drops
     /// the held job.
     private func stopTask(_ job: Job) {
+        executor.draftCard.stop()   // nothing on the card is sent
         executor.releaseHeldButton()
         if let held = heldJob {
             // Shown as stopped, not dropped: the corner panel must stay clear after a stop (`TaskPanelText`).

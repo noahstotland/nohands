@@ -300,6 +300,7 @@ public enum TaskOutcome: Equatable, Sendable {
     /// Stops the running task at the next check (before a resolve or execute) and aborts the in-flight one.
     public func cancel() {
         cancelled = true
+        executor.draftCard.stop()   // a draft or question the task put up closes unsent
         inFlight?.cancel()
         endCaptureWait(with: .failed)
         endAnswerWait(with: nil)

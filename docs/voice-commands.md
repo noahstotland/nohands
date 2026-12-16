@@ -128,6 +128,20 @@ Details: `docs/superpowers/specs/2026-11-16-nh-58-open-files-design.md`, `docs/s
 
 **How rewriting works.** It reads the focused field as the editing commands do, sends only the selection (or the last sentence) and a short instruction, then checks the field is unchanged before typing the answer; if you typed or clicked meanwhile it types nothing and says `the text changed: say it again`. A line break in the answer becomes a space when the selection had none, so a rewrite never presses Return in a chat box. When the selection had line breaks, a multi-line answer is typed line by line with Shift-Return between them, and tabs in the answer become spaces. In TextEdit, Notes, Mail and Pages a multi-line answer comes back as one paragraph with soft line breaks (Shift-Return). In a spreadsheet cell or a one-line field a selection with line breaks is not worth rewriting. A `stop` while it is typing leaves what was typed so far (say `undo`). It needs a model (`rewrite needs a model: add a Claude key or set up the local model`; `rewrite is off` when `intentBackend` is `off`) and a field NoHands can read (`can't read the text here: rewrite needs a field NoHands can read`). It is not a dictation command: while dictating, `make it shorter` is typed as words. Phrases outside this list (`make it bigger`, `make the window wider`) work as before.
 
+### The draft card
+
+Before NoHands sends a message it wrote or changed for you, it shows a draft card at the bottom of the screen: who it goes to, the whole text, a countdown, and a hint line. It never takes the keyboard from the app you are in. While the card is up it hears your words first; nothing you say is run as a command.
+
+| Say | Does |
+|---|---|
+| `send it`, `send`, `send it now`, `go ahead and send it` | Sends the text on the card now |
+| `stop`, `cancel`, `don't send it`, `never mind` | Closes the card; nothing is sent |
+| `shorter`, `longer`, `softer` (`gentler`), `more formal`, `more casual`, `friendlier`, `more polite`, `clearer`, `simpler`; `make it a bit shorter` | Asks the model to rewrite the draft; the card shows `rewriting…` and the countdown waits, then starts again on the new text |
+| `add that <words>` (`add that I can talk tomorrow`), `change <words> to <words>`, `replace <words> with <words>` | The same, with your own words as the change |
+| `yes` (on a question card) | Goes ahead with what the card asks; any other answer, silence for 30 s or `stop` is a no |
+
+With a countdown (the default for sending a message, 4 s) the message goes when it ends unless you speak. Anything else you say stops the countdown, and the card then waits for `send it`. When sending is set to ask first, the card always waits for `send it`, and closes unsent after a minute of silence. The text that is sent is always the text on the card. Edits send only the draft and your change to Claude or the local model, under the same writing rules as the first draft ([Privacy](privacy.md)); they need a model, and a failed edit leaves the text as it was and waits for `send it`. With an attention word set, card replies need it too.
+
 ## Per-app commands
 
 An app can have phrases that work only while it is in front and win on a shared phrase. Leading `open`, `go to` and `a` / `the` are ignored in lookup (`open a new tab`, `go to a new tab`, `new tab` are the same; `open the new tab` first looks for a tab that just opened, see the tab rows above, and falls back to the app's own `new tab` key, as `go to the new tab` does in an app whose pack has that phrase); where the app lacks the phrase, `open <phrase>` (two or more words) runs the global one (`open a new tab` presses command-T). A phrase can also start with a lead some apps define (Slack's `jump to <name>`). Each app adds its rows below. Details: `docs/superpowers/specs/2026-11-15-nh-76-per-app-commands-design.md`.

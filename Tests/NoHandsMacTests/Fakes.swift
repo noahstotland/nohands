@@ -209,6 +209,16 @@ final class FakeElements: ElementProviding, @unchecked Sendable {
     var trails: [(id: Int, trail: TaskTrail)] = []
     func report(_ id: Int, trail: TaskTrail) { trails.append((id, trail)) }
     func screenBoundsCG(containing point: CGPoint) -> CGRect { CGRect(x: 0, y: 0, width: 1000, height: 800) }
+    /// Every draft card drawn, in order; `canShowCard` false is an overlay that cannot show one.
+    var cards: [DraftCardContent] = []
+    var cardUp = false
+    var canShowCard = true
+    func showDraftCard(_ content: DraftCardContent) -> Bool {
+        guard canShowCard else { return false }
+        cards.append(content); cardUp = true
+        return true
+    }
+    func hideDraftCard() { cardUp = false }
 }
 
 @MainActor func make() -> (ActionExecutor, FakeInput, FakeElements, FakeOverlay) {

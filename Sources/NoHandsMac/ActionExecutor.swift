@@ -153,11 +153,17 @@ extension AXQuery: ElementProviding {
     func screenBoundsCG(containing point: CGPoint) -> CGRect
     /// A ring at a click point (CG coordinates) that fades out by itself.
     func markClick(at point: CGPoint)
+    /// Shows or updates the draft card (plan C4), multi-line and without taking keyboard focus. False when this
+    /// overlay cannot show one: the card then sends nothing.
+    func showDraftCard(_ content: DraftCardContent) -> Bool
+    func hideDraftCard()
 }
 
 extension OverlayPresenting {
     public func showHUD(_ text: String) { showHUD(text, duration: .seconds(1.5)) }
     public func markClick(at point: CGPoint) {}
+    public func showDraftCard(_ content: DraftCardContent) -> Bool { false }
+    public func hideDraftCard() {}
 }
 
 extension OverlayController: OverlayPresenting {
@@ -199,6 +205,10 @@ extension OverlayController: OverlayPresenting {
     /// Who answers a skill's spoken yes or draft: set by the task loop around a step, like `pressGuard`. Nil (a spoken
     /// command, a macro) refuses a skill that needs one.
     public weak var skillConsent: (any SkillConsent)?
+    /// The draft card (plan C4): the one consent surface, shared by the task loop and the pipeline. Its edits use this
+    /// executor's rewriter, so they follow the backend in effect.
+    public private(set) lazy var draftCard = DraftCardConsent(overlay: overlay, attention: config.attentionGate,
+                                                              rewriter: { [weak self] in self?.rewriter })
     /// Each skill run since the last `takeSkillResults()`, in order: what L3 and L4 feed into the next call.
     public private(set) var skillResults: [(skill: String, result: SkillResult)] = []
     public var onModeChange: ((Mode) -> Void)?

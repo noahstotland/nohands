@@ -1,26 +1,26 @@
 import Foundation
 import NoHandsCore
 
-/// The task loop answers a skill's questions with the spoken yes it already uses for guarded buttons (plan S1). Until
-/// C4's draft card exists, a draft is shown on the task's row and waits for a yes whatever its countdown: stricter
-/// than the policy, never looser. "stop" cancels the task, which answers no.
+/// The task loop answers a skill's questions on the draft card (plan C4): a draft shows there with its countdown and
+/// voice edits, and a question waits there for a spoken yes. "stop" cancels the task, which closes the card unsent.
+/// A draft or question the user did not take ends the task, as a guarded button does.
 extension TaskRunner: SkillConsent {
     public func confirm(what: String) async -> Bool {
-        await askYes(what)
+        onStatus?(.running("say yes to \(what)"))
+        onPrompt?(.confirm(verb: what))
+        let yes = isCancelled ? false : await executor.draftCard.confirm(what: what)
+        let taken = yes && !isCancelled
+        if !taken { skillDeclined = true }
+        return taken
     }
 
     public func presentDraft(_ draft: SkillDraft, sendAfter: Duration?) async -> DraftAnswer {
-        let to = draft.recipient.map { " to \(Self.clipped($0, to: 30))" } ?? ""
-        let shown = "send\(to): \(Self.clipped(draft.text, to: Self.questionLimit))"
-        return await askYes(shown) ? .send(finalText: draft.text) : .cancel
-    }
-
-    private func askYes(_ what: String) async -> Bool {
-        onStatus?(.running("say yes to \(what)"))
-        onPrompt?(.confirm(verb: what))
-        let reply = await awaitAnswer(.confirm, timeout: Self.answerTimeout)
-        let yes = !isCancelled && reply.map { ConfirmAnswer.isYes($0, attention: config.attentionGate) } == true
-        if !yes { skillDeclined = true }
-        return yes
+        onStatus?(.running("draft: say send it, a change, or stop"))
+        let answer: DraftAnswer = isCancelled ? .cancel : await executor.draftCard.presentDraft(draft, sendAfter: sendAfter)
+        guard case .send = answer, !isCancelled else {
+            skillDeclined = true
+            return .cancel
+        }
+        return answer
     }
 }

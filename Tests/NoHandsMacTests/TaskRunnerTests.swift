@@ -1076,23 +1076,21 @@ private func resolverForSend() -> FakeResolver {
     }
 }
 
-@MainActor @Test func aSkillsDraftInATaskWaitsForASpokenYes() async {
+@MainActor @Test func aSkillsDraftInATaskGoesThroughTheDraftCard() async {
     let send = try! IntentDecoder.step(fromPayloadText:
         #"{"intent":"text emily","status":"done","actions":[{"kind":"skill","skill":"messages.send","fields":{"recipient":"emily","body":"on my way","wording":"literal"}}]}"#)
-    let holdTimeout: @Sendable (Duration) async -> Void = { d in
-        if d == TaskRunner.answerTimeout { try? await Task.sleep(for: .seconds(30)) }
-    }
-    // (the reply, or nil for a stop; whether the skill ran)
-    for (reply, sent) in [("yes", true), ("no", false), (nil, false)] as [(String?, Bool)] {
+    // (the reply to the card, or nil for a stop of the task; whether the skill ran)
+    for (reply, sent) in [("send it", true), ("cancel", false), (nil, false)] as [(String?, Bool)] {
         let stub = StubSkill("messages.send")
-        let r = rig(FakeResolver([send]), skills: SkillRunner(registry: SkillRegistry([stub]), grants: FakeGrants()), sleep: holdTimeout)
-        let runner = r.runner
+        let r = rig(FakeResolver([send]), skills: SkillRunner(registry: SkillRegistry([stub]), grants: FakeGrants()))
+        let runner = r.runner, card = r.runner.executor.draftCard
         let task = Task { await runner.run(goal: "text emily", mode: .command) }
-        for _ in 0..<2000 where !runner.isAwaitingAnswer { await Task.yield() }
-        #expect(r.statuses.last == "say yes to send to emily: on my way", "\(reply ?? "stop")")
-        if let reply { runner.answer(reply) } else { runner.cancel() }
+        for _ in 0..<2000 where !card.isOpen { await Task.yield() }
+        #expect(r.overlay.cards.last?.text == "on my way" && r.overlay.cards.last?.title == "To emily", "\(reply ?? "stop")")
+        if let reply { _ = card.hear(reply) } else { runner.cancel() }
         #expect(await task.value == (sent ? .done("text emily") : .stopped), "\(reply ?? "stop")")
         #expect(stub.ran.map { $0.text("body") } == (sent ? ["on my way"] : []), "\(reply ?? "stop")")
+        #expect(!card.isOpen && !r.overlay.cardUp, "\(reply ?? "stop")")
     }
 }
 

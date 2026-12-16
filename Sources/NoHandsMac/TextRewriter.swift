@@ -5,6 +5,14 @@ import NoHandsCore
 /// string, which the executor cleans and types over the text it came from.
 public protocol TextRewriting: Sendable {
     func rewrite(_ text: String, _ instruction: RewriteInstruction) async throws -> String
+    /// Rewrites a message on the draft card (plan C4): the same request with `RewriteRequestBuilder.draftSystemPrompt`.
+    func rewriteDraft(_ text: String, _ instruction: RewriteInstruction) async throws -> String
+}
+
+extension TextRewriting {
+    public func rewriteDraft(_ text: String, _ instruction: RewriteInstruction) async throws -> String {
+        try await rewrite(text, instruction)
+    }
 }
 
 /// The rewriter for the backend in effect; nil when the model is off.
@@ -35,10 +43,18 @@ public actor ClaudeTextRewriter: TextRewriting {
     }
 
     public func rewrite(_ text: String, _ instruction: RewriteInstruction) async throws -> String {
+        try await rewrite(text, instruction, system: RewriteRequestBuilder.systemPrompt)
+    }
+
+    public func rewriteDraft(_ text: String, _ instruction: RewriteInstruction) async throws -> String {
+        try await rewrite(text, instruction, system: RewriteRequestBuilder.draftSystemPrompt)
+    }
+
+    private func rewrite(_ text: String, _ instruction: RewriteInstruction, system: String) async throws -> String {
         guard let key = config.anthropicAPIKey, !key.isEmpty else { throw IntentError.noAPIKey }
         let started = ContinuousClock.now
         let body = RewriteRequestBuilder.claudeBody(model: config.intentModel, effort: config.intentEffort,
-                                                    subject: text, instruction: instruction)
+                                                    subject: text, instruction: instruction, system: system)
         let data = try await ClaudeIntentResolver.send(url: baseURL, key: key, body: body, session: session, deadline: deadline)
         let used = ClaudeUsage.from(response: data)
         meter.record(used)
@@ -61,8 +77,17 @@ public actor OllamaTextRewriter: TextRewriting {
     }
 
     public func rewrite(_ text: String, _ instruction: RewriteInstruction) async throws -> String {
+        try await rewrite(text, instruction, system: RewriteRequestBuilder.systemPrompt)
+    }
+
+    public func rewriteDraft(_ text: String, _ instruction: RewriteInstruction) async throws -> String {
+        try await rewrite(text, instruction, system: RewriteRequestBuilder.draftSystemPrompt)
+    }
+
+    private func rewrite(_ text: String, _ instruction: RewriteInstruction, system: String) async throws -> String {
         let started = ContinuousClock.now
-        let body = RewriteRequestBuilder.ollamaBody(model: config.resolvedLocalModel, subject: text, instruction: instruction)
+        let body = RewriteRequestBuilder.ollamaBody(model: config.resolvedLocalModel, subject: text, instruction: instruction,
+                                                    system: system)
         let data = try await OllamaIntentResolver.send(body, config: config, session: session, deadline: deadline)
         let answer = try RewriteResult.decode(fromOllama: data)
         let ms = Int(started.duration(to: .now) / .milliseconds(1))
