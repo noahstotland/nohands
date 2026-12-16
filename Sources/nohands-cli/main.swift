@@ -54,6 +54,9 @@ func usage() -> Never {
                                      (runs the live-view stream alone on the display under the focused window for N s,
                                       default 10, and prints its cost: frames, kept, withheld, buffer peak, app CPU;
                                       needs Screen Recording for the terminal; frames stay in memory)
+      nohands-cli vision-probe [--model ID]... [--coords relative|pixels] [--name-first] [--only TAG|ID] [--save DIR] [--verbose]
+                                     (plan L5: synthetic Mac screens rendered offscreen, a local vision model on loopback
+                                      Ollama asked for the next click; prints grounding, refusals, multi-step, latency)
       nohands-cli write-dry-run "<utterance>" --contacts <file> [--thread <file>] [--results <file>] [--model ID] [--app NAME] [--answer "<reply>"]
                                      (the local router and the writer on the local model, with Contacts and the Messages
                                       thread from fixture files: prints the recipient, the draft and the timings; sends,
@@ -592,6 +595,8 @@ var exitStatus: Int32 = 0
             exitStatus = try await runEval(rest)
         case "list-cost":
             exitStatus = listCost(rest)
+        case "vision-probe":
+            exitStatus = await visionProbe(rest)
         case "write-dry-run":
             exitStatus = try await writerDryRun(rest)
         case "listen":

@@ -23,6 +23,8 @@ With `speculativeStart` on (the default), NoHands does not wait for you to finis
 
 **What the local model does not do.** It runs no open-ended task: what it can do is bounded by the skills NoHands has (listed in [Using NoHands](using-nohands.md)), one skill per request or a fixed chain of at most three, and by the [short tasks](#short-tasks-in-any-app) it can choose from an app's own menus and controls (at most three checked steps). It does not look at the screen to click its way freely through an app, plan a chain longer than three steps, or take words added while it works; a request nothing covers ends with the not-supported line above rather than a guess. Writing works from the newest 12 messages of a thread and is slower than Claude. `"localTasks": "experimental"` brings back the classic task loop below on the local model; it has not completed a task there.
 
+**No local vision agent.** The default local model, `qwen3.5:9b`, accepts screenshots, so a local agent that looks at the screen and clicks its way through an app was tested (plan L5, `nohands-cli vision-probe`): on synthetic screens it found named controls 97% of the time, but it clicked something else for some targets that were not on the screen, and a new screenshot took several seconds. It is not offered: there is no setting for it. The local agent ships off and stays off unless Noah sets a bar and it is met. Results and what would change them: `docs/superpowers/as-built/2026-12-16-nh-348-local-vision-agent.md`.
+
 ### When the local side cannot do it
 
 A request no skill, command, chain or short task covers (and, with a key, one that finds no local model running) is decided in one place (plan L6):
