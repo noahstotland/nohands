@@ -605,6 +605,7 @@ private struct NoASR: Transcribing { func transcribe(_ samples: [Float]) async t
     r.answer("no")
     #expect(await task.value == .stopped)
     #expect(!input.calls.contains { $0.hasPrefix("click") })
+}
 
 /// Plan U2: a teach walk of three steps. Code advances each one: the step's expect met on the screen, the user's own
 /// input and then a changed screen, and "do it for me", which runs the step's do_it through the guards. The walk acts
