@@ -162,20 +162,24 @@ public enum ComposeChecks {
     }
 
     static let greetingWords: Set<String> = ["hey", "hi", "hello", "hiya", "dear", "yo", "heya", "howdy"]
+    static let titles: Set<String> = ["mr", "mrs", "ms", "dr", "prof"]
 
     /// Where the text after an opening greeting starts: a greeting word, at most three more words, then a comma, an
     /// exclamation mark or a dash ("Hey Emily,", "Hi there!", "Hello —"). Nil when the text does not open with one.
     static func greeting(in text: String) -> String.Index? {
-        var i = text.startIndex, words = 0, first = ""
+        var i = text.startIndex, words = 0, first = "", word = ""
         while i < text.endIndex {
             let c = text[i]
             if ",!—–-".contains(c) { return words >= 1 && greetingWords.contains(first) ? text.index(after: i) : nil }
-            if c == "." || c == "?" || c.isNewline { return nil }
+            // A sentence end stops it, but not the dot of a title ("Hello Mr. Hughes,").
+            if c == "." && !titles.contains(word) || c == "?" || c.isNewline { return nil }
             if c.isLetter || c == "'" {
                 if i == text.startIndex || !(text[text.index(before: i)].isLetter || text[text.index(before: i)] == "'") {
                     words += 1
+                    word = ""
                     if words > 4 { return nil }
                 }
+                word.append(Character(c.lowercased()))
                 if words == 1 { first.append(Character(c.lowercased())) }
             }
             i = text.index(after: i)

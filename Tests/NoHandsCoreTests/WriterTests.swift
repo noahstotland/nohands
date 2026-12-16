@@ -45,6 +45,7 @@ import Foundation
         ("Hey Emily, I'm disappointed with your approach.", [], "I'm disappointed with your approach."),
         ("hi sam! running late", ["ok"], "running late"),
         ("Hello — are you free Friday?", [], "Are you free Friday?"),
+        ("Hello Mr. Hughes, the heater is broken again.", [], "The heater is broken again."),
         ("Hey Emily, I'm disappointed.", ["hey! see you soon"], "Hey Emily, I'm disappointed."),
         ("Emily, I'm disappointed.", [], "Emily, I'm disappointed."),
         ("Hey there you guys and everyone, hi", [], "Hey there you guys and everyone, hi"),
