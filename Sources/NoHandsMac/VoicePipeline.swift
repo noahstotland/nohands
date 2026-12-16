@@ -30,6 +30,9 @@ import NoHandsCore
         var busy = false
         /// Typed in the command bar (plan U1) or heard.
         var source: EntrySource = .speech
+        /// The words heard when the router chose this phrase for them (L2's repair of a misheard command): the row may
+        /// teach a surer form of it (P3).
+        var heard: String?
     }
 
     /// An utterance that routed to the LLM and runs as a task.
@@ -1381,7 +1384,10 @@ import NoHandsCore
                 detail += " (\(offer.count) files)"
             } else {
                 let opened = actions.contains { if case .openFile = $0 { true } else { false } }
-                overlay.report(job.id, text: text, status: .done(reading ?? (opened ? "opened" : "")))
+                // A one-syllable command that ran from other words was probably misheard: teach its longer form (P3).
+                let hint = job.source != .speech ? nil : job.heard.map { ShortCommandForms.hint(heard: $0, ranAs: said) }
+                    ?? nearMiss.flatMap { ShortCommandForms.hint(heard: said, ranAs: $0) }
+                overlay.report(job.id, text: text, status: .done(reading ?? (opened ? "opened" : hint ?? "")))
             }
         case .forgetRoutes(let all):
             overlay.report(job.id, text: text, status: .done(forgetRoutes(all: all)))
@@ -1997,7 +2003,8 @@ import NoHandsCore
             // As if the user had said the phrase: the grammar's own guards, near-miss rules and asking first apply.
             // The attention word goes first when one is set, as the user had addressed this request.
             let addressed = attention.words.first.map { "\($0) \(phrase)" } ?? phrase
-            let next = await process(Job(id: id, transcript: addressed, trace: pending.trace, shown: true, source: pending.source))
+            let next = await process(Job(id: id, transcript: addressed, trace: pending.trace, shown: true, source: pending.source,
+                                         heard: said))
             guard let next else { return nil }
             if next.rewrite != nil || next.macro != nil || next.confirm != nil { return next }
             // Never a second model request: a phrase the grammar could not run ends here.
