@@ -30,7 +30,8 @@ public enum PackFile {
         guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
             throw PackError("invalid JSON: not an object")
         }
-        try expectKeys(root, required: ["format", "id", "name", "version", "author", "bundleIDs", "commands"], in: "pack")
+        try expectKeys(root, required: ["format", "id", "name", "version", "author", "bundleIDs", "commands"],
+                       optional: ["note"], in: "pack")
         guard let format = root["format"] as? NSNumber, CFGetTypeID(format) != CFBooleanGetTypeID(), format.doubleValue == 1 else {
             throw PackError("unsupported format (must be 1)")
         }
@@ -49,6 +50,12 @@ public enum PackFile {
                 throw PackError("bad bundle ID (letters, digits, . and - only)")
             }
             bundleIDs.insert(bundle)
+        }
+        var note: String?
+        if let raw = root["note"] {
+            guard let s = raw as? String else { throw PackError("note is not text") }
+            if let why = AppNote.problem(s) { throw PackError("note \(why)") }
+            note = s
         }
         guard let commands = root["commands"] as? [Any], !commands.isEmpty else { throw PackError("no commands") }
         guard commands.count <= maxCommands else { throw PackError("too many commands (over \(maxCommands))") }
@@ -73,7 +80,8 @@ public enum PackFile {
             }
             if forced || cmd.confirm == true { confirms.formUnion(cmd.keys) }
         }
-        return AppPack(id: id, name: name, version: version, author: author, bundleIDs: bundleIDs, phrases: phrases, confirms: confirms)
+        return AppPack(id: id, name: name, version: version, author: author, bundleIDs: bundleIDs, phrases: phrases, confirms: confirms,
+                       note: note)
     }
 
     private struct ParsedCommand {
@@ -332,8 +340,9 @@ public enum PackFile {
             if group.asks { command["confirm"] = true }
             return command
         }
-        let root: [String: Any] = ["format": 1, "id": pack.id, "name": pack.name, "version": pack.version, "author": pack.author,
+        var root: [String: Any] = ["format": 1, "id": pack.id, "name": pack.name, "version": pack.version, "author": pack.author,
                                    "bundleIDs": pack.bundleIDs.sorted(), "commands": commands]
+        if let note = pack.note { root["note"] = note }
         return (try? JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])) ?? Data()
     }
 

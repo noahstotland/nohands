@@ -103,6 +103,7 @@ public struct ClaudeRequestBuilder: Sendable {
         if playbooks, let routes = SitePlaybooks.block(goal: [r.earlier?.goal, r.goal].compactMap { $0 }.joined(separator: " "), url: o.url) { blocks.append(routes) }
         if playbooks, let route = r.pastRoute { blocks.append(routeBlock(route)) }
         var s = "App: \(screenText(o.app))   Window: \(screenText(o.windowTitle).nonEmpty ?? "-")   URL: \(o.url.map { screenText($0) } ?? "-")\n"
+        if let note = AppNote.promptLine(o.appNote) { s += note + "\n" }
         s += "Mode: \(o.mode.rawValue)   Overlay: \(screenText(o.overlay))   Harness: \(o.harness.rawValue)\n"
         if let media = o.media { s += "Media: \(media.rawValue)\n" }
         if let surface = o.surface { s += "Surface: \(screenText(surface))\n" }

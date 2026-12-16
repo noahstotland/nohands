@@ -140,7 +140,7 @@ private func commands(_ list: [Doc]) -> (inout Doc) -> Void { { $0["commands"] =
         // The forced rule may add a mark the table leaves off on purpose ("send control c"); it never drops one.
         #expect(again.confirms.isSuperset(of: pack.confirms), Comment(rawValue: pack.id))
         let marked = AppPack(id: again.id, name: again.name, version: again.version, author: again.author, bundleIDs: again.bundleIDs,
-                             phrases: again.phrases, confirms: pack.confirms)
+                             phrases: again.phrases, confirms: pack.confirms, note: again.note)
         #expect(PackFile.encode(marked) == PackFile.encode(pack) && again.id == pack.id, Comment(rawValue: pack.id))
     }
 }

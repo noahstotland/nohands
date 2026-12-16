@@ -25,6 +25,9 @@ extension AppPack {
         ]
         var phrases: [String: [Action]] = [:]
         for (names, actions) in groups { for name in names { phrases[name] = actions } }
-        return AppPack(name: "Messages", bundleIDs: ["com.apple.MobileSMS"], phrases: phrases, confirms: confirms)
+        // App note (plan S8): which skill fits a request while Messages is in front.
+        let note = "A text to a named person goes through messages.send, not by typing into the Messages window. " +
+            "Words put in the message box with no person named are typed there. What someone wrote is messages.read_thread."
+        return AppPack(name: "Messages", bundleIDs: ["com.apple.MobileSMS"], phrases: phrases, confirms: confirms, note: note)
     }()
 }

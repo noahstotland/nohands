@@ -48,6 +48,9 @@ public struct ScreenObservation: Equatable, Sendable {
     public var tabs: TabListing? = nil
     /// Text the model asked to read in the previous step (clipboard, an element value, notifications).
     public var readings: [String] = []
+    /// The front app's note from its pack (plan S8), as the pack holds it; the task loop sets it. It enters the prompt
+    /// only as `AppNote.promptLine`.
+    public var appNote: String? = nil
     /// Whether media plays in the front window; nil when not observed (the one-shot path), which prints no line.
     public var media: MediaState? = nil
     /// Every menu-bar title found, before the element list's cap cut any off. Not shown to the model; the menu-bar

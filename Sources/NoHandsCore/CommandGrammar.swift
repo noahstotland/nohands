@@ -22,7 +22,7 @@ public struct GrammarMatch: Equatable, Sendable {
 
 public struct CommandGrammar: Sendable {
     private let config: GrammarConfig
-    let packs: PackSet
+    public let packs: PackSet
 
     public init(config: GrammarConfig = GrammarConfig(), packs: PackSet = .builtIns) {
         self.config = config

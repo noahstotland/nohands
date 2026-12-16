@@ -1060,7 +1060,10 @@ public enum TaskOutcome: Equatable, Sendable {
         }.value
         let ms = Self.ms(start.duration(to: now()))
         observedMs += ms
-        return ((r.observation, r.labels), ms, r.fromHarness)
+        var observation = r.observation
+        // The front app's pack note (plan S8): data for the model, set on every look so it follows the app in front.
+        observation.appNote = packs.note(for: frontmostBundleID())
+        return ((observation, r.labels), ms, r.fromHarness)
     }
 
     /// The picture for this step, or why there is none; announces which on the prompt's row first.

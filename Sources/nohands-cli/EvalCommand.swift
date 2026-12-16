@@ -5,7 +5,7 @@ import NoHandsMac
 /// `nohands-cli eval <file>`: scores a fixture file of any kind on the chosen backend. Executes nothing.
 func runEval(_ rest: [String]) async throws -> Int32 {
     guard let file = rest.first else { usage() }
-    var runs = 1, rubric = true
+    var runs = 1, rubric = true, notes = true
     var model: String?, effort: String?, backend: IntentBackend?, judgeModel: String?
     var think: OllamaThink? = .off, judgeThink: OllamaThink? = .off
     let args0 = Array(rest.dropFirst())
@@ -13,6 +13,7 @@ func runEval(_ rest: [String]) async throws -> Int32 {
     while !args.isEmpty {
         let flag = args.removeFirst()
         if flag == "--no-rubric" { rubric = false; continue }
+        if flag == "--no-notes" { notes = false; continue }
         guard !args.isEmpty else { usage() }
         let value = args.removeFirst()
         switch flag {
@@ -73,7 +74,7 @@ func runEval(_ rest: [String]) async throws -> Int32 {
         for c in cases {
             for _ in 1...runs {
                 let (got, ms) = await timed {
-                    try RouterResult.decode(try ModelPrompt.object(try await runner.run(c.prompt)), candidates: c.candidates)
+                    try RouterResult.decode(try ModelPrompt.object(try await runner.run(c.prompt(notes: notes))), candidates: c.candidates)
                 }
                 let ok = (try? got.get()).map { RouterEval.matches($0, anyOf: c.accept) } ?? false
                 record(ok, ms, tags: c.tags)

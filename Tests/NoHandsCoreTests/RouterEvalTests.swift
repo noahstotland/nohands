@@ -61,8 +61,8 @@ private func object(_ json: String) -> [String: Any] {
             #expect(fields.map { Set($0.keys) } == Set(skill.fields.map(\.name)), "\(skill.name)")
         }
     }
-    // The cached prefix is the same for every request.
-    let a = RouterPrompt.prompt(say: "a", app: "Finder", candidates: []), b = RouterPrompt.prompt(say: "b", app: "Mail", candidates: ["x"])
+    // The cached prefix is the same for every request, with an app note or without (plan S8).
+    let a = RouterPrompt.prompt(say: "a", app: "Finder", candidates: []), b = RouterPrompt.prompt(say: "b", app: "Mail", candidates: ["x"], note: "a note")
     #expect(a.system == b.system && a.examples.map(\.assistant) == b.examples.map(\.assistant))
 }
 

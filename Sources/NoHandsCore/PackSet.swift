@@ -18,6 +18,8 @@ public struct PackSummary: Equatable, Sendable {
     /// One line per phrase, sorted: `"new note" -> command-N`, `"pin" -> menu item "Pin Note", open https://host/path`.
     /// Already escaped by `printable`.
     public let commandLines: [String]
+    /// The pack's app note, quoted and escaped by `quoted`; nil when it has none.
+    public let note: String?
 
     public init(_ pack: AppPack) {
         let actions = pack.phrases.values.flatMap { $0 }
@@ -26,6 +28,7 @@ public struct PackSummary: Equatable, Sendable {
         author = pack.author
         apps = pack.bundleIDs.sorted()
         phraseCount = pack.phrases.count
+        note = pack.note.map(Self.quoted)
         urlHosts = Set(actions.compactMap { action -> String? in
             if case .openURL(let url, _) = action { return url.host } else { return nil }
         }).sorted()
@@ -152,6 +155,21 @@ public struct PackSet: Sendable, ExpressibleByArrayLiteral {
     /// The names of the packs that cover an app, as the grammar's words (["chrome"], ["vs", "code"]).
     func names(for bundleID: String) -> [[String]] {
         packs.filter { $0.bundleIDs.contains(bundleID) }.map { CommandGrammar.normalize($0.name) }.filter { !$0.isEmpty }
+    }
+
+    /// The app note for an app: the first pack that covers it and has one (built-ins first), nil when none (plan S8).
+    public func note(for bundleID: String?) -> String? {
+        guard let bundleID else { return nil }
+        return packs.first { $0.bundleIDs.contains(bundleID) && $0.note != nil }?.note
+    }
+
+    /// The frontmost app's note as one prompt line (`AppNote.promptLine`: sanitized, quoted, cut to 400 characters),
+    /// nil when it has none. The one call for any prompt that wants it: the router, the task screen, L8's choice.
+    public func promptNote(for bundleID: String?) -> String? { AppNote.promptLine(note(for: bundleID)) }
+
+    /// The app note for a pack named `app` ("Messages"), for the fixtures, which name the app rather than its ID.
+    public func note(forAppNamed app: String) -> String? {
+        packs.first { $0.name.caseInsensitiveCompare(app) == .orderedSame && $0.note != nil }?.note
     }
 
     /// The typing leads of an app (the first pack to claim a lead keeps it), empty when none.
