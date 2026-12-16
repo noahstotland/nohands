@@ -130,7 +130,8 @@ public struct ClaudeRequestBuilder: Sendable {
         }
         switch r.vision {
         case .image(let shot)?:
-            s += "Screenshot: attached below, \(Int(shot.imageSize.width))x\(Int(shot.imageSize.height)) pixels, the focused window only.\n"
+            s += "Screenshot: attached below, \(Int(shot.imageSize.width))x\(Int(shot.imageSize.height)) pixels, "
+                + (shot.wholeDisplay ? "the whole display the focused window is on.\n" : "the focused window only.\n")
         case .unavailable(let reason)?:
             s += "Screenshot: unavailable (\(screenText(reason))).\n"
         case nil: break
