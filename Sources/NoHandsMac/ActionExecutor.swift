@@ -277,7 +277,7 @@ extension OverlayController: OverlayPresenting {
                 files: any FileSource = SpotlightFileSource(), fileOpener: any FileOpening = WorkspaceFileOpener(),
                 hardware: (any HardwareInputReading)? = nil, labelWalker: (any ElementProviding)? = nil,
                 watcher: (any ScreenWatching)? = nil, skills: SkillRunner? = nil) {
-        self.skills = skills ?? SkillRunner()
+        self.skills = skills ?? SkillRunner(policy: config.skillPolicy)
         self.watcher = watcher
         self.hardware = hardware
         self.labelWalker = labelWalker

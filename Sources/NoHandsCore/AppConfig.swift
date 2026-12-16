@@ -145,6 +145,11 @@ public struct AppConfig: Codable, Equatable, Sendable {
     public var acousticMargin: Double = 0
     /// How far ahead of the best phrase that does something else it must score (per frame).
     public var acousticRunnerUpMargin: Double = 0.2
+    /// How freely skills run, by consequence class (plan C5); read through `skillPolicy`. `load` keeps `pays` and
+    /// `deletes` at `ask` and an unknown class or value at its safe default.
+    public var skillAutonomy = SkillAutonomySetting()
+    /// How long a skill's countdown (a draft card, D1) runs before it goes ahead, in ms.
+    public var skillCountdownMs: Int = 4000
     /// The user's own words: misheard spellings swapped for the right ones in every transcript (see `Vocabulary`).
     public private(set) var vocabulary = Vocabulary()
     /// The user's named step sequences, run by saying the name (see `Macros`).
@@ -174,6 +179,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         case partialTranscripts, shortPauseMs, endOfTurnModel
         case speakerThreshold, speakerShortThreshold, speakerConfidentThreshold
         case acousticScoring, acousticMargin, acousticRunnerUpMargin
+        case skillAutonomy, skillCountdownMs
     }
 
     public init(from decoder: Decoder) throws {
@@ -243,6 +249,9 @@ public struct AppConfig: Codable, Equatable, Sendable {
         d.acousticScoring = (try? c.decodeIfPresent(Bool.self, forKey: .acousticScoring)) ?? d.acousticScoring
         d.acousticMargin = (try? c.decodeIfPresent(Double.self, forKey: .acousticMargin)) ?? d.acousticMargin
         d.acousticRunnerUpMargin = (try? c.decodeIfPresent(Double.self, forKey: .acousticRunnerUpMargin)) ?? d.acousticRunnerUpMargin
+        // Lenient: anything but an object is the safe default; each bad entry keeps its class's default.
+        d.skillAutonomy = (try? c.decodeIfPresent(SkillAutonomySetting.self, forKey: .skillAutonomy)) ?? d.skillAutonomy
+        d.skillCountdownMs = (try? c.decodeIfPresent(Int.self, forKey: .skillCountdownMs)) ?? d.skillCountdownMs
         // Lenient: a missing key, an unknown string or a non-string is `auto`.
         d.taskLoop = ((try? c.decodeIfPresent(String.self, forKey: .taskLoop)) ?? nil).flatMap(TaskLoop.init(rawValue:)) ?? .auto
         // Lenient: a `vocabulary` that is not a list is ignored and counted as one skipped entry; each bad entry is skipped inside `Vocabulary`.
@@ -292,6 +301,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         config.acousticMargin = config.acousticMargin.isFinite ? min(max(config.acousticMargin, -2), 2) : AppConfig().acousticMargin
         config.acousticRunnerUpMargin = config.acousticRunnerUpMargin.isFinite
             ? min(max(config.acousticRunnerUpMargin, 0), 2) : AppConfig().acousticRunnerUpMargin
+        config.skillCountdownMs = min(max(config.skillCountdownMs, 2000), 15000)
         config.anthropicKeySource = (config.anthropicAPIKey ?? "").isEmpty ? nil : .file
         config.attentionWord = AttentionGate(configured: config.attentionWord).words.joined(separator: " ")
         if !AppConfig.efforts.contains(config.intentEffort) { config.intentEffort = AppConfig().intentEffort }
@@ -319,6 +329,11 @@ public struct AppConfig: Codable, Equatable, Sendable {
         case .url(let url): return PackRegistry.trustedKeys(url: url, customKey: packRegistryKey)
         case .none, .off, .invalid: return []
         }
+    }
+
+    /// The policy `SkillGuard` reads, from `skillAutonomy` and `skillCountdownMs`.
+    public var skillPolicy: SkillPolicy {
+        SkillPolicy(byClass: skillAutonomy.byClass, countdown: .milliseconds(skillCountdownMs))
     }
 
     public var attentionGate: AttentionGate { AttentionGate(configured: attentionWord) }
@@ -364,5 +379,39 @@ public struct AppConfig: Codable, Equatable, Sendable {
 
     public var resolvedLocalModel: String {
         localModel ?? AppConfig.defaultLocalModel(physicalMemoryBytes: ProcessInfo.processInfo.physicalMemory)
+    }
+}
+
+/// The `skillAutonomy` key: `{"sends": "countdown", "reads_private": "auto", ...}`, a consequence class to `ask`,
+/// `countdown` or `auto`. A class left out, or given an unknown value, keeps `SkillPolicy.safe`'s value; an unknown class
+/// is ignored; `pays` and `deletes` are `ask` whatever the file says (plan section 5).
+public struct SkillAutonomySetting: Codable, Equatable, Sendable {
+    public private(set) var byClass: [Consequence: Autonomy]
+
+    public init(_ set: [Consequence: Autonomy] = [:]) {
+        var byClass = SkillPolicy.safe.byClass
+        for (c, a) in set where c != .pays && c != .deletes { byClass[c] = a }
+        self.byClass = byClass
+    }
+
+    /// A value that is not a string reads as nil, so one bad entry never fails the rest.
+    private struct Lenient: Decodable {
+        let value: String?
+        init(from decoder: Decoder) throws { value = try? decoder.singleValueContainer().decode(String.self) }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode([String: Lenient].self)
+        var set: [Consequence: Autonomy] = [:]
+        for (key, v) in raw {
+            guard let c = Consequence(rawValue: key), let a = v.value.flatMap(Autonomy.init(rawValue:)) else { continue }
+            set[c] = a
+        }
+        self.init(set)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        try c.encode(Dictionary(uniqueKeysWithValues: byClass.map { ($0.key.rawValue, $0.value.rawValue) }))
     }
 }

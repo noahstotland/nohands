@@ -1,6 +1,6 @@
 import Foundation
 
-/// How freely a skill of one consequence class runs (C5 makes it a setting). `pays` and `deletes` are always `ask`.
+/// How freely a skill of one consequence class runs (the `skillAutonomy` config key). `pays` and `deletes` are always `ask`.
 public enum Autonomy: String, Sendable, CaseIterable, Equatable {
     /// Wait for the user: a spoken yes, or "send it" on a draft.
     case ask
@@ -10,7 +10,7 @@ public enum Autonomy: String, Sendable, CaseIterable, Equatable {
     case auto
 }
 
-/// The per-class policy `SkillGuard` reads. `safe` is today's behaviour; C5 builds one from config.
+/// The per-class policy `SkillGuard` reads. `safe` is the default; `AppConfig.skillPolicy` builds one from config.
 public struct SkillPolicy: Sendable, Equatable {
     public var byClass: [Consequence: Autonomy]
     /// How long a countdown runs before it goes ahead (D1: 4 s).
@@ -66,9 +66,15 @@ public enum SkillDecision: Equatable, Sendable {
 /// - An invalid call (unknown skill, a field it lacks, a missing required field) is refused.
 /// - A `sends` skill that carries text (a `body` field) always shows the draft first, whatever the policy: the text
 ///   may be the model's. `ask` waits for "send it"; `countdown` and `auto` go ahead after the countdown.
+/// - `auto` skips a wait, never the showing: a `sends` skill with no draft to show runs at once only when it carries no
+///   text (`textFreeSends`). Any other (`mail.send_draft`, whose draft the model may have written) waits for a yes.
 /// - Otherwise `auto` runs, and `ask` or `countdown` (nothing to count down over) wait for a spoken yes.
 /// - `pays` and `deletes` always wait for a spoken yes.
 public enum SkillGuard {
+    /// `sends` skills that put no text in front of anyone, so `auto` may run them at once. A new `sends` skill without a
+    /// `body` waits for a yes until it is listed here.
+    public static let textFreeSends: Set<String> = ["calendar.move"]
+
     public static func decide(_ call: SkillCall, policy: SkillPolicy = .safe,
                               catalog: [SkillDefinition] = SkillCatalog.all) -> SkillDecision {
         let skill: SkillDefinition
@@ -79,6 +85,7 @@ public enum SkillGuard {
                                    field: field.name)
             return .showDraft(draft, sendAfter: autonomy == .ask ? nil : policy.countdown)
         }
-        return autonomy == .auto ? .run : .confirm(what: skill.about)
+        let runsAtOnce = autonomy == .auto && (skill.consequence != .sends || textFreeSends.contains(skill.name))
+        return runsAtOnce ? .run : .confirm(what: skill.about)
     }
 }
