@@ -309,7 +309,9 @@ public enum MemoryCommand: Equatable, Sendable {
                 rest.removeFirst(lead.count); lowRest.removeFirst(lead.count); break
             }
             guard !lowRest.isEmpty, lowRest.count <= MemoryBook.maxWords, !pronouns.contains(lowRest.joined(separator: " ")),
-                  !(lowRest.count == 1 && pronouns.contains(lowRest[0])) else { return nil }
+                  !(lowRest.count == 1 && pronouns.contains(lowRest[0])),
+                  // Saved routes have their own two phrases; any other "forget … route" is left to the model as before.
+                  !lowRest.contains(where: { $0 == "route" || $0 == "routes" }) else { return nil }
             return MemoryBook.clean(rest.joined(separator: " ")).map { .forget($0) }
         }
         return remembering(raw, low).map { .remember($0) }

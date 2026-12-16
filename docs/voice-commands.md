@@ -21,6 +21,15 @@ Everything NoHands understands without a model. Anything else goes to Claude or 
 | `no, the other one`, `the next one`, `also …`, `instead …` (within 30 s of a task) | A follow-up that refers to the task that just ended: the model sees its goal and steps. Goes to the model as a task, not the grammar; see [Tasks](tasks.md#multi-step-tasks) |
 | `forget that route` | Drops the saved route the last task was given as a hint and the one it saved (see [Tasks](tasks.md#multi-step-tasks)). The row says `forgot that route`, or `no route to forget` when the last task had none. Never goes to the model; also works as a macro step |
 | `forget all routes` | Empties `~/.config/nohands/routes.json` (the file stays, with no routes). The row says `forgot all routes`. Also works as a macro step |
+| `remember that my boss is Dana Whitfield`, `remember the landlord is Bob Stone`, `remember that Dana Whitfield is my boss`, `remember em is short for Emily Chen`, `remember em means Emily Chen` | Memory (see [Using NoHands](using-nohands.md)): what you call someone, kept in `~/.config/nohands/memory.json`. `text my boss …` then goes to that contact. A one-word nickname needs `is short for` or `means`; a time (`the meeting is tomorrow`) or a secret (`my pin is …`) is not kept. The row says `remembered: my boss is Dana Whitfield`. Never goes to the model; not a macro step |
+| `remember I prefer texts for Emily`, `remember I prefer email for Sam`, `always text Emily`, `always email Sam` | The service a message to that person goes by when you name none (`tell Emily …`) |
+| `remember I prefer Sam's work email`, `remember I use Sam's mobile`, `use Sam's home number` (after `remember`) | Which of a contact's handles to use, by its label in Contacts, instead of asking which one |
+| `always sign my emails Noah`, `remember to sign my emails as Noah` | Ends every email NoHands writes or drafts with that line |
+| `remember that` (right after you chose between contacts) | Keeps the choice: the words you said now mean that contact. With no choice to keep: `nothing to remember` |
+| `what do you remember`, `show me what you remember` | Shows every entry on the answer panel. Empty: `nothing remembered yet` |
+| `forget that` | Removes the last thing remembered this session. The row says `forgot that`, or `nothing to forget` |
+| `forget my boss`, `forget Emily`, `forget everything about Emily`, `forget my sign off` | Removes every entry about that person (or the sign-off). `forget it` and `forget that route` are not memory phrases |
+| `forget everything` | Asks `forget everything NoHands remembers? say yes`; only a spoken yes empties the file |
 | `minimize`, `full screen`, `hide app`, `reload` / `refresh` | Window and app shortcuts |
 | `left half`, `right half`, `snap left`, `top left`, `maximize`, `center window` | Moves and resizes the front window; richer phrasing such as `make the window half width and snap to the left side of the screen` goes to the model |
 | `go back`, `go forward`, `next tab`, `previous tab` | Browser and tab navigation |
