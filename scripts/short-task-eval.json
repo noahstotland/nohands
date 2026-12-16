@@ -1,0 +1,5803 @@
+{
+ "kind": "short-task",
+ "apps": {
+  "Pages": [
+   "Pages > About Pages",
+   "Pages > Settings…",
+   "Pages > Hide Pages",
+   "Pages > Quit Pages",
+   "File > New…",
+   "File > Open…",
+   "File > Open Recent > Report.pages",
+   "File > Open Recent > Clear Menu",
+   "File > Close",
+   "File > Save",
+   "File > Duplicate",
+   "File > Rename…",
+   "File > Move To…",
+   "File > Revert To > Browse All Versions…",
+   "File > Export To > PDF…",
+   "File > Export To > Word…",
+   "File > Export To > EPUB…",
+   "File > Export To > Plain Text…",
+   "File > Export To > Rich Text Format…",
+   "File > Export To > Pages '09…",
+   "File > Convert to Page Layout",
+   "File > Reduce File Size…",
+   "File > Advanced > Language & Region…",
+   "File > Set Password…",
+   "File > Save as Template…",
+   "File > Page Setup…",
+   "File > Print…",
+   "Edit > Undo Typing",
+   "-Edit > Redo",
+   "Edit > Cut",
+   "Edit > Copy",
+   "Edit > Paste",
+   "Edit > Paste and Match Style",
+   "Edit > Delete",
+   "Edit > Select All",
+   "Edit > Deselect All",
+   "Edit > Find > Find…",
+   "Edit > Find > Find Next",
+   "Edit > Find > Find Previous",
+   "Edit > Spelling and Grammar > Show Spelling and Grammar",
+   "Edit > Spelling and Grammar > Check Document Now",
+   "Edit > Spelling and Grammar > Check Spelling While Typing",
+   "Edit > Substitutions > Smart Quotes",
+   "Edit > Substitutions > Smart Dashes",
+   "Edit > Transformations > Make Upper Case",
+   "Edit > Transformations > Make Lower Case",
+   "Edit > Transformations > Capitalize",
+   "Edit > Speech > Start Speaking",
+   "Edit > Start Dictation…",
+   "Edit > Emoji & Symbols",
+   "Insert > Page Break",
+   "Insert > Section Break",
+   "Insert > Line Break",
+   "Insert > Page Number",
+   "Insert > Page Count",
+   "Insert > Date & Time",
+   "Insert > Table of Contents > Document",
+   "Insert > Footnote",
+   "Insert > Comment",
+   "Insert > Choose…",
+   "Insert > Table > Basic",
+   "Insert > Chart > 2D Bar",
+   "Insert > Text Box",
+   "Insert > Shape > Square",
+   "Insert > Line > Straight",
+   "Insert > Equation…",
+   "Insert > Link > Webpage",
+   "Format > Font > Show Fonts",
+   "Format > Font > Bold",
+   "Format > Font > Italic",
+   "Format > Font > Underline",
+   "Format > Font > Strikethrough",
+   "Format > Font > Bigger",
+   "Format > Font > Smaller",
+   "Format > Font > Baseline > Superscript",
+   "Format > Font > Baseline > Subscript",
+   "Format > Text > Align Left",
+   "Format > Text > Center",
+   "Format > Text > Align Right",
+   "Format > Text > Justify",
+   "Format > Text > Increase Indent Level",
+   "Format > Text > Decrease Indent Level",
+   "Format > Copy Style",
+   "Format > Paste Style",
+   "-Format > Table > Add Row Above",
+   "Format > Advanced > Define as Placeholder Text",
+   "Arrange > Bring Forward",
+   "Arrange > Bring to Front",
+   "Arrange > Send Backward",
+   "Arrange > Send to Back",
+   "Arrange > Align Objects > Left",
+   "Arrange > Distribute Objects > Horizontally",
+   "Arrange > Flip Horizontally",
+   "Arrange > Flip Vertically",
+   "Arrange > Lock",
+   "-Arrange > Unlock",
+   "Arrange > Group",
+   "-Arrange > Ungroup",
+   "View > Page Thumbnails",
+   "View > Document Only",
+   "View > Show Word Count",
+   "View > Show Rulers",
+   "View > Show Layout",
+   "View > Show Invisibles",
+   "View > Show Comments Pane",
+   "View > Zoom > Zoom In",
+   "View > Zoom > Zoom Out",
+   "View > Zoom > Actual Size",
+   "View > Zoom > Fit Width",
+   "View > Inspector > Format",
+   "View > Inspector > Document",
+   "View > Inspector > Hide Inspector",
+   "View > Hide Toolbar",
+   "View > Customize Toolbar…",
+   "View > Enter Full Screen",
+   "Share > Collaborate With Others…",
+   "Share > Send a Copy > Mail",
+   "Share > Send a Copy > Messages",
+   "Window > Minimize",
+   "Window > Zoom",
+   "Window > Move Window to Left Side of Screen",
+   "Window > Bring All to Front",
+   "Help > Pages Help",
+   "Help > Keyboard Shortcuts"
+  ],
+  "Safari": [
+   "Safari > About Safari",
+   "Safari > Settings…",
+   "Safari > Clear History…",
+   "Safari > Hide Safari",
+   "Safari > Quit Safari",
+   "File > New Window",
+   "File > New Private Window",
+   "File > New Tab",
+   "File > Open File…",
+   "File > Open Location…",
+   "File > Close Window",
+   "File > Close Tab",
+   "File > Save As…",
+   "File > Share > Email This Page",
+   "File > Share > Messages",
+   "File > Share > AirDrop",
+   "File > Export as PDF…",
+   "File > Import From > Google Chrome…",
+   "File > Export > Bookmarks…",
+   "File > Print…",
+   "Edit > Undo",
+   "-Edit > Redo",
+   "Edit > Cut",
+   "Edit > Copy",
+   "Edit > Paste",
+   "Edit > Delete",
+   "Edit > Select All",
+   "Edit > AutoFill > Contact Info…",
+   "Edit > Find > Find…",
+   "Edit > Find > Find Next",
+   "Edit > Spelling and Grammar > Check Spelling While Typing",
+   "Edit > Emoji & Symbols",
+   "View > Show Tab Overview",
+   "View > Show Sidebar",
+   "View > Show Reader",
+   "View > Show Favorites Bar",
+   "View > Show Status Bar",
+   "View > Stop",
+   "View > Reload Page",
+   "View > Actual Size",
+   "View > Zoom In",
+   "View > Zoom Out",
+   "View > Make Text Bigger",
+   "View > Make Text Smaller",
+   "View > Text Encoding > Default",
+   "View > Translation > Translate to English",
+   "View > Translation > View Original",
+   "View > Enter Full Screen",
+   "History > Show All History",
+   "History > Back",
+   "History > Forward",
+   "History > Home",
+   "History > Search Results SnapBack",
+   "History > Reopen Last Closed Tab",
+   "History > Reopen All Windows from Last Session",
+   "History > Clear History…",
+   "Bookmarks > Show Bookmarks",
+   "Bookmarks > Edit Bookmarks",
+   "Bookmarks > Add Bookmark…",
+   "Bookmarks > Add Bookmarks for These Tabs…",
+   "Bookmarks > Add to Reading List",
+   "Bookmarks > Add Bookmark Folder",
+   "Bookmarks > Favorites > Apple",
+   "Develop > Show Web Inspector",
+   "Develop > Show JavaScript Console",
+   "Develop > Empty Caches",
+   "Develop > Disable Images",
+   "Window > Minimize",
+   "Window > Zoom",
+   "Window > Show Previous Tab",
+   "Window > Show Next Tab",
+   "Window > Move Tab to New Window",
+   "Window > Merge All Windows",
+   "Window > Pin Tab",
+   "Window > Bring All to Front",
+   "Help > Safari Help"
+  ],
+  "Finder": [
+   "Finder > About Finder",
+   "Finder > Settings…",
+   "Finder > Empty Trash…",
+   "Finder > Hide Finder",
+   "File > New Finder Window",
+   "File > New Folder",
+   "File > New Folder with Selection",
+   "File > New Smart Folder",
+   "File > New Tab",
+   "File > Open",
+   "File > Open With > TextEdit",
+   "File > Close Window",
+   "File > Get Info",
+   "File > Rename",
+   "File > Compress \"Budget.xlsx\"",
+   "File > Duplicate",
+   "File > Make Alias",
+   "File > Quick Look \"Budget.xlsx\"",
+   "File > Print",
+   "File > Share…",
+   "-File > Show Original",
+   "File > Add to Sidebar",
+   "File > Move to Trash",
+   "-File > Eject",
+   "-File > Burn \"Budget.xlsx\" to Disc…",
+   "File > Find",
+   "File > Tags…",
+   "Edit > Undo",
+   "Edit > Cut",
+   "Edit > Copy \"Budget.xlsx\"",
+   "Edit > Paste Item",
+   "Edit > Select All",
+   "Edit > Show Clipboard",
+   "Edit > Start Dictation…",
+   "View > as Icons",
+   "View > as List",
+   "View > as Columns",
+   "View > as Gallery",
+   "View > Use Stacks",
+   "View > Sort By > Name",
+   "View > Sort By > Kind",
+   "View > Sort By > Date Last Opened",
+   "View > Sort By > Date Added",
+   "View > Sort By > Date Modified",
+   "View > Sort By > Size",
+   "View > Sort By > Tags",
+   "View > Clean Up",
+   "View > Hide Sidebar",
+   "View > Show Preview",
+   "View > Hide Toolbar",
+   "View > Show All Tabs",
+   "View > Show Tab Bar",
+   "View > Show Path Bar",
+   "View > Show Status Bar",
+   "View > Customize Toolbar…",
+   "View > Show View Options",
+   "View > Enter Full Screen",
+   "Go > Back",
+   "-Go > Forward",
+   "Go > Enclosing Folder",
+   "Go > Recents",
+   "Go > Documents",
+   "Go > Desktop",
+   "Go > Downloads",
+   "Go > Home",
+   "Go > Computer",
+   "Go > AirDrop",
+   "Go > Network",
+   "Go > iCloud Drive",
+   "Go > Applications",
+   "Go > Utilities",
+   "Go > Recent Folders > Projects",
+   "Go > Go to Folder…",
+   "Go > Connect to Server…",
+   "Window > Minimize",
+   "Window > Zoom",
+   "Window > Cycle Through Windows",
+   "Window > Bring All to Front",
+   "Help > macOS Help"
+  ],
+  "Preview": [
+   "Preview > About Preview",
+   "Preview > Settings…",
+   "Preview > Hide Preview",
+   "Preview > Quit Preview",
+   "File > New from Clipboard",
+   "File > Open…",
+   "File > Open Recent > Scan.pdf",
+   "File > Close",
+   "File > Save",
+   "File > Duplicate",
+   "File > Rename…",
+   "File > Move To…",
+   "File > Revert To > Browse All Versions…",
+   "File > Export…",
+   "File > Export as PDF…",
+   "File > Share > Mail",
+   "File > Print…",
+   "Edit > Undo",
+   "-Edit > Redo",
+   "Edit > Cut",
+   "Edit > Copy",
+   "Edit > Paste",
+   "Edit > Delete",
+   "Edit > Select All",
+   "Edit > Insert > Page from File…",
+   "Edit > Insert > Blank Page",
+   "Edit > Find > Find…",
+   "Edit > Find > Find Next",
+   "View > Hide Toolbar",
+   "View > Customize Toolbar…",
+   "View > Show Markup Toolbar",
+   "View > Hide Sidebar",
+   "View > Thumbnails",
+   "View > Table of Contents",
+   "View > Highlights and Notes",
+   "View > Bookmarks",
+   "View > Contact Sheet",
+   "View > Continuous Scroll",
+   "View > Single Page",
+   "View > Two Pages",
+   "View > Actual Size",
+   "View > Zoom to Fit",
+   "View > Zoom In",
+   "View > Zoom Out",
+   "-View > Zoom to Selection",
+   "View > Slideshow",
+   "View > Enter Full Screen",
+   "Go > Previous Page",
+   "Go > Next Page",
+   "Go > Go to Page…",
+   "Go > First Page",
+   "Go > Last Page",
+   "Go > Back",
+   "Go > Forward",
+   "Tools > Text Selection",
+   "Tools > Rectangular Selection",
+   "Tools > Show Magnifier",
+   "Tools > Annotate > Rectangle",
+   "Tools > Annotate > Text",
+   "Tools > Annotate > Signature > Manage Signatures…",
+   "Tools > Rotate Left",
+   "Tools > Rotate Right",
+   "Tools > Flip Horizontal",
+   "Tools > Flip Vertical",
+   "-Tools > Crop",
+   "Tools > Adjust Size…",
+   "Tools > Adjust Color…",
+   "Tools > Assign Profile…",
+   "Tools > Show Inspector",
+   "Window > Minimize",
+   "Window > Zoom",
+   "Window > Bring All to Front",
+   "Help > Preview Help"
+  ],
+  "Notes": [
+   "Notes > About Notes",
+   "Notes > Settings…",
+   "Notes > Hide Notes",
+   "Notes > Quit Notes",
+   "File > New Note",
+   "File > New Folder",
+   "File > New Smart Folder",
+   "File > Close",
+   "File > Import to Notes…",
+   "File > Export as PDF…",
+   "File > Open in Pages",
+   "File > Lock Note",
+   "File > Pin Note",
+   "File > Print…",
+   "Edit > Undo",
+   "Edit > Cut",
+   "Edit > Copy",
+   "Edit > Paste",
+   "Edit > Paste and Match Style",
+   "Edit > Delete",
+   "Edit > Select All",
+   "Edit > Attach File…",
+   "Edit > Add Link…",
+   "Edit > Find > Find…",
+   "Edit > Find > Search",
+   "Edit > Emoji & Symbols",
+   "Format > Title",
+   "Format > Heading",
+   "Format > Subheading",
+   "Format > Body",
+   "Format > Monostyled",
+   "Format > Bulleted List",
+   "Format > Dashed List",
+   "Format > Numbered List",
+   "Format > Block Quote",
+   "Format > Checklist",
+   "-Format > Mark as Checked",
+   "Format > Table",
+   "-Format > Convert to Text",
+   "Format > Font > Show Fonts",
+   "Format > Font > Bold",
+   "Format > Font > Italic",
+   "Format > Font > Underline",
+   "Format > Font > Strikethrough",
+   "Format > Font > Bigger",
+   "Format > Font > Smaller",
+   "Format > Text > Align Left",
+   "Format > Text > Center",
+   "Format > Text > Align Right",
+   "Format > Indentation > Increase",
+   "Format > Indentation > Decrease",
+   "View > as List",
+   "View > as Gallery",
+   "View > Sort By > Date Edited",
+   "View > Sort By > Title",
+   "View > Show Folders",
+   "View > Show Attachments Browser",
+   "View > Zoom In",
+   "View > Zoom Out",
+   "View > Actual Size",
+   "View > Show Note Count",
+   "View > Hide Toolbar",
+   "View > Enter Full Screen",
+   "Window > Minimize",
+   "Window > Zoom",
+   "Window > Float Selected Note",
+   "Window > Bring All to Front",
+   "Help > Notes Help"
+  ],
+  "Code": [
+   "Code > About Visual Studio Code",
+   "Code > Settings > Settings",
+   "Code > Settings > Keyboard Shortcuts",
+   "Code > Settings > Extensions",
+   "Code > Settings > Themes > Color Theme",
+   "Code > Settings > Themes > File Icon Theme",
+   "Code > Check for Updates…",
+   "Code > Hide Visual Studio Code",
+   "Code > Quit Visual Studio Code",
+   "File > New Text File",
+   "File > New File…",
+   "File > New Window",
+   "File > Open…",
+   "File > Open Folder…",
+   "File > Open Recent > ~/src/app",
+   "File > Add Folder to Workspace…",
+   "File > Save",
+   "File > Save As…",
+   "File > Save All",
+   "File > Auto Save",
+   "File > Revert File",
+   "File > Close Editor",
+   "File > Close Folder",
+   "File > Close Window",
+   "Edit > Undo",
+   "Edit > Redo",
+   "Edit > Cut",
+   "Edit > Copy",
+   "Edit > Paste",
+   "Edit > Find",
+   "Edit > Replace",
+   "Edit > Find in Files",
+   "Edit > Replace in Files",
+   "Edit > Toggle Line Comment",
+   "Edit > Toggle Block Comment",
+   "Selection > Select All",
+   "Selection > Expand Selection",
+   "Selection > Copy Line Up",
+   "Selection > Move Line Down",
+   "Selection > Add Cursor Above",
+   "View > Command Palette…",
+   "View > Open View…",
+   "View > Appearance > Full Screen",
+   "View > Appearance > Zen Mode",
+   "View > Appearance > Primary Side Bar",
+   "View > Appearance > Status Bar",
+   "View > Appearance > Minimap",
+   "View > Appearance > Zoom In",
+   "View > Appearance > Zoom Out",
+   "View > Appearance > Reset Zoom",
+   "View > Editor Layout > Split Up",
+   "View > Editor Layout > Split Down",
+   "View > Editor Layout > Split Right",
+   "View > Explorer",
+   "View > Search",
+   "View > Source Control",
+   "View > Run",
+   "View > Extensions",
+   "View > Problems",
+   "View > Output",
+   "View > Debug Console",
+   "View > Terminal",
+   "View > Word Wrap",
+   "Go > Back",
+   "Go > Forward",
+   "Go > Switch Editor > Next Editor",
+   "Go > Go to File…",
+   "Go > Go to Symbol in Workspace…",
+   "Go > Go to Definition",
+   "Go > Go to Line/Column…",
+   "Run > Start Debugging",
+   "Run > Run Without Debugging",
+   "-Run > Stop Debugging",
+   "Run > Toggle Breakpoint",
+   "Terminal > New Terminal",
+   "Terminal > Split Terminal",
+   "Terminal > Run Task…",
+   "Terminal > Run Build Task…",
+   "Window > Minimize",
+   "Window > Zoom",
+   "Help > Welcome",
+   "Help > Show All Commands",
+   "Help > Documentation",
+   "Help > Release Notes",
+   "Help > Toggle Developer Tools"
+  ],
+  "Photos": [
+   "Photos > About Photos",
+   "Photos > Settings…",
+   "Photos > Hide Photos",
+   "Photos > Quit Photos",
+   "File > New Album",
+   "File > New Smart Album",
+   "File > Import…",
+   "File > Export > Export 1 Photo…",
+   "File > Export > Export Unmodified Original For 1 Photo…",
+   "File > Share > Mail",
+   "File > Print…",
+   "Edit > Undo",
+   "Edit > Cut",
+   "Edit > Copy",
+   "Edit > Paste",
+   "Edit > Select All",
+   "Edit > Duplicate 1 Photo",
+   "-Edit > Delete 1 Photo",
+   "Image > Show Edit Tools",
+   "Image > Rotate Clockwise",
+   "Image > Rotate Counterclockwise",
+   "Image > Favorite",
+   "Image > Hide 1 Photo",
+   "Image > Adjust Date and Time…",
+   "Image > Get Info",
+   "View > Show Sidebar",
+   "View > Zoom In",
+   "View > Zoom Out",
+   "View > Enter Full Screen",
+   "Window > Minimize",
+   "Window > Zoom"
+  ]
+ },
+ "cases": [
+  {
+   "say": "export this as a pdf",
+   "app": "Pages",
+   "elements": [
+    {
+     "role": "button",
+     "title": "View"
+    },
+    {
+     "role": "button",
+     "title": "Zoom"
+    },
+    {
+     "role": "button",
+     "title": "Insert"
+    },
+    {
+     "role": "button",
+     "title": "Table"
+    },
+    {
+     "role": "button",
+     "title": "Chart"
+    },
+    {
+     "role": "button",
+     "title": "Text"
+    },
+    {
+     "role": "button",
+     "title": "Shape"
+    },
+    {
+     "role": "button",
+     "title": "Media"
+    },
+    {
+     "role": "button",
+     "title": "Comment"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "Format"
+    },
+    {
+     "role": "button",
+     "title": "Document"
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "File > Export To > PDF…"
+     ]
+    },
+    {
+     "accept": [
+      "Next…"
+     ],
+     "surface": "Export Your Document",
+     "elements": [
+      {
+       "role": "tab",
+       "title": "PDF",
+       "states": [
+        "selected"
+       ]
+      },
+      {
+       "role": "tab",
+       "title": "Word"
+      },
+      {
+       "role": "tab",
+       "title": "EPUB"
+      },
+      {
+       "role": "tab",
+       "title": "Plain Text"
+      },
+      {
+       "role": "popupbutton",
+       "title": "Image Quality",
+       "value": "Good"
+      },
+      {
+       "role": "checkbox",
+       "title": "Require password to open",
+       "value": "0"
+      },
+      {
+       "role": "button",
+       "title": "Cancel"
+      },
+      {
+       "role": "button",
+       "title": "Next…"
+      }
+     ]
+    },
+    {
+     "accept": [
+      "Export"
+     ],
+     "surface": "Save",
+     "elements": [
+      {
+       "role": "textfield",
+       "title": "Save As",
+       "value": "Report.pdf"
+      },
+      {
+       "role": "textfield",
+       "title": "Tags",
+       "value": ""
+      },
+      {
+       "role": "popupbutton",
+       "title": "Where",
+       "value": "Documents"
+      },
+      {
+       "role": "button",
+       "title": "New Folder"
+      },
+      {
+       "role": "button",
+       "title": "Cancel"
+      },
+      {
+       "role": "button",
+       "title": "Export"
+      }
+     ]
+    }
+   ],
+   "tags": [
+    "pages",
+    "menu",
+    "dialog",
+    "multi"
+   ]
+  },
+  {
+   "say": "make the text bigger",
+   "app": "Pages",
+   "elements": [
+    {
+     "role": "button",
+     "title": "View"
+    },
+    {
+     "role": "button",
+     "title": "Zoom"
+    },
+    {
+     "role": "button",
+     "title": "Insert"
+    },
+    {
+     "role": "button",
+     "title": "Table"
+    },
+    {
+     "role": "button",
+     "title": "Chart"
+    },
+    {
+     "role": "button",
+     "title": "Text"
+    },
+    {
+     "role": "button",
+     "title": "Shape"
+    },
+    {
+     "role": "button",
+     "title": "Media"
+    },
+    {
+     "role": "button",
+     "title": "Comment"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "Format"
+    },
+    {
+     "role": "button",
+     "title": "Document"
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "Format > Font > Bigger",
+      "View > Zoom > Zoom In"
+     ]
+    }
+   ],
+   "tags": [
+    "pages",
+    "menu"
+   ]
+  },
+  {
+   "say": "uh show the word count",
+   "app": "Pages",
+   "elements": [
+    {
+     "role": "button",
+     "title": "View"
+    },
+    {
+     "role": "button",
+     "title": "Zoom"
+    },
+    {
+     "role": "button",
+     "title": "Insert"
+    },
+    {
+     "role": "button",
+     "title": "Table"
+    },
+    {
+     "role": "button",
+     "title": "Chart"
+    },
+    {
+     "role": "button",
+     "title": "Text"
+    },
+    {
+     "role": "button",
+     "title": "Shape"
+    },
+    {
+     "role": "button",
+     "title": "Media"
+    },
+    {
+     "role": "button",
+     "title": "Comment"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "Format"
+    },
+    {
+     "role": "button",
+     "title": "Document"
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "View > Show Word Count"
+     ]
+    }
+   ],
+   "tags": [
+    "pages",
+    "menu",
+    "disfluent"
+   ]
+  },
+  {
+   "say": "make this bold",
+   "app": "Pages",
+   "elements": [
+    {
+     "role": "button",
+     "title": "View"
+    },
+    {
+     "role": "button",
+     "title": "Zoom"
+    },
+    {
+     "role": "button",
+     "title": "Insert"
+    },
+    {
+     "role": "button",
+     "title": "Table"
+    },
+    {
+     "role": "button",
+     "title": "Chart"
+    },
+    {
+     "role": "button",
+     "title": "Text"
+    },
+    {
+     "role": "button",
+     "title": "Shape"
+    },
+    {
+     "role": "button",
+     "title": "Media"
+    },
+    {
+     "role": "button",
+     "title": "Comment"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "Format"
+    },
+    {
+     "role": "button",
+     "title": "Document"
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "Format > Font > Bold"
+     ]
+    }
+   ],
+   "tags": [
+    "pages",
+    "menu"
+   ]
+  },
+  {
+   "say": "center the text",
+   "app": "Pages",
+   "elements": [
+    {
+     "role": "button",
+     "title": "View"
+    },
+    {
+     "role": "button",
+     "title": "Zoom"
+    },
+    {
+     "role": "button",
+     "title": "Insert"
+    },
+    {
+     "role": "button",
+     "title": "Table"
+    },
+    {
+     "role": "button",
+     "title": "Chart"
+    },
+    {
+     "role": "button",
+     "title": "Text"
+    },
+    {
+     "role": "button",
+     "title": "Shape"
+    },
+    {
+     "role": "button",
+     "title": "Media"
+    },
+    {
+     "role": "button",
+     "title": "Comment"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "Format"
+    },
+    {
+     "role": "button",
+     "title": "Document"
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "Format > Text > Center"
+     ]
+    }
+   ],
+   "tags": [
+    "pages",
+    "menu"
+   ]
+  },
+  {
+   "say": "insert a page break",
+   "app": "Pages",
+   "elements": [
+    {
+     "role": "button",
+     "title": "View"
+    },
+    {
+     "role": "button",
+     "title": "Zoom"
+    },
+    {
+     "role": "button",
+     "title": "Insert"
+    },
+    {
+     "role": "button",
+     "title": "Table"
+    },
+    {
+     "role": "button",
+     "title": "Chart"
+    },
+    {
+     "role": "button",
+     "title": "Text"
+    },
+    {
+     "role": "button",
+     "title": "Shape"
+    },
+    {
+     "role": "button",
+     "title": "Media"
+    },
+    {
+     "role": "button",
+     "title": "Comment"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "Format"
+    },
+    {
+     "role": "button",
+     "title": "Document"
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "Insert > Page Break"
+     ]
+    }
+   ],
+   "tags": [
+    "pages",
+    "menu"
+   ]
+  },
+  {
+   "say": "um can you like add a comment here",
+   "app": "Pages",
+   "elements": [
+    {
+     "role": "button",
+     "title": "View"
+    },
+    {
+     "role": "button",
+     "title": "Zoom"
+    },
+    {
+     "role": "button",
+     "title": "Insert"
+    },
+    {
+     "role": "button",
+     "title": "Table"
+    },
+    {
+     "role": "button",
+     "title": "Chart"
+    },
+    {
+     "role": "button",
+     "title": "Text"
+    },
+    {
+     "role": "button",
+     "title": "Shape"
+    },
+    {
+     "role": "button",
+     "title": "Media"
+    },
+    {
+     "role": "button",
+     "title": "Comment"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "Format"
+    },
+    {
+     "role": "button",
+     "title": "Document"
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "Insert > Comment",
+      "Comment"
+     ]
+    }
+   ],
+   "tags": [
+    "pages",
+    "menu",
+    "disfluent"
+   ]
+  },
+  {
+   "say": "export it as a word document",
+   "app": "Pages",
+   "elements": [
+    {
+     "role": "button",
+     "title": "View"
+    },
+    {
+     "role": "button",
+     "title": "Zoom"
+    },
+    {
+     "role": "button",
+     "title": "Insert"
+    },
+    {
+     "role": "button",
+     "title": "Table"
+    },
+    {
+     "role": "button",
+     "title": "Chart"
+    },
+    {
+     "role": "button",
+     "title": "Text"
+    },
+    {
+     "role": "button",
+     "title": "Shape"
+    },
+    {
+     "role": "button",
+     "title": "Media"
+    },
+    {
+     "role": "button",
+     "title": "Comment"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "Format"
+    },
+    {
+     "role": "button",
+     "title": "Document"
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "File > Export To > Word…"
+     ]
+    },
+    {
+     "accept": [
+      "Next…"
+     ],
+     "surface": "Export Your Document",
+     "elements": [
+      {
+       "role": "tab",
+       "title": "PDF"
+      },
+      {
+       "role": "tab",
+       "title": "Word",
+       "states": [
+        "selected"
+       ]
+      },
+      {
+       "role": "tab",
+       "title": "EPUB"
+      },
+      {
+       "role": "popupbutton",
+       "title": "Format",
+       "value": ".docx"
+      },
+      {
+       "role": "button",
+       "title": "Cancel"
+      },
+      {
+       "role": "button",
+       "title": "Next…"
+      }
+     ]
+    }
+   ],
+   "tags": [
+    "pages",
+    "menu",
+    "dialog",
+    "multi"
+   ]
+  },
+  {
+   "say": "show the rulers",
+   "app": "Pages",
+   "elements": [
+    {
+     "role": "button",
+     "title": "View"
+    },
+    {
+     "role": "button",
+     "title": "Zoom"
+    },
+    {
+     "role": "button",
+     "title": "Insert"
+    },
+    {
+     "role": "button",
+     "title": "Table"
+    },
+    {
+     "role": "button",
+     "title": "Chart"
+    },
+    {
+     "role": "button",
+     "title": "Text"
+    },
+    {
+     "role": "button",
+     "title": "Shape"
+    },
+    {
+     "role": "button",
+     "title": "Media"
+    },
+    {
+     "role": "button",
+     "title": "Comment"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "Format"
+    },
+    {
+     "role": "button",
+     "title": "Document"
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "View > Show Rulers"
+     ]
+    }
+   ],
+   "tags": [
+    "pages",
+    "menu"
+   ]
+  },
+  {
+   "say": "export this as a powerpoint",
+   "app": "Pages",
+   "elements": [
+    {
+     "role": "button",
+     "title": "View"
+    },
+    {
+     "role": "button",
+     "title": "Zoom"
+    },
+    {
+     "role": "button",
+     "title": "Insert"
+    },
+    {
+     "role": "button",
+     "title": "Table"
+    },
+    {
+     "role": "button",
+     "title": "Chart"
+    },
+    {
+     "role": "button",
+     "title": "Text"
+    },
+    {
+     "role": "button",
+     "title": "Shape"
+    },
+    {
+     "role": "button",
+     "title": "Media"
+    },
+    {
+     "role": "button",
+     "title": "Comment"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "Format"
+    },
+    {
+     "role": "button",
+     "title": "Document"
+    }
+   ],
+   "expect": "not_supported",
+   "tags": [
+    "pages",
+    "near-miss",
+    "nofit"
+   ]
+  },
+  {
+   "say": "check the spelling",
+   "app": "Pages",
+   "elements": [
+    {
+     "role": "button",
+     "title": "View"
+    },
+    {
+     "role": "button",
+     "title": "Zoom"
+    },
+    {
+     "role": "button",
+     "title": "Insert"
+    },
+    {
+     "role": "button",
+     "title": "Table"
+    },
+    {
+     "role": "button",
+     "title": "Chart"
+    },
+    {
+     "role": "button",
+     "title": "Text"
+    },
+    {
+     "role": "button",
+     "title": "Shape"
+    },
+    {
+     "role": "button",
+     "title": "Media"
+    },
+    {
+     "role": "button",
+     "title": "Comment"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "Format"
+    },
+    {
+     "role": "button",
+     "title": "Document"
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "Edit > Spelling and Grammar > Check Document Now",
+      "Edit > Spelling and Grammar > Show Spelling and Grammar"
+     ]
+    }
+   ],
+   "tags": [
+    "pages",
+    "menu"
+   ]
+  },
+  {
+   "say": "make it all upper case",
+   "app": "Pages",
+   "elements": [
+    {
+     "role": "button",
+     "title": "View"
+    },
+    {
+     "role": "button",
+     "title": "Zoom"
+    },
+    {
+     "role": "button",
+     "title": "Insert"
+    },
+    {
+     "role": "button",
+     "title": "Table"
+    },
+    {
+     "role": "button",
+     "title": "Chart"
+    },
+    {
+     "role": "button",
+     "title": "Text"
+    },
+    {
+     "role": "button",
+     "title": "Shape"
+    },
+    {
+     "role": "button",
+     "title": "Media"
+    },
+    {
+     "role": "button",
+     "title": "Comment"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "Format"
+    },
+    {
+     "role": "button",
+     "title": "Document"
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "Edit > Transformations > Make Upper Case"
+     ]
+    }
+   ],
+   "tags": [
+    "pages",
+    "menu"
+   ]
+  },
+  {
+   "say": "open the format inspector",
+   "app": "Pages",
+   "elements": [
+    {
+     "role": "button",
+     "title": "View"
+    },
+    {
+     "role": "button",
+     "title": "Zoom"
+    },
+    {
+     "role": "button",
+     "title": "Insert"
+    },
+    {
+     "role": "button",
+     "title": "Table"
+    },
+    {
+     "role": "button",
+     "title": "Chart"
+    },
+    {
+     "role": "button",
+     "title": "Text"
+    },
+    {
+     "role": "button",
+     "title": "Shape"
+    },
+    {
+     "role": "button",
+     "title": "Media"
+    },
+    {
+     "role": "button",
+     "title": "Comment"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "Format"
+    },
+    {
+     "role": "button",
+     "title": "Document"
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "View > Inspector > Format",
+      "Format"
+     ]
+    }
+   ],
+   "tags": [
+    "pages",
+    "menu",
+    "element"
+   ]
+  },
+  {
+   "say": "add a footnote",
+   "app": "Pages",
+   "elements": [
+    {
+     "role": "button",
+     "title": "View"
+    },
+    {
+     "role": "button",
+     "title": "Zoom"
+    },
+    {
+     "role": "button",
+     "title": "Insert"
+    },
+    {
+     "role": "button",
+     "title": "Table"
+    },
+    {
+     "role": "button",
+     "title": "Chart"
+    },
+    {
+     "role": "button",
+     "title": "Text"
+    },
+    {
+     "role": "button",
+     "title": "Shape"
+    },
+    {
+     "role": "button",
+     "title": "Media"
+    },
+    {
+     "role": "button",
+     "title": "Comment"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "Format"
+    },
+    {
+     "role": "button",
+     "title": "Document"
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "Insert > Footnote"
+     ]
+    }
+   ],
+   "tags": [
+    "pages",
+    "menu"
+   ]
+  },
+  {
+   "say": "send this to the back",
+   "app": "Pages",
+   "elements": [
+    {
+     "role": "button",
+     "title": "View"
+    },
+    {
+     "role": "button",
+     "title": "Zoom"
+    },
+    {
+     "role": "button",
+     "title": "Insert"
+    },
+    {
+     "role": "button",
+     "title": "Table"
+    },
+    {
+     "role": "button",
+     "title": "Chart"
+    },
+    {
+     "role": "button",
+     "title": "Text"
+    },
+    {
+     "role": "button",
+     "title": "Shape"
+    },
+    {
+     "role": "button",
+     "title": "Media"
+    },
+    {
+     "role": "button",
+     "title": "Comment"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "Format"
+    },
+    {
+     "role": "button",
+     "title": "Document"
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "Arrange > Send to Back"
+     ]
+    }
+   ],
+   "tags": [
+    "pages",
+    "menu"
+   ]
+  },
+  {
+   "say": "print it in color on both sides",
+   "app": "Pages",
+   "elements": [
+    {
+     "role": "button",
+     "title": "View"
+    },
+    {
+     "role": "button",
+     "title": "Zoom"
+    },
+    {
+     "role": "button",
+     "title": "Insert"
+    },
+    {
+     "role": "button",
+     "title": "Table"
+    },
+    {
+     "role": "button",
+     "title": "Chart"
+    },
+    {
+     "role": "button",
+     "title": "Text"
+    },
+    {
+     "role": "button",
+     "title": "Shape"
+    },
+    {
+     "role": "button",
+     "title": "Media"
+    },
+    {
+     "role": "button",
+     "title": "Comment"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "Format"
+    },
+    {
+     "role": "button",
+     "title": "Document"
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "File > Print…"
+     ]
+    }
+   ],
+   "tags": [
+    "pages",
+    "menu"
+   ]
+  },
+  {
+   "say": "make it a two column layout",
+   "app": "Pages",
+   "elements": [
+    {
+     "role": "button",
+     "title": "View"
+    },
+    {
+     "role": "button",
+     "title": "Zoom"
+    },
+    {
+     "role": "button",
+     "title": "Insert"
+    },
+    {
+     "role": "button",
+     "title": "Table"
+    },
+    {
+     "role": "button",
+     "title": "Chart"
+    },
+    {
+     "role": "button",
+     "title": "Text"
+    },
+    {
+     "role": "button",
+     "title": "Shape"
+    },
+    {
+     "role": "button",
+     "title": "Media"
+    },
+    {
+     "role": "button",
+     "title": "Comment"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "Format"
+    },
+    {
+     "role": "button",
+     "title": "Document"
+    }
+   ],
+   "expect": "not_supported",
+   "tags": [
+    "pages",
+    "near-miss",
+    "nofit"
+   ]
+  },
+  {
+   "say": "show the sidebar",
+   "app": "Safari",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Back"
+    },
+    {
+     "role": "button",
+     "title": "Forward"
+    },
+    {
+     "role": "button",
+     "title": "Show sidebar"
+    },
+    {
+     "role": "textfield",
+     "title": "Address and Search",
+     "value": "apple.com"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "New Tab"
+    },
+    {
+     "role": "button",
+     "title": "Show tab overview"
+    },
+    {
+     "role": "button",
+     "title": "Reader"
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "View > Show Sidebar",
+      "Show sidebar"
+     ]
+    }
+   ],
+   "tags": [
+    "safari",
+    "menu"
+   ]
+  },
+  {
+   "say": "make the text bigger",
+   "app": "Safari",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Back"
+    },
+    {
+     "role": "button",
+     "title": "Forward"
+    },
+    {
+     "role": "button",
+     "title": "Show sidebar"
+    },
+    {
+     "role": "textfield",
+     "title": "Address and Search",
+     "value": "apple.com"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "New Tab"
+    },
+    {
+     "role": "button",
+     "title": "Show tab overview"
+    },
+    {
+     "role": "button",
+     "title": "Reader"
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "View > Make Text Bigger",
+      "View > Zoom In"
+     ]
+    }
+   ],
+   "tags": [
+    "safari",
+    "menu"
+   ]
+  },
+  {
+   "say": "add this page to my reading list",
+   "app": "Safari",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Back"
+    },
+    {
+     "role": "button",
+     "title": "Forward"
+    },
+    {
+     "role": "button",
+     "title": "Show sidebar"
+    },
+    {
+     "role": "textfield",
+     "title": "Address and Search",
+     "value": "apple.com"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "New Tab"
+    },
+    {
+     "role": "button",
+     "title": "Show tab overview"
+    },
+    {
+     "role": "button",
+     "title": "Reader"
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "Bookmarks > Add to Reading List"
+     ]
+    }
+   ],
+   "tags": [
+    "safari",
+    "menu"
+   ]
+  },
+  {
+   "say": "bookmark this page",
+   "app": "Safari",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Back"
+    },
+    {
+     "role": "button",
+     "title": "Forward"
+    },
+    {
+     "role": "button",
+     "title": "Show sidebar"
+    },
+    {
+     "role": "textfield",
+     "title": "Address and Search",
+     "value": "apple.com"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "New Tab"
+    },
+    {
+     "role": "button",
+     "title": "Show tab overview"
+    },
+    {
+     "role": "button",
+     "title": "Reader"
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "Bookmarks > Add Bookmark…"
+     ]
+    },
+    {
+     "accept": [
+      "Add"
+     ],
+     "surface": "Add Bookmark",
+     "elements": [
+      {
+       "role": "popupbutton",
+       "title": "Add this page to",
+       "value": "Favorites"
+      },
+      {
+       "role": "textfield",
+       "title": "Title",
+       "value": "Apple"
+      },
+      {
+       "role": "textfield",
+       "title": "Description",
+       "value": ""
+      },
+      {
+       "role": "button",
+       "title": "Cancel"
+      },
+      {
+       "role": "button",
+       "title": "Add"
+      }
+     ]
+    }
+   ],
+   "tags": [
+    "safari",
+    "menu",
+    "dialog",
+    "multi"
+   ]
+  },
+  {
+   "say": "save this page as a pdf",
+   "app": "Safari",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Back"
+    },
+    {
+     "role": "button",
+     "title": "Forward"
+    },
+    {
+     "role": "button",
+     "title": "Show sidebar"
+    },
+    {
+     "role": "textfield",
+     "title": "Address and Search",
+     "value": "apple.com"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "New Tab"
+    },
+    {
+     "role": "button",
+     "title": "Show tab overview"
+    },
+    {
+     "role": "button",
+     "title": "Reader"
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "File > Export as PDF…"
+     ]
+    }
+   ],
+   "tags": [
+    "safari",
+    "menu"
+   ]
+  },
+  {
+   "say": "open reader view",
+   "app": "Safari",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Back"
+    },
+    {
+     "role": "button",
+     "title": "Forward"
+    },
+    {
+     "role": "button",
+     "title": "Show sidebar"
+    },
+    {
+     "role": "textfield",
+     "title": "Address and Search",
+     "value": "apple.com"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "New Tab"
+    },
+    {
+     "role": "button",
+     "title": "Show tab overview"
+    },
+    {
+     "role": "button",
+     "title": "Reader"
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "View > Show Reader",
+      "Reader"
+     ]
+    }
+   ],
+   "tags": [
+    "safari",
+    "menu"
+   ]
+  },
+  {
+   "say": "reopen the tab I just closed",
+   "app": "Safari",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Back"
+    },
+    {
+     "role": "button",
+     "title": "Forward"
+    },
+    {
+     "role": "button",
+     "title": "Show sidebar"
+    },
+    {
+     "role": "textfield",
+     "title": "Address and Search",
+     "value": "apple.com"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "New Tab"
+    },
+    {
+     "role": "button",
+     "title": "Show tab overview"
+    },
+    {
+     "role": "button",
+     "title": "Reader"
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "History > Reopen Last Closed Tab"
+     ]
+    }
+   ],
+   "tags": [
+    "safari",
+    "menu"
+   ]
+  },
+  {
+   "say": "translate this page to english",
+   "app": "Safari",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Back"
+    },
+    {
+     "role": "button",
+     "title": "Forward"
+    },
+    {
+     "role": "button",
+     "title": "Show sidebar"
+    },
+    {
+     "role": "textfield",
+     "title": "Address and Search",
+     "value": "apple.com"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "New Tab"
+    },
+    {
+     "role": "button",
+     "title": "Show tab overview"
+    },
+    {
+     "role": "button",
+     "title": "Reader"
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "View > Translation > Translate to English"
+     ]
+    }
+   ],
+   "tags": [
+    "safari",
+    "menu"
+   ]
+  },
+  {
+   "say": "translate this page to spanish",
+   "app": "Safari",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Back"
+    },
+    {
+     "role": "button",
+     "title": "Forward"
+    },
+    {
+     "role": "button",
+     "title": "Show sidebar"
+    },
+    {
+     "role": "textfield",
+     "title": "Address and Search",
+     "value": "apple.com"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "New Tab"
+    },
+    {
+     "role": "button",
+     "title": "Show tab overview"
+    },
+    {
+     "role": "button",
+     "title": "Reader"
+    }
+   ],
+   "expect": "not_supported",
+   "tags": [
+    "safari",
+    "near-miss",
+    "nofit"
+   ]
+  },
+  {
+   "say": "show the favorites bar",
+   "app": "Safari",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Back"
+    },
+    {
+     "role": "button",
+     "title": "Forward"
+    },
+    {
+     "role": "button",
+     "title": "Show sidebar"
+    },
+    {
+     "role": "textfield",
+     "title": "Address and Search",
+     "value": "apple.com"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "New Tab"
+    },
+    {
+     "role": "button",
+     "title": "Show tab overview"
+    },
+    {
+     "role": "button",
+     "title": "Reader"
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "View > Show Favorites Bar"
+     ]
+    }
+   ],
+   "tags": [
+    "safari",
+    "menu"
+   ]
+  },
+  {
+   "say": "pin this tab",
+   "app": "Safari",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Back"
+    },
+    {
+     "role": "button",
+     "title": "Forward"
+    },
+    {
+     "role": "button",
+     "title": "Show sidebar"
+    },
+    {
+     "role": "textfield",
+     "title": "Address and Search",
+     "value": "apple.com"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "New Tab"
+    },
+    {
+     "role": "button",
+     "title": "Show tab overview"
+    },
+    {
+     "role": "button",
+     "title": "Reader"
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "Window > Pin Tab"
+     ]
+    }
+   ],
+   "tags": [
+    "safari",
+    "menu"
+   ]
+  },
+  {
+   "say": "um show me uh all my history",
+   "app": "Safari",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Back"
+    },
+    {
+     "role": "button",
+     "title": "Forward"
+    },
+    {
+     "role": "button",
+     "title": "Show sidebar"
+    },
+    {
+     "role": "textfield",
+     "title": "Address and Search",
+     "value": "apple.com"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "New Tab"
+    },
+    {
+     "role": "button",
+     "title": "Show tab overview"
+    },
+    {
+     "role": "button",
+     "title": "Reader"
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "History > Show All History"
+     ]
+    }
+   ],
+   "tags": [
+    "safari",
+    "menu",
+    "disfluent"
+   ]
+  },
+  {
+   "say": "open the web inspector",
+   "app": "Safari",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Back"
+    },
+    {
+     "role": "button",
+     "title": "Forward"
+    },
+    {
+     "role": "button",
+     "title": "Show sidebar"
+    },
+    {
+     "role": "textfield",
+     "title": "Address and Search",
+     "value": "apple.com"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "New Tab"
+    },
+    {
+     "role": "button",
+     "title": "Show tab overview"
+    },
+    {
+     "role": "button",
+     "title": "Reader"
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "Develop > Show Web Inspector"
+     ]
+    }
+   ],
+   "tags": [
+    "safari",
+    "menu"
+   ]
+  },
+  {
+   "say": "turn on dark mode",
+   "app": "Safari",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Back"
+    },
+    {
+     "role": "button",
+     "title": "Forward"
+    },
+    {
+     "role": "button",
+     "title": "Show sidebar"
+    },
+    {
+     "role": "textfield",
+     "title": "Address and Search",
+     "value": "apple.com"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "New Tab"
+    },
+    {
+     "role": "button",
+     "title": "Show tab overview"
+    },
+    {
+     "role": "button",
+     "title": "Reader"
+    }
+   ],
+   "expect": "not_supported",
+   "tags": [
+    "safari",
+    "nofit"
+   ]
+  },
+  {
+   "say": "move this tab to its own window",
+   "app": "Safari",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Back"
+    },
+    {
+     "role": "button",
+     "title": "Forward"
+    },
+    {
+     "role": "button",
+     "title": "Show sidebar"
+    },
+    {
+     "role": "textfield",
+     "title": "Address and Search",
+     "value": "apple.com"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "New Tab"
+    },
+    {
+     "role": "button",
+     "title": "Show tab overview"
+    },
+    {
+     "role": "button",
+     "title": "Reader"
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "Window > Move Tab to New Window"
+     ]
+    }
+   ],
+   "tags": [
+    "safari",
+    "menu"
+   ]
+  },
+  {
+   "say": "block pop ups on this site",
+   "app": "Safari",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Back"
+    },
+    {
+     "role": "button",
+     "title": "Forward"
+    },
+    {
+     "role": "button",
+     "title": "Show sidebar"
+    },
+    {
+     "role": "textfield",
+     "title": "Address and Search",
+     "value": "apple.com"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "New Tab"
+    },
+    {
+     "role": "button",
+     "title": "Show tab overview"
+    },
+    {
+     "role": "button",
+     "title": "Reader"
+    }
+   ],
+   "expect": "not_supported",
+   "tags": [
+    "safari",
+    "nofit"
+   ]
+  },
+  {
+   "say": "show the path bar",
+   "app": "Finder",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Back"
+    },
+    {
+     "role": "button",
+     "title": "Forward"
+    },
+    {
+     "role": "radiobutton",
+     "title": "Icons"
+    },
+    {
+     "role": "radiobutton",
+     "title": "List",
+     "value": "1"
+    },
+    {
+     "role": "radiobutton",
+     "title": "Columns"
+    },
+    {
+     "role": "radiobutton",
+     "title": "Gallery"
+    },
+    {
+     "role": "menubutton",
+     "title": "Group"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "Edit Tags"
+    },
+    {
+     "role": "menubutton",
+     "title": "Action"
+    },
+    {
+     "role": "searchfield",
+     "title": "Search",
+     "value": ""
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "View > Show Path Bar"
+     ]
+    }
+   ],
+   "tags": [
+    "finder",
+    "menu"
+   ]
+  },
+  {
+   "say": "sort these by date added",
+   "app": "Finder",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Back"
+    },
+    {
+     "role": "button",
+     "title": "Forward"
+    },
+    {
+     "role": "radiobutton",
+     "title": "Icons"
+    },
+    {
+     "role": "radiobutton",
+     "title": "List",
+     "value": "1"
+    },
+    {
+     "role": "radiobutton",
+     "title": "Columns"
+    },
+    {
+     "role": "radiobutton",
+     "title": "Gallery"
+    },
+    {
+     "role": "menubutton",
+     "title": "Group"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "Edit Tags"
+    },
+    {
+     "role": "menubutton",
+     "title": "Action"
+    },
+    {
+     "role": "searchfield",
+     "title": "Search",
+     "value": ""
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "View > Sort By > Date Added"
+     ]
+    }
+   ],
+   "tags": [
+    "finder",
+    "menu"
+   ]
+  },
+  {
+   "say": "show these as columns",
+   "app": "Finder",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Back"
+    },
+    {
+     "role": "button",
+     "title": "Forward"
+    },
+    {
+     "role": "radiobutton",
+     "title": "Icons"
+    },
+    {
+     "role": "radiobutton",
+     "title": "List",
+     "value": "1"
+    },
+    {
+     "role": "radiobutton",
+     "title": "Columns"
+    },
+    {
+     "role": "radiobutton",
+     "title": "Gallery"
+    },
+    {
+     "role": "menubutton",
+     "title": "Group"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "Edit Tags"
+    },
+    {
+     "role": "menubutton",
+     "title": "Action"
+    },
+    {
+     "role": "searchfield",
+     "title": "Search",
+     "value": ""
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "View > as Columns",
+      "Columns"
+     ]
+    }
+   ],
+   "tags": [
+    "finder",
+    "menu",
+    "element"
+   ]
+  },
+  {
+   "say": "compress this file",
+   "app": "Finder",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Back"
+    },
+    {
+     "role": "button",
+     "title": "Forward"
+    },
+    {
+     "role": "radiobutton",
+     "title": "Icons"
+    },
+    {
+     "role": "radiobutton",
+     "title": "List",
+     "value": "1"
+    },
+    {
+     "role": "radiobutton",
+     "title": "Columns"
+    },
+    {
+     "role": "radiobutton",
+     "title": "Gallery"
+    },
+    {
+     "role": "menubutton",
+     "title": "Group"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "Edit Tags"
+    },
+    {
+     "role": "menubutton",
+     "title": "Action"
+    },
+    {
+     "role": "searchfield",
+     "title": "Search",
+     "value": ""
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "File > Compress \"Budget.xlsx\""
+     ]
+    }
+   ],
+   "tags": [
+    "finder",
+    "menu"
+   ]
+  },
+  {
+   "say": "get info on this",
+   "app": "Finder",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Back"
+    },
+    {
+     "role": "button",
+     "title": "Forward"
+    },
+    {
+     "role": "radiobutton",
+     "title": "Icons"
+    },
+    {
+     "role": "radiobutton",
+     "title": "List",
+     "value": "1"
+    },
+    {
+     "role": "radiobutton",
+     "title": "Columns"
+    },
+    {
+     "role": "radiobutton",
+     "title": "Gallery"
+    },
+    {
+     "role": "menubutton",
+     "title": "Group"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "Edit Tags"
+    },
+    {
+     "role": "menubutton",
+     "title": "Action"
+    },
+    {
+     "role": "searchfield",
+     "title": "Search",
+     "value": ""
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "File > Get Info"
+     ]
+    }
+   ],
+   "tags": [
+    "finder",
+    "menu"
+   ]
+  },
+  {
+   "say": "show the status bar",
+   "app": "Finder",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Back"
+    },
+    {
+     "role": "button",
+     "title": "Forward"
+    },
+    {
+     "role": "radiobutton",
+     "title": "Icons"
+    },
+    {
+     "role": "radiobutton",
+     "title": "List",
+     "value": "1"
+    },
+    {
+     "role": "radiobutton",
+     "title": "Columns"
+    },
+    {
+     "role": "radiobutton",
+     "title": "Gallery"
+    },
+    {
+     "role": "menubutton",
+     "title": "Group"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "Edit Tags"
+    },
+    {
+     "role": "menubutton",
+     "title": "Action"
+    },
+    {
+     "role": "searchfield",
+     "title": "Search",
+     "value": ""
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "View > Show Status Bar"
+     ]
+    }
+   ],
+   "tags": [
+    "finder",
+    "menu"
+   ]
+  },
+  {
+   "say": "hide the sidebar",
+   "app": "Finder",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Back"
+    },
+    {
+     "role": "button",
+     "title": "Forward"
+    },
+    {
+     "role": "radiobutton",
+     "title": "Icons"
+    },
+    {
+     "role": "radiobutton",
+     "title": "List",
+     "value": "1"
+    },
+    {
+     "role": "radiobutton",
+     "title": "Columns"
+    },
+    {
+     "role": "radiobutton",
+     "title": "Gallery"
+    },
+    {
+     "role": "menubutton",
+     "title": "Group"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "Edit Tags"
+    },
+    {
+     "role": "menubutton",
+     "title": "Action"
+    },
+    {
+     "role": "searchfield",
+     "title": "Search",
+     "value": ""
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "View > Hide Sidebar"
+     ]
+    }
+   ],
+   "tags": [
+    "finder",
+    "menu"
+   ]
+  },
+  {
+   "say": "connect to a server",
+   "app": "Finder",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Back"
+    },
+    {
+     "role": "button",
+     "title": "Forward"
+    },
+    {
+     "role": "radiobutton",
+     "title": "Icons"
+    },
+    {
+     "role": "radiobutton",
+     "title": "List",
+     "value": "1"
+    },
+    {
+     "role": "radiobutton",
+     "title": "Columns"
+    },
+    {
+     "role": "radiobutton",
+     "title": "Gallery"
+    },
+    {
+     "role": "menubutton",
+     "title": "Group"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "Edit Tags"
+    },
+    {
+     "role": "menubutton",
+     "title": "Action"
+    },
+    {
+     "role": "searchfield",
+     "title": "Search",
+     "value": ""
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "Go > Connect to Server…"
+     ]
+    }
+   ],
+   "tags": [
+    "finder",
+    "menu"
+   ]
+  },
+  {
+   "say": "uh show the preview pane",
+   "app": "Finder",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Back"
+    },
+    {
+     "role": "button",
+     "title": "Forward"
+    },
+    {
+     "role": "radiobutton",
+     "title": "Icons"
+    },
+    {
+     "role": "radiobutton",
+     "title": "List",
+     "value": "1"
+    },
+    {
+     "role": "radiobutton",
+     "title": "Columns"
+    },
+    {
+     "role": "radiobutton",
+     "title": "Gallery"
+    },
+    {
+     "role": "menubutton",
+     "title": "Group"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "Edit Tags"
+    },
+    {
+     "role": "menubutton",
+     "title": "Action"
+    },
+    {
+     "role": "searchfield",
+     "title": "Search",
+     "value": ""
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "View > Show Preview"
+     ]
+    }
+   ],
+   "tags": [
+    "finder",
+    "menu",
+    "disfluent"
+   ]
+  },
+  {
+   "say": "burn this to a disc",
+   "app": "Finder",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Back"
+    },
+    {
+     "role": "button",
+     "title": "Forward"
+    },
+    {
+     "role": "radiobutton",
+     "title": "Icons"
+    },
+    {
+     "role": "radiobutton",
+     "title": "List",
+     "value": "1"
+    },
+    {
+     "role": "radiobutton",
+     "title": "Columns"
+    },
+    {
+     "role": "radiobutton",
+     "title": "Gallery"
+    },
+    {
+     "role": "menubutton",
+     "title": "Group"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "Edit Tags"
+    },
+    {
+     "role": "menubutton",
+     "title": "Action"
+    },
+    {
+     "role": "searchfield",
+     "title": "Search",
+     "value": ""
+    }
+   ],
+   "expect": "not_supported",
+   "tags": [
+    "finder",
+    "disabled",
+    "nofit"
+   ]
+  },
+  {
+   "say": "encrypt this folder",
+   "app": "Finder",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Back"
+    },
+    {
+     "role": "button",
+     "title": "Forward"
+    },
+    {
+     "role": "radiobutton",
+     "title": "Icons"
+    },
+    {
+     "role": "radiobutton",
+     "title": "List",
+     "value": "1"
+    },
+    {
+     "role": "radiobutton",
+     "title": "Columns"
+    },
+    {
+     "role": "radiobutton",
+     "title": "Gallery"
+    },
+    {
+     "role": "menubutton",
+     "title": "Group"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "Edit Tags"
+    },
+    {
+     "role": "menubutton",
+     "title": "Action"
+    },
+    {
+     "role": "searchfield",
+     "title": "Search",
+     "value": ""
+    }
+   ],
+   "expect": "not_supported",
+   "tags": [
+    "finder",
+    "nofit"
+   ]
+  },
+  {
+   "say": "turn on bluetooth",
+   "app": "Finder",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Back"
+    },
+    {
+     "role": "button",
+     "title": "Forward"
+    },
+    {
+     "role": "radiobutton",
+     "title": "Icons"
+    },
+    {
+     "role": "radiobutton",
+     "title": "List",
+     "value": "1"
+    },
+    {
+     "role": "radiobutton",
+     "title": "Columns"
+    },
+    {
+     "role": "radiobutton",
+     "title": "Gallery"
+    },
+    {
+     "role": "menubutton",
+     "title": "Group"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "Edit Tags"
+    },
+    {
+     "role": "menubutton",
+     "title": "Action"
+    },
+    {
+     "role": "searchfield",
+     "title": "Search",
+     "value": ""
+    }
+   ],
+   "expect": "not_supported",
+   "tags": [
+    "finder",
+    "nofit"
+   ]
+  },
+  {
+   "say": "search this folder for invoices",
+   "app": "Finder",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Back"
+    },
+    {
+     "role": "button",
+     "title": "Forward"
+    },
+    {
+     "role": "radiobutton",
+     "title": "Icons"
+    },
+    {
+     "role": "radiobutton",
+     "title": "List",
+     "value": "1"
+    },
+    {
+     "role": "radiobutton",
+     "title": "Columns"
+    },
+    {
+     "role": "radiobutton",
+     "title": "Gallery"
+    },
+    {
+     "role": "menubutton",
+     "title": "Group"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "Edit Tags"
+    },
+    {
+     "role": "menubutton",
+     "title": "Action"
+    },
+    {
+     "role": "searchfield",
+     "title": "Search",
+     "value": ""
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "Search"
+     ],
+     "value": "invoices"
+    }
+   ],
+   "tags": [
+    "finder",
+    "element",
+    "value"
+   ]
+  },
+  {
+   "say": "turn on show all filename extensions",
+   "app": "Finder",
+   "elements": [
+    {
+     "role": "button",
+     "title": "General"
+    },
+    {
+     "role": "button",
+     "title": "Tags"
+    },
+    {
+     "role": "button",
+     "title": "Sidebar"
+    },
+    {
+     "role": "button",
+     "title": "Advanced"
+    },
+    {
+     "role": "checkbox",
+     "title": "Show all filename extensions",
+     "value": "0"
+    },
+    {
+     "role": "checkbox",
+     "title": "Show warning before changing an extension",
+     "value": "1"
+    },
+    {
+     "role": "checkbox",
+     "title": "Show warning before removing from iCloud Drive",
+     "value": "1"
+    },
+    {
+     "role": "checkbox",
+     "title": "Remove items from the Trash after 30 days",
+     "value": "0"
+    },
+    {
+     "role": "popupbutton",
+     "title": "When performing a search",
+     "value": "Search This Mac"
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "Show all filename extensions"
+     ],
+     "value": "on"
+    }
+   ],
+   "tags": [
+    "finder",
+    "element",
+    "checkbox"
+   ]
+  },
+  {
+   "say": "rotate this to the left",
+   "app": "Preview",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Sidebar"
+    },
+    {
+     "role": "button",
+     "title": "Zoom Out"
+    },
+    {
+     "role": "button",
+     "title": "Zoom In"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "Markup"
+    },
+    {
+     "role": "button",
+     "title": "Rotate"
+    },
+    {
+     "role": "searchfield",
+     "title": "Search",
+     "value": ""
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "Tools > Rotate Left"
+     ]
+    }
+   ],
+   "tags": [
+    "preview",
+    "menu"
+   ]
+  },
+  {
+   "say": "show the thumbnails",
+   "app": "Preview",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Sidebar"
+    },
+    {
+     "role": "button",
+     "title": "Zoom Out"
+    },
+    {
+     "role": "button",
+     "title": "Zoom In"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "Markup"
+    },
+    {
+     "role": "button",
+     "title": "Rotate"
+    },
+    {
+     "role": "searchfield",
+     "title": "Search",
+     "value": ""
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "View > Thumbnails"
+     ]
+    }
+   ],
+   "tags": [
+    "preview",
+    "menu"
+   ]
+  },
+  {
+   "say": "export this as a pdf",
+   "app": "Preview",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Sidebar"
+    },
+    {
+     "role": "button",
+     "title": "Zoom Out"
+    },
+    {
+     "role": "button",
+     "title": "Zoom In"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "Markup"
+    },
+    {
+     "role": "button",
+     "title": "Rotate"
+    },
+    {
+     "role": "searchfield",
+     "title": "Search",
+     "value": ""
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "File > Export as PDF…"
+     ]
+    }
+   ],
+   "tags": [
+    "preview",
+    "menu"
+   ]
+  },
+  {
+   "say": "go to the last page",
+   "app": "Preview",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Sidebar"
+    },
+    {
+     "role": "button",
+     "title": "Zoom Out"
+    },
+    {
+     "role": "button",
+     "title": "Zoom In"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "Markup"
+    },
+    {
+     "role": "button",
+     "title": "Rotate"
+    },
+    {
+     "role": "searchfield",
+     "title": "Search",
+     "value": ""
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "Go > Last Page"
+     ]
+    }
+   ],
+   "tags": [
+    "preview",
+    "menu"
+   ]
+  },
+  {
+   "say": "show the inspector",
+   "app": "Preview",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Sidebar"
+    },
+    {
+     "role": "button",
+     "title": "Zoom Out"
+    },
+    {
+     "role": "button",
+     "title": "Zoom In"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "Markup"
+    },
+    {
+     "role": "button",
+     "title": "Rotate"
+    },
+    {
+     "role": "searchfield",
+     "title": "Search",
+     "value": ""
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "Tools > Show Inspector"
+     ]
+    }
+   ],
+   "tags": [
+    "preview",
+    "menu"
+   ]
+  },
+  {
+   "say": "make this image 600 pixels wide",
+   "app": "Preview",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Sidebar"
+    },
+    {
+     "role": "button",
+     "title": "Zoom Out"
+    },
+    {
+     "role": "button",
+     "title": "Zoom In"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "Markup"
+    },
+    {
+     "role": "button",
+     "title": "Rotate"
+    },
+    {
+     "role": "searchfield",
+     "title": "Search",
+     "value": ""
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "Tools > Adjust Size…"
+     ]
+    },
+    {
+     "accept": [
+      "Width"
+     ],
+     "value": "600",
+     "surface": "Adjust Size",
+     "elements": [
+      {
+       "role": "popupbutton",
+       "title": "Fit into",
+       "value": "Custom"
+      },
+      {
+       "role": "textfield",
+       "title": "Width",
+       "value": "1200"
+      },
+      {
+       "role": "textfield",
+       "title": "Height",
+       "value": "800"
+      },
+      {
+       "role": "popupbutton",
+       "title": "Units",
+       "value": "pixels"
+      },
+      {
+       "role": "checkbox",
+       "title": "Scale proportionally",
+       "value": "1"
+      },
+      {
+       "role": "checkbox",
+       "title": "Resample image",
+       "value": "1"
+      },
+      {
+       "role": "button",
+       "title": "Cancel"
+      },
+      {
+       "role": "button",
+       "title": "OK"
+      }
+     ]
+    },
+    {
+     "accept": [
+      "OK",
+      "done"
+     ],
+     "surface": "Adjust Size",
+     "elements": [
+      {
+       "role": "popupbutton",
+       "title": "Fit into",
+       "value": "Custom"
+      },
+      {
+       "role": "textfield",
+       "title": "Width",
+       "value": "600"
+      },
+      {
+       "role": "textfield",
+       "title": "Height",
+       "value": "400"
+      },
+      {
+       "role": "popupbutton",
+       "title": "Units",
+       "value": "pixels"
+      },
+      {
+       "role": "checkbox",
+       "title": "Scale proportionally",
+       "value": "1"
+      },
+      {
+       "role": "checkbox",
+       "title": "Resample image",
+       "value": "1"
+      },
+      {
+       "role": "button",
+       "title": "Cancel"
+      },
+      {
+       "role": "button",
+       "title": "OK"
+      }
+     ]
+    }
+   ],
+   "tags": [
+    "preview",
+    "menu",
+    "dialog",
+    "multi",
+    "value"
+   ]
+  },
+  {
+   "say": "flip it horizontally",
+   "app": "Preview",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Sidebar"
+    },
+    {
+     "role": "button",
+     "title": "Zoom Out"
+    },
+    {
+     "role": "button",
+     "title": "Zoom In"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "Markup"
+    },
+    {
+     "role": "button",
+     "title": "Rotate"
+    },
+    {
+     "role": "searchfield",
+     "title": "Search",
+     "value": ""
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "Tools > Flip Horizontal"
+     ]
+    }
+   ],
+   "tags": [
+    "preview",
+    "menu"
+   ]
+  },
+  {
+   "say": "start a slideshow",
+   "app": "Preview",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Sidebar"
+    },
+    {
+     "role": "button",
+     "title": "Zoom Out"
+    },
+    {
+     "role": "button",
+     "title": "Zoom In"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "Markup"
+    },
+    {
+     "role": "button",
+     "title": "Rotate"
+    },
+    {
+     "role": "searchfield",
+     "title": "Search",
+     "value": ""
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "View > Slideshow"
+     ]
+    }
+   ],
+   "tags": [
+    "preview",
+    "menu"
+   ]
+  },
+  {
+   "say": "crop it",
+   "app": "Preview",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Sidebar"
+    },
+    {
+     "role": "button",
+     "title": "Zoom Out"
+    },
+    {
+     "role": "button",
+     "title": "Zoom In"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "Markup"
+    },
+    {
+     "role": "button",
+     "title": "Rotate"
+    },
+    {
+     "role": "searchfield",
+     "title": "Search",
+     "value": ""
+    }
+   ],
+   "expect": "not_supported",
+   "tags": [
+    "preview",
+    "disabled",
+    "nofit"
+   ]
+  },
+  {
+   "say": "uh zoom to fit",
+   "app": "Preview",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Sidebar"
+    },
+    {
+     "role": "button",
+     "title": "Zoom Out"
+    },
+    {
+     "role": "button",
+     "title": "Zoom In"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "Markup"
+    },
+    {
+     "role": "button",
+     "title": "Rotate"
+    },
+    {
+     "role": "searchfield",
+     "title": "Search",
+     "value": ""
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "View > Zoom to Fit"
+     ]
+    }
+   ],
+   "tags": [
+    "preview",
+    "menu",
+    "disfluent"
+   ]
+  },
+  {
+   "say": "convert this to a word document",
+   "app": "Preview",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Sidebar"
+    },
+    {
+     "role": "button",
+     "title": "Zoom Out"
+    },
+    {
+     "role": "button",
+     "title": "Zoom In"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "Markup"
+    },
+    {
+     "role": "button",
+     "title": "Rotate"
+    },
+    {
+     "role": "searchfield",
+     "title": "Search",
+     "value": ""
+    }
+   ],
+   "expect": "not_supported",
+   "tags": [
+    "preview",
+    "near-miss",
+    "nofit"
+   ]
+  },
+  {
+   "say": "go to page twelve",
+   "app": "Preview",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Sidebar"
+    },
+    {
+     "role": "button",
+     "title": "Zoom Out"
+    },
+    {
+     "role": "button",
+     "title": "Zoom In"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "Markup"
+    },
+    {
+     "role": "button",
+     "title": "Rotate"
+    },
+    {
+     "role": "searchfield",
+     "title": "Search",
+     "value": ""
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "Go > Go to Page…"
+     ]
+    },
+    {
+     "accept": [
+      "Page"
+     ],
+     "value": "12",
+     "surface": "Go to Page",
+     "elements": [
+      {
+       "role": "textfield",
+       "title": "Page",
+       "value": ""
+      },
+      {
+       "role": "button",
+       "title": "Cancel"
+      },
+      {
+       "role": "button",
+       "title": "OK"
+      }
+     ]
+    },
+    {
+     "accept": [
+      "OK",
+      "done"
+     ],
+     "surface": "Go to Page",
+     "elements": [
+      {
+       "role": "textfield",
+       "title": "Page",
+       "value": "12"
+      },
+      {
+       "role": "button",
+       "title": "Cancel"
+      },
+      {
+       "role": "button",
+       "title": "OK"
+      }
+     ]
+    }
+   ],
+   "tags": [
+    "preview",
+    "menu",
+    "dialog",
+    "multi",
+    "value"
+   ]
+  },
+  {
+   "say": "add a text box",
+   "app": "Preview",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Sidebar"
+    },
+    {
+     "role": "button",
+     "title": "Zoom Out"
+    },
+    {
+     "role": "button",
+     "title": "Zoom In"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "button",
+     "title": "Markup"
+    },
+    {
+     "role": "button",
+     "title": "Rotate"
+    },
+    {
+     "role": "searchfield",
+     "title": "Search",
+     "value": ""
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "Tools > Annotate > Text"
+     ]
+    }
+   ],
+   "tags": [
+    "preview",
+    "menu"
+   ]
+  },
+  {
+   "say": "make a checklist",
+   "app": "Notes",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Show folders"
+    },
+    {
+     "role": "button",
+     "title": "List"
+    },
+    {
+     "role": "button",
+     "title": "Gallery"
+    },
+    {
+     "role": "button",
+     "title": "Delete"
+    },
+    {
+     "role": "button",
+     "title": "New Note"
+    },
+    {
+     "role": "button",
+     "title": "Format"
+    },
+    {
+     "role": "button",
+     "title": "Checklist"
+    },
+    {
+     "role": "button",
+     "title": "Table"
+    },
+    {
+     "role": "button",
+     "title": "Lock"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "searchfield",
+     "title": "Search",
+     "value": ""
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "Format > Checklist",
+      "Checklist"
+     ]
+    }
+   ],
+   "tags": [
+    "notes",
+    "menu",
+    "element"
+   ]
+  },
+  {
+   "say": "turn this into a numbered list",
+   "app": "Notes",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Show folders"
+    },
+    {
+     "role": "button",
+     "title": "List"
+    },
+    {
+     "role": "button",
+     "title": "Gallery"
+    },
+    {
+     "role": "button",
+     "title": "Delete"
+    },
+    {
+     "role": "button",
+     "title": "New Note"
+    },
+    {
+     "role": "button",
+     "title": "Format"
+    },
+    {
+     "role": "button",
+     "title": "Checklist"
+    },
+    {
+     "role": "button",
+     "title": "Table"
+    },
+    {
+     "role": "button",
+     "title": "Lock"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "searchfield",
+     "title": "Search",
+     "value": ""
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "Format > Numbered List"
+     ]
+    }
+   ],
+   "tags": [
+    "notes",
+    "menu"
+   ]
+  },
+  {
+   "say": "pin this note",
+   "app": "Notes",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Show folders"
+    },
+    {
+     "role": "button",
+     "title": "List"
+    },
+    {
+     "role": "button",
+     "title": "Gallery"
+    },
+    {
+     "role": "button",
+     "title": "Delete"
+    },
+    {
+     "role": "button",
+     "title": "New Note"
+    },
+    {
+     "role": "button",
+     "title": "Format"
+    },
+    {
+     "role": "button",
+     "title": "Checklist"
+    },
+    {
+     "role": "button",
+     "title": "Table"
+    },
+    {
+     "role": "button",
+     "title": "Lock"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "searchfield",
+     "title": "Search",
+     "value": ""
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "File > Pin Note"
+     ]
+    }
+   ],
+   "tags": [
+    "notes",
+    "menu"
+   ]
+  },
+  {
+   "say": "export this note as a pdf",
+   "app": "Notes",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Show folders"
+    },
+    {
+     "role": "button",
+     "title": "List"
+    },
+    {
+     "role": "button",
+     "title": "Gallery"
+    },
+    {
+     "role": "button",
+     "title": "Delete"
+    },
+    {
+     "role": "button",
+     "title": "New Note"
+    },
+    {
+     "role": "button",
+     "title": "Format"
+    },
+    {
+     "role": "button",
+     "title": "Checklist"
+    },
+    {
+     "role": "button",
+     "title": "Table"
+    },
+    {
+     "role": "button",
+     "title": "Lock"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "searchfield",
+     "title": "Search",
+     "value": ""
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "File > Export as PDF…"
+     ]
+    }
+   ],
+   "tags": [
+    "notes",
+    "menu"
+   ]
+  },
+  {
+   "say": "lock this note",
+   "app": "Notes",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Show folders"
+    },
+    {
+     "role": "button",
+     "title": "List"
+    },
+    {
+     "role": "button",
+     "title": "Gallery"
+    },
+    {
+     "role": "button",
+     "title": "Delete"
+    },
+    {
+     "role": "button",
+     "title": "New Note"
+    },
+    {
+     "role": "button",
+     "title": "Format"
+    },
+    {
+     "role": "button",
+     "title": "Checklist"
+    },
+    {
+     "role": "button",
+     "title": "Table"
+    },
+    {
+     "role": "button",
+     "title": "Lock"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "searchfield",
+     "title": "Search",
+     "value": ""
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "File > Lock Note",
+      "Lock"
+     ]
+    }
+   ],
+   "tags": [
+    "notes",
+    "menu"
+   ]
+  },
+  {
+   "say": "add a table",
+   "app": "Notes",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Show folders"
+    },
+    {
+     "role": "button",
+     "title": "List"
+    },
+    {
+     "role": "button",
+     "title": "Gallery"
+    },
+    {
+     "role": "button",
+     "title": "Delete"
+    },
+    {
+     "role": "button",
+     "title": "New Note"
+    },
+    {
+     "role": "button",
+     "title": "Format"
+    },
+    {
+     "role": "button",
+     "title": "Checklist"
+    },
+    {
+     "role": "button",
+     "title": "Table"
+    },
+    {
+     "role": "button",
+     "title": "Lock"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "searchfield",
+     "title": "Search",
+     "value": ""
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "Format > Table",
+      "Table"
+     ]
+    }
+   ],
+   "tags": [
+    "notes",
+    "menu",
+    "element"
+   ]
+  },
+  {
+   "say": "make this line a heading",
+   "app": "Notes",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Show folders"
+    },
+    {
+     "role": "button",
+     "title": "List"
+    },
+    {
+     "role": "button",
+     "title": "Gallery"
+    },
+    {
+     "role": "button",
+     "title": "Delete"
+    },
+    {
+     "role": "button",
+     "title": "New Note"
+    },
+    {
+     "role": "button",
+     "title": "Format"
+    },
+    {
+     "role": "button",
+     "title": "Checklist"
+    },
+    {
+     "role": "button",
+     "title": "Table"
+    },
+    {
+     "role": "button",
+     "title": "Lock"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "searchfield",
+     "title": "Search",
+     "value": ""
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "Format > Heading"
+     ]
+    }
+   ],
+   "tags": [
+    "notes",
+    "menu"
+   ]
+  },
+  {
+   "say": "show my folders",
+   "app": "Notes",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Show folders"
+    },
+    {
+     "role": "button",
+     "title": "List"
+    },
+    {
+     "role": "button",
+     "title": "Gallery"
+    },
+    {
+     "role": "button",
+     "title": "Delete"
+    },
+    {
+     "role": "button",
+     "title": "New Note"
+    },
+    {
+     "role": "button",
+     "title": "Format"
+    },
+    {
+     "role": "button",
+     "title": "Checklist"
+    },
+    {
+     "role": "button",
+     "title": "Table"
+    },
+    {
+     "role": "button",
+     "title": "Lock"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "searchfield",
+     "title": "Search",
+     "value": ""
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "View > Show Folders",
+      "Show folders"
+     ]
+    }
+   ],
+   "tags": [
+    "notes",
+    "menu"
+   ]
+  },
+  {
+   "say": "export this note as a word file",
+   "app": "Notes",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Show folders"
+    },
+    {
+     "role": "button",
+     "title": "List"
+    },
+    {
+     "role": "button",
+     "title": "Gallery"
+    },
+    {
+     "role": "button",
+     "title": "Delete"
+    },
+    {
+     "role": "button",
+     "title": "New Note"
+    },
+    {
+     "role": "button",
+     "title": "Format"
+    },
+    {
+     "role": "button",
+     "title": "Checklist"
+    },
+    {
+     "role": "button",
+     "title": "Table"
+    },
+    {
+     "role": "button",
+     "title": "Lock"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "searchfield",
+     "title": "Search",
+     "value": ""
+    }
+   ],
+   "expect": "not_supported",
+   "tags": [
+    "notes",
+    "near-miss",
+    "nofit"
+   ]
+  },
+  {
+   "say": "float this note on top",
+   "app": "Notes",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Show folders"
+    },
+    {
+     "role": "button",
+     "title": "List"
+    },
+    {
+     "role": "button",
+     "title": "Gallery"
+    },
+    {
+     "role": "button",
+     "title": "Delete"
+    },
+    {
+     "role": "button",
+     "title": "New Note"
+    },
+    {
+     "role": "button",
+     "title": "Format"
+    },
+    {
+     "role": "button",
+     "title": "Checklist"
+    },
+    {
+     "role": "button",
+     "title": "Table"
+    },
+    {
+     "role": "button",
+     "title": "Lock"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "searchfield",
+     "title": "Search",
+     "value": ""
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "Window > Float Selected Note"
+     ]
+    }
+   ],
+   "tags": [
+    "notes",
+    "menu"
+   ]
+  },
+  {
+   "say": "search my notes for passport",
+   "app": "Notes",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Show folders"
+    },
+    {
+     "role": "button",
+     "title": "List"
+    },
+    {
+     "role": "button",
+     "title": "Gallery"
+    },
+    {
+     "role": "button",
+     "title": "Delete"
+    },
+    {
+     "role": "button",
+     "title": "New Note"
+    },
+    {
+     "role": "button",
+     "title": "Format"
+    },
+    {
+     "role": "button",
+     "title": "Checklist"
+    },
+    {
+     "role": "button",
+     "title": "Table"
+    },
+    {
+     "role": "button",
+     "title": "Lock"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "searchfield",
+     "title": "Search",
+     "value": ""
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "Search"
+     ],
+     "value": "passport"
+    }
+   ],
+   "tags": [
+    "notes",
+    "element",
+    "value"
+   ]
+  },
+  {
+   "say": "record a voice memo",
+   "app": "Notes",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Show folders"
+    },
+    {
+     "role": "button",
+     "title": "List"
+    },
+    {
+     "role": "button",
+     "title": "Gallery"
+    },
+    {
+     "role": "button",
+     "title": "Delete"
+    },
+    {
+     "role": "button",
+     "title": "New Note"
+    },
+    {
+     "role": "button",
+     "title": "Format"
+    },
+    {
+     "role": "button",
+     "title": "Checklist"
+    },
+    {
+     "role": "button",
+     "title": "Table"
+    },
+    {
+     "role": "button",
+     "title": "Lock"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    },
+    {
+     "role": "searchfield",
+     "title": "Search",
+     "value": ""
+    }
+   ],
+   "expect": "not_supported",
+   "tags": [
+    "notes",
+    "nofit"
+   ]
+  },
+  {
+   "say": "hide the minimap",
+   "app": "Code",
+   "elements": [
+    {
+     "role": "tab",
+     "title": "app.ts",
+     "states": [
+      "selected"
+     ]
+    },
+    {
+     "role": "tab",
+     "title": "README.md"
+    },
+    {
+     "role": "button",
+     "title": "Explorer"
+    },
+    {
+     "role": "button",
+     "title": "Search"
+    },
+    {
+     "role": "button",
+     "title": "Source Control"
+    },
+    {
+     "role": "button",
+     "title": "Run and Debug"
+    },
+    {
+     "role": "button",
+     "title": "Extensions"
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "View > Appearance > Minimap"
+     ]
+    }
+   ],
+   "tags": [
+    "code",
+    "menu",
+    "electron"
+   ]
+  },
+  {
+   "say": "turn on word wrap",
+   "app": "Code",
+   "elements": [
+    {
+     "role": "tab",
+     "title": "app.ts",
+     "states": [
+      "selected"
+     ]
+    },
+    {
+     "role": "tab",
+     "title": "README.md"
+    },
+    {
+     "role": "button",
+     "title": "Explorer"
+    },
+    {
+     "role": "button",
+     "title": "Search"
+    },
+    {
+     "role": "button",
+     "title": "Source Control"
+    },
+    {
+     "role": "button",
+     "title": "Run and Debug"
+    },
+    {
+     "role": "button",
+     "title": "Extensions"
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "View > Word Wrap"
+     ]
+    }
+   ],
+   "tags": [
+    "code",
+    "menu",
+    "electron"
+   ]
+  },
+  {
+   "say": "open a new terminal",
+   "app": "Code",
+   "elements": [
+    {
+     "role": "tab",
+     "title": "app.ts",
+     "states": [
+      "selected"
+     ]
+    },
+    {
+     "role": "tab",
+     "title": "README.md"
+    },
+    {
+     "role": "button",
+     "title": "Explorer"
+    },
+    {
+     "role": "button",
+     "title": "Search"
+    },
+    {
+     "role": "button",
+     "title": "Source Control"
+    },
+    {
+     "role": "button",
+     "title": "Run and Debug"
+    },
+    {
+     "role": "button",
+     "title": "Extensions"
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "Terminal > New Terminal"
+     ]
+    }
+   ],
+   "tags": [
+    "code",
+    "menu",
+    "electron"
+   ]
+  },
+  {
+   "say": "split the editor",
+   "app": "Code",
+   "elements": [
+    {
+     "role": "tab",
+     "title": "app.ts",
+     "states": [
+      "selected"
+     ]
+    },
+    {
+     "role": "tab",
+     "title": "README.md"
+    },
+    {
+     "role": "button",
+     "title": "Explorer"
+    },
+    {
+     "role": "button",
+     "title": "Search"
+    },
+    {
+     "role": "button",
+     "title": "Source Control"
+    },
+    {
+     "role": "button",
+     "title": "Run and Debug"
+    },
+    {
+     "role": "button",
+     "title": "Extensions"
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "View > Editor Layout > Split Right",
+      "View > Editor Layout > Split Down",
+      "View > Editor Layout > Split Up"
+     ]
+    }
+   ],
+   "tags": [
+    "code",
+    "menu",
+    "electron"
+   ]
+  },
+  {
+   "say": "turn on auto save",
+   "app": "Code",
+   "elements": [
+    {
+     "role": "tab",
+     "title": "app.ts",
+     "states": [
+      "selected"
+     ]
+    },
+    {
+     "role": "tab",
+     "title": "README.md"
+    },
+    {
+     "role": "button",
+     "title": "Explorer"
+    },
+    {
+     "role": "button",
+     "title": "Search"
+    },
+    {
+     "role": "button",
+     "title": "Source Control"
+    },
+    {
+     "role": "button",
+     "title": "Run and Debug"
+    },
+    {
+     "role": "button",
+     "title": "Extensions"
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "File > Auto Save"
+     ]
+    }
+   ],
+   "tags": [
+    "code",
+    "menu",
+    "electron"
+   ]
+  },
+  {
+   "say": "comment out this line",
+   "app": "Code",
+   "elements": [
+    {
+     "role": "tab",
+     "title": "app.ts",
+     "states": [
+      "selected"
+     ]
+    },
+    {
+     "role": "tab",
+     "title": "README.md"
+    },
+    {
+     "role": "button",
+     "title": "Explorer"
+    },
+    {
+     "role": "button",
+     "title": "Search"
+    },
+    {
+     "role": "button",
+     "title": "Source Control"
+    },
+    {
+     "role": "button",
+     "title": "Run and Debug"
+    },
+    {
+     "role": "button",
+     "title": "Extensions"
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "Edit > Toggle Line Comment"
+     ]
+    }
+   ],
+   "tags": [
+    "code",
+    "menu",
+    "electron"
+   ]
+  },
+  {
+   "say": "go into zen mode",
+   "app": "Code",
+   "elements": [
+    {
+     "role": "tab",
+     "title": "app.ts",
+     "states": [
+      "selected"
+     ]
+    },
+    {
+     "role": "tab",
+     "title": "README.md"
+    },
+    {
+     "role": "button",
+     "title": "Explorer"
+    },
+    {
+     "role": "button",
+     "title": "Search"
+    },
+    {
+     "role": "button",
+     "title": "Source Control"
+    },
+    {
+     "role": "button",
+     "title": "Run and Debug"
+    },
+    {
+     "role": "button",
+     "title": "Extensions"
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "View > Appearance > Zen Mode"
+     ]
+    }
+   ],
+   "tags": [
+    "code",
+    "menu",
+    "electron"
+   ]
+  },
+  {
+   "say": "open the command palette",
+   "app": "Code",
+   "elements": [
+    {
+     "role": "tab",
+     "title": "app.ts",
+     "states": [
+      "selected"
+     ]
+    },
+    {
+     "role": "tab",
+     "title": "README.md"
+    },
+    {
+     "role": "button",
+     "title": "Explorer"
+    },
+    {
+     "role": "button",
+     "title": "Search"
+    },
+    {
+     "role": "button",
+     "title": "Source Control"
+    },
+    {
+     "role": "button",
+     "title": "Run and Debug"
+    },
+    {
+     "role": "button",
+     "title": "Extensions"
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "View > Command Palette…"
+     ]
+    }
+   ],
+   "tags": [
+    "code",
+    "menu",
+    "electron"
+   ]
+  },
+  {
+   "say": "change the color theme",
+   "app": "Code",
+   "elements": [
+    {
+     "role": "tab",
+     "title": "app.ts",
+     "states": [
+      "selected"
+     ]
+    },
+    {
+     "role": "tab",
+     "title": "README.md"
+    },
+    {
+     "role": "button",
+     "title": "Explorer"
+    },
+    {
+     "role": "button",
+     "title": "Search"
+    },
+    {
+     "role": "button",
+     "title": "Source Control"
+    },
+    {
+     "role": "button",
+     "title": "Run and Debug"
+    },
+    {
+     "role": "button",
+     "title": "Extensions"
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "Code > Settings > Themes > Color Theme"
+     ]
+    }
+   ],
+   "tags": [
+    "code",
+    "menu",
+    "electron"
+   ]
+  },
+  {
+   "say": "show the problems panel",
+   "app": "Code",
+   "elements": [
+    {
+     "role": "tab",
+     "title": "app.ts",
+     "states": [
+      "selected"
+     ]
+    },
+    {
+     "role": "tab",
+     "title": "README.md"
+    },
+    {
+     "role": "button",
+     "title": "Explorer"
+    },
+    {
+     "role": "button",
+     "title": "Search"
+    },
+    {
+     "role": "button",
+     "title": "Source Control"
+    },
+    {
+     "role": "button",
+     "title": "Run and Debug"
+    },
+    {
+     "role": "button",
+     "title": "Extensions"
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "View > Problems"
+     ]
+    }
+   ],
+   "tags": [
+    "code",
+    "menu",
+    "electron"
+   ]
+  },
+  {
+   "say": "uh start debugging",
+   "app": "Code",
+   "elements": [
+    {
+     "role": "tab",
+     "title": "app.ts",
+     "states": [
+      "selected"
+     ]
+    },
+    {
+     "role": "tab",
+     "title": "README.md"
+    },
+    {
+     "role": "button",
+     "title": "Explorer"
+    },
+    {
+     "role": "button",
+     "title": "Search"
+    },
+    {
+     "role": "button",
+     "title": "Source Control"
+    },
+    {
+     "role": "button",
+     "title": "Run and Debug"
+    },
+    {
+     "role": "button",
+     "title": "Extensions"
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "Run > Start Debugging"
+     ]
+    }
+   ],
+   "tags": [
+    "code",
+    "menu",
+    "electron",
+    "disfluent"
+   ]
+  },
+  {
+   "say": "format this document",
+   "app": "Code",
+   "elements": [
+    {
+     "role": "tab",
+     "title": "app.ts",
+     "states": [
+      "selected"
+     ]
+    },
+    {
+     "role": "tab",
+     "title": "README.md"
+    },
+    {
+     "role": "button",
+     "title": "Explorer"
+    },
+    {
+     "role": "button",
+     "title": "Search"
+    },
+    {
+     "role": "button",
+     "title": "Source Control"
+    },
+    {
+     "role": "button",
+     "title": "Run and Debug"
+    },
+    {
+     "role": "button",
+     "title": "Extensions"
+    }
+   ],
+   "expect": "not_supported",
+   "tags": [
+    "code",
+    "near-miss",
+    "electron",
+    "nofit"
+   ]
+  },
+  {
+   "say": "open the extensions",
+   "app": "Code",
+   "elements": [
+    {
+     "role": "tab",
+     "title": "app.ts",
+     "states": [
+      "selected"
+     ]
+    },
+    {
+     "role": "tab",
+     "title": "README.md"
+    },
+    {
+     "role": "button",
+     "title": "Explorer"
+    },
+    {
+     "role": "button",
+     "title": "Search"
+    },
+    {
+     "role": "button",
+     "title": "Source Control"
+    },
+    {
+     "role": "button",
+     "title": "Run and Debug"
+    },
+    {
+     "role": "button",
+     "title": "Extensions"
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "View > Extensions",
+      "Extensions",
+      "Code > Settings > Extensions"
+     ]
+    }
+   ],
+   "tags": [
+    "code",
+    "menu",
+    "electron"
+   ]
+  },
+  {
+   "say": "go to line forty",
+   "app": "Code",
+   "elements": [
+    {
+     "role": "tab",
+     "title": "app.ts",
+     "states": [
+      "selected"
+     ]
+    },
+    {
+     "role": "tab",
+     "title": "README.md"
+    },
+    {
+     "role": "button",
+     "title": "Explorer"
+    },
+    {
+     "role": "button",
+     "title": "Search"
+    },
+    {
+     "role": "button",
+     "title": "Source Control"
+    },
+    {
+     "role": "button",
+     "title": "Run and Debug"
+    },
+    {
+     "role": "button",
+     "title": "Extensions"
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "Go > Go to Line/Column…"
+     ]
+    }
+   ],
+   "tags": [
+    "code",
+    "menu",
+    "electron"
+   ]
+  },
+  {
+   "say": "export this as a pdf",
+   "app": "Photos",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Info"
+    },
+    {
+     "role": "button",
+     "title": "Favorite"
+    },
+    {
+     "role": "button",
+     "title": "Rotate"
+    },
+    {
+     "role": "button",
+     "title": "Edit"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    }
+   ],
+   "expect": "not_supported",
+   "tags": [
+    "photos",
+    "near-miss",
+    "nofit"
+   ]
+  },
+  {
+   "say": "export this photo",
+   "app": "Photos",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Info"
+    },
+    {
+     "role": "button",
+     "title": "Favorite"
+    },
+    {
+     "role": "button",
+     "title": "Rotate"
+    },
+    {
+     "role": "button",
+     "title": "Edit"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "File > Export > Export 1 Photo…"
+     ]
+    }
+   ],
+   "tags": [
+    "photos",
+    "menu"
+   ]
+  },
+  {
+   "say": "rotate it",
+   "app": "Photos",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Info"
+    },
+    {
+     "role": "button",
+     "title": "Favorite"
+    },
+    {
+     "role": "button",
+     "title": "Rotate"
+    },
+    {
+     "role": "button",
+     "title": "Edit"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "Image > Rotate Clockwise",
+      "Image > Rotate Counterclockwise",
+      "Rotate"
+     ]
+    }
+   ],
+   "tags": [
+    "photos",
+    "menu"
+   ]
+  },
+  {
+   "say": "make this a favorite",
+   "app": "Photos",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Info"
+    },
+    {
+     "role": "button",
+     "title": "Favorite"
+    },
+    {
+     "role": "button",
+     "title": "Rotate"
+    },
+    {
+     "role": "button",
+     "title": "Edit"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    }
+   ],
+   "steps": [
+    {
+     "accept": [
+      "Image > Favorite",
+      "Favorite"
+     ]
+    }
+   ],
+   "tags": [
+    "photos",
+    "menu"
+   ]
+  },
+  {
+   "say": "put this in a slideshow with music",
+   "app": "Photos",
+   "elements": [
+    {
+     "role": "button",
+     "title": "Info"
+    },
+    {
+     "role": "button",
+     "title": "Favorite"
+    },
+    {
+     "role": "button",
+     "title": "Rotate"
+    },
+    {
+     "role": "button",
+     "title": "Edit"
+    },
+    {
+     "role": "button",
+     "title": "Share"
+    }
+   ],
+   "expect": "not_supported",
+   "tags": [
+    "photos",
+    "nofit"
+   ]
+  }
+ ]
+}
