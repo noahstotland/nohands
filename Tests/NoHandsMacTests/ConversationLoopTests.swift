@@ -379,3 +379,48 @@ private struct NoASR: Transcribing { func transcribe(_ samples: [Float]) async t
     let turns = await claude.bodies.count
     #expect(input.calls.filter { !$0.hasPrefix("release") }.isEmpty && turns == 1)
 }
+
+/// Stands in for the ScreenCaptureKit stream: on start it stores one frame, as a running stream would.
+@MainActor private final class FakeLiveCapture: LiveFrameCapturing {
+    let store = LiveFrameStore<LivePixels>()
+    private(set) var isRunning = false
+    private(set) var starts = 0, stops = 0
+    func start(display: UInt32?) async -> Bool {
+        starts += 1
+        isRunning = true
+        store.open()
+        store.observe(FrameGuardSample(at: 1, secureInput: false, passwordFocus: false))
+        store.offer(LiveViewFrame(display: 1, at: 1.05, width: 2, height: 2, bytes: 6, pixels: LivePixels(luma: Data(count: 4), chroma: Data(count: 2))))
+        return true
+    }
+    func stop() {
+        if isRunning { stops += 1 }
+        isRunning = false
+        store.close()
+    }
+}
+
+/// The stream runs only for a task of the agent harness, and after the task no frame is kept, even one delivered late.
+@MainActor @Test func liveViewRunsForTheAgentHarnessTaskAndKeepsNothingAfterIt() async {
+    for agent in [false, true] {
+        let claude = ScriptedClaude([.calls([typeA]), .calls([done])])
+        let r = runner(claude, input: FakeInput())
+        let live = FakeLiveCapture()
+        r.liveView = live
+        r.agentHarnessSelected = agent
+        #expect(await r.run(goal: "type alpha", mode: .command) == .done("Typed both"))
+        #expect(live.starts == (agent ? 1 : 0) && live.stops == (agent ? 1 : 0), "agent \(agent)")
+        #expect(live.store.isEmpty && !live.store.isOpen)
+        let late = LiveViewFrame(display: 1, at: 2, width: 2, height: 2, bytes: 6, pixels: LivePixels(luma: Data(), chroma: Data()))
+        #expect(live.store.offer(late) == nil && live.store.isEmpty)
+    }
+    // A stop (or a takeover) ends the stream at once.
+    let r = runner(ScriptedClaude([]), input: FakeInput())
+    let live = FakeLiveCapture()
+    r.liveView = live
+    r.agentHarnessSelected = true
+    await r.startLiveView()
+    #expect(live.isRunning && !live.store.isEmpty)
+    r.cancel()
+    #expect(!live.isRunning && live.store.isEmpty)
+}

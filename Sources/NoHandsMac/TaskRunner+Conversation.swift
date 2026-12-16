@@ -112,7 +112,8 @@ extension TaskRunner {
                          labels firstLabels: [Int: UIElementInfo], settled firstSettle: Duration,
                          startStep: Int = 0) async -> ConversationEnd {
         inConversation = true
-        defer { inConversation = false; streaming = false }
+        defer { inConversation = false; streaming = false; stopLiveView() }
+        await startLiveView()
         // The guards read the goal plus the words the user added while the task ran (NH-227).
         var goal = goal
         var observation = first, labels = firstLabels, settled = firstSettle
@@ -157,6 +158,7 @@ extension TaskRunner {
                         return .ended(await finish(.stopped, hud: isCancelled ? nil : UserTakeover.tookOver))
                     }
                     if !notes.contains(ConversationTurns.resumed) { notes.append(ConversationTurns.resumed) }
+                    await startLiveView()
                     refresh = true
                     continue
                 }
