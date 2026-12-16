@@ -50,6 +50,8 @@ public struct CommandLogEntry: Codable, Equatable, Sendable {
     public let durationMs: Int
     /// nil when no Claude call was made.
     public let usage: Usage?
+    /// True for a request typed in the command bar (plan U1); nil for speech, so older files read unchanged.
+    public var typed: Bool?
 
     public init(id: UUID = UUID(), date: Date, phrase: String, resolver: Resolver, steps: [Step], outcome: Outcome,
                 durationMs: Int, usage: Usage? = nil) {
