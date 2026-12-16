@@ -233,6 +233,11 @@ private let reload = UIElementInfo(id: 1, frame: CGRect(x: 100, y: 100, width: 8
 
 @MainActor @Test func openAppWaitsForAWindowBeforeTyping() async {
     let (x, i, e, _) = make()
+    // The waits poll on a clock that moves only by the polls' own sleeps: the timeout is counted in checks, not in
+    // how busy the machine is.
+    let clock = FakeClock()
+    x.waitNow = { clock.now() }
+    x.waitSleep = { clock.advance($0); await Task.yield() }
     e.apps = ["Google Chrome"]; e.front = "Google Chrome"
     // Chrome launched cold: frontmost but no window yet. Keystrokes would go nowhere, so fail instead.
     e.hasWindow = false
