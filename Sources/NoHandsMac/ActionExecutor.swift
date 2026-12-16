@@ -193,6 +193,9 @@ extension OverlayController: OverlayPresenting {
     public var pressGuard: PressGuard?
     /// Every `.skill` action runs through this, behind `SkillGuard` (plan S1).
     public let skills: SkillRunner
+    /// `task-bench` turns it on for an assistant scenario's model steps: `BenchFence` decides each action, so only a
+    /// skill (behind `SkillRunner.bench`) can send.
+    public var benchFence = false
     /// Who answers a skill's spoken yes or draft: set by the task loop around a step, like `pressGuard`. Nil (a spoken
     /// command, a macro) refuses a skill that needs one.
     public weak var skillConsent: (any SkillConsent)?
@@ -551,6 +554,7 @@ extension OverlayController: OverlayPresenting {
     }
 
     private func run(_ action: Action, isLast: Bool) async -> String? {
+        if benchFence, let why = BenchFence.refusal(action, front: ax.focusSnapshot().app) { return why }
         do {
             if Self.usesKeyboard(action), let failure = focusFailure() { return failure }
             switch action {

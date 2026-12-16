@@ -16,6 +16,13 @@ public struct ClearedSkillCall: Sendable {
     var skill: String { get }
     var grants: [SkillGrant] { get }
     func run(_ cleared: ClearedSkillCall) async -> SkillResult
+    /// What `call` will touch, resolved: the address it sends to, the calendar, list or folder it reads or writes. Nil
+    /// when the executor cannot say; a bench run then refuses a call that sends or writes (`BenchSinkGate`).
+    func effect(of call: SkillCall) -> SkillEffect?
+}
+
+extension SkillExecuting {
+    public func effect(of call: SkillCall) -> SkillEffect? { nil }
 }
 
 /// Skill name to executor. A new skill adds its executor to `SkillRegistry.standard` (SkillRegistry+Standard.swift).
@@ -61,10 +68,13 @@ public struct ClearedSkillCall: Sendable {
     let catalog: [SkillDefinition]
     /// From config (`AppConfig.skillPolicy`) when `ActionExecutor` makes the runner.
     public var policy: SkillPolicy
+    /// Set for a `task-bench` run: every call passes it before grants, consent and the executor. Fixed for the runner's
+    /// life, so a bench runner cannot drop it.
+    public let bench: BenchSinkGate?
 
     public init(registry: SkillRegistry = .standard, grants: any GrantChecking = MacGrantChecker(),
-                catalog: [SkillDefinition] = SkillCatalog.all, policy: SkillPolicy = .safe) {
-        self.registry = registry; self.grants = grants; self.catalog = catalog; self.policy = policy
+                catalog: [SkillDefinition] = SkillCatalog.all, policy: SkillPolicy = .safe, bench: BenchSinkGate? = nil) {
+        self.registry = registry; self.grants = grants; self.catalog = catalog; self.policy = policy; self.bench = bench
     }
 
     /// Runs `call` when the guard, the grants and `consent` allow it; otherwise says why in `.failed`. With no
@@ -74,6 +84,7 @@ public struct ClearedSkillCall: Sendable {
         let decision = SkillGuard.decide(call, policy: policy, catalog: catalog)
         if case .refuse(let why) = decision { return .failed(why) }
         guard let executor = registry.executor(for: call.name) else { return .failed(Self.unavailableLine) }
+        if let bench, let why = bench.refusal(call, effect: executor.effect(of: call)) { return .failed(why) }
         for grant in executor.grants {
             var status = grants.status(grant)
             if status == .notAsked { status = await grants.request(grant) }
@@ -92,6 +103,7 @@ public struct ClearedSkillCall: Sendable {
                   !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return .failed(Self.notSentLine) }
             cleared = call.replacing(draft.field, with: text)
             do { _ = try cleared.checked(catalog: catalog) } catch { return .failed(error.reason) }
+            if let bench, let why = bench.refusal(cleared, effect: executor.effect(of: cleared)) { return .failed(why) }
         }
         if Task.isCancelled { return .failed(ActionExecutor.cancelled) }
         return await executor.run(ClearedSkillCall(cleared))

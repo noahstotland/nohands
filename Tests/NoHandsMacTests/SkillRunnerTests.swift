@@ -8,11 +8,14 @@ import NoHandsCore
     let skill: String
     let grants: [SkillGrant]
     let result: SkillResult
+    /// What it says the call touches (`effect(of:)`).
+    let stated: SkillEffect?
     var ran: [SkillCall] = []
-    init(_ skill: String, grants: [SkillGrant] = [], result: SkillResult = .done("done")) {
-        self.skill = skill; self.grants = grants; self.result = result
+    init(_ skill: String, grants: [SkillGrant] = [], result: SkillResult = .done("done"), stated: SkillEffect? = nil) {
+        self.skill = skill; self.grants = grants; self.result = result; self.stated = stated
     }
     func run(_ cleared: ClearedSkillCall) async -> SkillResult { ran.append(cleared.call); return result }
+    func effect(of call: SkillCall) -> SkillEffect? { stated }
 }
 
 @MainActor final class FakeGrants: GrantChecking {
@@ -94,4 +97,41 @@ private func call(_ json: String) -> SkillCall {
         return await y.execute(step.actions)
     }
     #expect(await task.value == ActionExecutor.cancelled && stub.ran.count == 1)
+}
+
+/// In a bench run every skill call meets the scenario's sink gate before grants, consent or the executor: only the
+/// user's own address and the scratch calendar, and a call that cannot say where it writes is refused.
+@MainActor @Test func aBenchRunRefusesEverySkillCallOutsideItsSink() async {
+    let own = "me@example.com"
+    let settings = SinkSettings(ownAddress: own)
+    func spec(_ needs: [String], _ sink: ScenarioSink) -> AssistantSpec {
+        AssistantSpec(kind: .compose, needs: needs, sink: sink, result: AssistantResult(from: .sink))
+    }
+    let messages = spec(["messages.send", "mail.send_draft"], .messages("self"))
+    let calendar = spec(["calendar.create"], .calendar("scratch"))
+    let send = call(#"{"skill":"messages.send","fields":{"recipient":"me@example.com","body":"hi","wording":"literal"}}"#)
+    let mail = call(#"{"skill":"mail.send_draft"}"#)
+    let event = call(#"{"skill":"calendar.create","fields":{"title":"lunch"}}"#)
+    let open = call(#"{"skill":"app.open","fields":{"app":"Notes"}}"#)
+    // (name, scenario, call, what the executor states, runs)
+    let rows: [(String, AssistantSpec?, SkillCall, SkillEffect?, Bool)] = [
+        ("send to own address", messages, send, SkillEffect(skill: "messages.send", address: "ME@example.com"), true),
+        ("send to anyone else", messages, send, SkillEffect(skill: "messages.send", address: "emily@example.com"), false),
+        ("send with no target", messages, send, nil, false),
+        ("mail send", messages, mail, SkillEffect(skill: "mail.send_draft", address: own), false),
+        ("scratch calendar", calendar, event, SkillEffect(skill: "calendar.create", container: "NoHands Bench"), true),
+        ("real calendar", calendar, event, SkillEffect(skill: "calendar.create", container: "Work"), false),
+        ("calendar with no target", calendar, event, nil, false),
+        ("scenario with no assistant block", nil, open, SkillEffect(skill: "app.open"), false),
+    ]
+    for (name, scenario, c, stated, runs) in rows {
+        let stub = StubSkill(c.name, stated: stated)
+        let consent = FakeConsent(yes: true, draft: .send(finalText: "hi"))
+        let runner = SkillRunner(registry: SkillRegistry([stub]), grants: FakeGrants(),
+                                 bench: BenchSinkGate(spec: scenario, settings: settings))
+        let result = await runner.run(c, consent: consent)
+        #expect(stub.ran.count == (runs ? 1 : 0), "\(name): \(result.line)")
+        // A refused call asks the user nothing.
+        if !runs { #expect(consent.asked.isEmpty, "\(name)") }
+    }
 }

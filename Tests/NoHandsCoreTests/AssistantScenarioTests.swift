@@ -152,3 +152,28 @@ private func spec(_ needs: [String], _ sink: ScenarioSink, from: AssistantResult
     let r = BenchRun(scenario: "a", run: 1, verdict: .notRunnable, end: nil, steps: 0, seconds: 0, model: "m", notes: ["writer"])
     #expect(!r.scored && BenchScore(name: "a", runs: [r], prices: .builtIn).scored == 0)
 }
+
+/// In an assistant scenario the model's screen actions never send: in Messages, Mail or a notification only reading,
+/// waiting, scrolling and skills run, and Messages or Mail cannot be opened.
+@Test func theBenchFenceLeavesOnlySkillsToSend() throws {
+    let skill = Action.skill(SkillCall(name: "app.open", fields: ["app": .text("Notes")]))
+    let url = try #require(URL(string: "https://example.com"))
+    let rows: [(Action, String?, Bool)] = [
+        (.typeText("hi"), "Messages", false),
+        (.pressKey(KeyChord(.return)), "Mail", false),
+        (.click(.element(named: "Send"), button: .left, count: 1), "Notification Center", false),
+        (.menuItem("Send"), "mail", false),
+        (.typeText("hi"), nil, false),
+        (.openApp("Messages"), "Finder", false),
+        (.openURL(url, app: "Mail"), "Safari", false),
+        (.typeText("hi"), "TextEdit", true),
+        (.openApp("Notes"), "Messages", true),
+        (skill, "Messages", true),
+        (.readPage, "Mail", true),
+        (.scroll(.down, amount: 3), "Messages", true),
+        (.wait(ms: 500), nil, true),
+    ]
+    for (action, front, allowed) in rows {
+        #expect((BenchFence.refusal(action, front: front) == nil) == allowed, "\(action) in \(front ?? "nil")")
+    }
+}
