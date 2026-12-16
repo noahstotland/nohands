@@ -3,10 +3,13 @@ import Foundation
 /// A preset rewrite ("make it shorter"). Raw values are what the log records as the instruction kind.
 public enum RewriteStyle: String, Codable, Sendable {
     case shorter, longer, clearer, simpler, concise, formal, casual, polite, professional, friendly, grammar
+    /// Only the draft card asks for it ("softer").
+    case softer
 
     /// The fixed English instruction the request carries.
     public var sentence: String {
         switch self {
+        case .softer: "Make it softer in tone: gentler and warmer, with the same meaning."
         case .shorter: "Make it shorter."
         case .longer: "Make it longer."
         case .clearer: "Rewrite it to read more clearly."
