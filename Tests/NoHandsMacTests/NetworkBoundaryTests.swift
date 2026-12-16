@@ -38,7 +38,9 @@ private func swiftFiles() -> [(path: String, text: String)] {
                                                        // One JSON prompt (router, writer, rubric) through the two sends above (NH-266).
                                                        "NoHandsMac/PromptRunner.swift",
                                                        // The Setup Assistant's Ollama download, on a button click only (NH-237).
-                                                       "NoHandsMac/OllamaInstaller.swift"], "URLSession users")
+                                                       "NoHandsMac/OllamaInstaller.swift",
+                                                       // The L5 vision probe, a dev tool: synthetic screens to `ollamaBaseURL` (loopback) only (NH-348).
+                                                       "nohands-cli/VisionProbeCommand.swift"], "URLSession users")
 }
 
 /// The corrections log never leaves the Mac (NH-267): only these files name it, none of them reaches the network,
