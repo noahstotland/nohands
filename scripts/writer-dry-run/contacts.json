@@ -1,0 +1,6 @@
+[
+  {"given": "Emily", "family": "Benchley", "handles": [{"kind": "phone", "value": "+15550100199", "label": "mobile"}]},
+  {"given": "Sam", "family": "Benchley", "handles": [{"kind": "phone", "value": "+15550100142", "label": "mobile"}, {"kind": "email", "value": "sam@example.com", "label": "home"}]},
+  {"given": "Emma", "family": "Stone", "handles": [{"kind": "email", "value": "emma@example.com", "label": "work"}]},
+  {"given": "Dad", "handles": [{"kind": "phone", "value": "+15550100111", "label": "iPhone"}]}
+]

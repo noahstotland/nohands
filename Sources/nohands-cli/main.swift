@@ -46,6 +46,10 @@ func usage() -> Never {
       nohands-cli thread-dump [--app Messages|Mail|Slack] [--out <file>] [--count N] | --from <file>
                                      (waits 3 s, writes the front conversation's Accessibility tree to a fixture file,
                                       mode 600, and prints the turns the thread reader parses; --from parses a file again)
+      nohands-cli write-dry-run "<utterance>" --contacts <file> [--thread <file>] [--model ID] [--app NAME] [--answer "<reply>"]
+                                     (the local router and the writer on the local model, with Contacts and the Messages
+                                      thread from fixture files: prints the recipient, the draft and the timings; sends,
+                                      opens and types nothing)
       nohands-cli enroll [--files <wav>...] [--out <file>]
                                      (records you reading 5 phrases, or reads the files, and saves your voice print, numbers
                                       only, to ~/.config/nohands/voiceprint.json; NoHands then acts only on that voice,
@@ -572,6 +576,8 @@ var exitStatus: Int32 = 0
             exitStatus = threadDump(rest)
         case "eval":
             exitStatus = try await runEval(rest)
+        case "write-dry-run":
+            exitStatus = try await writerDryRun(rest)
         case "listen":
             try await listen()
         default:
