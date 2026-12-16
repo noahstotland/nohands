@@ -59,6 +59,9 @@ public struct AppConfig: Codable, Equatable, Sendable {
     public var overlayOpacity: Int = 100
     /// Whether the user's own key press, click, scroll or pointer move stops a running task.
     public var stopOnUserInput: Bool = true
+    /// Click a named or numbered control with its accessibility press when it has one, so the pointer does not move;
+    /// false clicks with the pointer whenever the control is in plain view (NH-387).
+    public var pressFirst: Bool = true
     /// How long (seconds) a conversation-loop task the user took over waits, paused, for "continue" (NH-227). 0 ends it
     /// at once, as before.
     public var takeoverPauseSeconds: Int = 60
@@ -219,7 +222,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case anthropicAPIKey, intentModel, intentEffort, claudeDailyCapUSD, agentModel, agentEffort, agentFastMode, maxAgentSteps, agentTaskTokenCap, agentPixelTools, asrModelVersion, silenceMs, earlySilenceMs, mergeWindowMs, mergeWindowUnfinishedMs, mergeWindowCompleteMs
-        case gridColumns, gridRows, moveStepPx, scrollStepLines, pointerGlideMs, labelSize, overlayOpacity, stopOnUserInput, takeoverPauseSeconds, earlyStart, speculativeStart
+        case gridColumns, gridRows, moveStepPx, scrollStepLines, pointerGlideMs, labelSize, overlayOpacity, stopOnUserInput, pressFirst, takeoverPauseSeconds, earlyStart, speculativeStart
         case intentBackend, localModel, ollamaURL
         case maxTaskSteps, maxMediaTaskSteps, llmDeadlineMs, settleMs, settleQuietMs, maxObservedElements
         case localLlmDeadlineMs, localMaxObservedElements
@@ -264,6 +267,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         d.overlayOpacity = (try? c.decodeIfPresent(Int.self, forKey: .overlayOpacity)) ?? d.overlayOpacity
         // Lenient: a value that is not a bool keeps the default.
         d.stopOnUserInput = (try? c.decodeIfPresent(Bool.self, forKey: .stopOnUserInput)) ?? d.stopOnUserInput
+        d.pressFirst = (try? c.decodeIfPresent(Bool.self, forKey: .pressFirst)) ?? d.pressFirst
         d.takeoverPauseSeconds = (try? c.decodeIfPresent(Int.self, forKey: .takeoverPauseSeconds)) ?? d.takeoverPauseSeconds
         d.earlyStart = (try? c.decodeIfPresent(Bool.self, forKey: .earlyStart)) ?? d.earlyStart
         d.speculativeStart = (try? c.decodeIfPresent(Bool.self, forKey: .speculativeStart)) ?? d.speculativeStart

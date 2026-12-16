@@ -324,6 +324,10 @@ import Foundation
     for (json, on) in [("{}", true), (#"{"speculativeStart":false}"#, false), (#"{"speculativeStart":"off"}"#, true)] {
         #expect(try AppConfig.load(from: Data(json.utf8), environment: [:]).speculativeStart == on, "\(json)")
     }
+    // Press first (NH-387): on by default; only a bool false turns it off.
+    for (json, on) in [("{}", true), (#"{"pressFirst":false}"#, false), (#"{"pressFirst":"off"}"#, true)] {
+        #expect(try AppConfig.load(from: Data(json.utf8), environment: [:]).pressFirst == on, "\(json)")
+    }
 }
 
 @Test func taskLoopAndScreenshotKeys() throws {

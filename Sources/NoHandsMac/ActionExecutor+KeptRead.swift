@@ -63,12 +63,13 @@ extension ActionExecutor {
     /// The recheck of the element behind a resolved click point and the click it allows; nil when the click has no
     /// such element (a grid cell, a point, an agent-desktop element) or the walker cannot tell it apart any more.
     func clickCheck(_ target: ClickTarget, _ resolution: TargetResolution, named: [UIElementInfo]?, button: MouseButton,
-                    count: Int, screens: [CGRect]) -> CheckedClick? {
+                    count: Int, screens: [CGRect], pressFirst: Bool = false) -> CheckedClick? {
         guard case .point(let p) = resolution,
               let (element, provider, seen) = clickedElement(target, at: p, named: named, screens: screens),
               let check = provider.recheck(element, screens: screens, allowMoved: ClickCheck.mayFollowMove(element, among: seen))
         else { return nil }
-        let choice = ClickCheck.choose(check, title: element.title, button: button, count: count, screens: screens)
+        let choice = ClickCheck.choose(check, title: element.title, button: button, count: count, screens: screens,
+                                  pressFirst: pressFirst)
         return CheckedClick(element: element, provider: provider, seen: seen, check: check, choice: choice)
     }
 }
