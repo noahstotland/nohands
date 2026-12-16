@@ -576,6 +576,8 @@ private struct PermissionsPage: View {
                 Text("Can't find NoHands in the list? Click +, choose NoHands in Applications, then turn it on.")
                     .font(.callout).foregroundStyle(.secondary).padding(.top, 4)
             }
+            Text("Later, the first time you ask for something that needs it, macOS asks once more: Contacts to find a person, Calendars and Reminders, and control of Messages, Mail or Notes. Say no and only that request stops.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).padding(.top, 4)
         }
     }
 }
@@ -644,7 +646,7 @@ private struct BrainPage: View {
                 }
             }
             BrainCard(title: "On this Mac", badge: nil,
-                      detail: "Free and private: nothing leaves your Mac. Does one thing per request, like writing a message or adding a reminder, but not longer tasks in an app. Downloads \(model.localDownloadText).",
+                      detail: "Free, and your requests stay on your Mac. Does one thing per request, like writing a message or adding a reminder, but not longer tasks in an app. Downloads \(model.localDownloadText).",
                       selected: model.brain == .local, select: { model.brain = .local }) {
                 VStack(alignment: .leading, spacing: 10) {
                     if model.local == .idle || isFailed(model.local) {

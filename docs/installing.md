@@ -20,10 +20,10 @@ Open NoHands from Applications. If macOS says it can't check NoHands for malicio
 
 The Setup Assistant opens. It takes about two minutes:
 
-1. **Permissions.** Click **Allow** for the Microphone. Click **Open Settings** for Accessibility, then turn on the switch next to NoHands. Each row turns green when it's done. Screen Recording is optional; it lets Claude see the window it's working in.
+1. **Permissions.** Click **Allow** for the Microphone. Click **Open Settings** for Accessibility, then turn on the switch next to NoHands. Each row turns green when it's done. Screen Recording is optional; it lets Claude see the window it's working in. Other permissions (Contacts, Calendars, Reminders, and control of Messages, Mail or Notes) are asked for later, the first time a request needs one; see [Privacy](privacy.md#permissions).
 2. **Smart commands.** Built-in commands such as "open Safari" work with no setup. Requests such as "reply to Sam's last email" need an AI model. Pick one:
    - **Claude.** Best results. Paste an API key from the [Anthropic Console](https://console.anthropic.com/settings/keys) and click **Check and Save**. Anthropic charges for what you use.
-   - **On this Mac.** Free and private. Click **Download and Set Up**. NoHands installs [Ollama](https://ollama.com) and downloads a model of about 2 to 8 GB, sized to your Mac's memory. It handles one request at a time that one of NoHands' skills covers (send a message it writes for you, answer from a thread, add a reminder, open a site), more slowly than Claude; it doesn't do longer tasks in an app.
+   - **On this Mac.** Free, and your requests stay on your Mac. Click **Download and Set Up**. NoHands installs [Ollama](https://ollama.com) and downloads a model sized to your Mac's memory: about 7.6 GB with 24 GB of memory or more, 6.6 GB with 12 to 24 GB, 1.9 GB below that. It handles one request at a time that one of NoHands' skills covers (send a message it writes for you, answer from a thread, add a reminder, open a site), more slowly than Claude; it doesn't do longer tasks in an app.
    - **Not now.** You can set one up later from the NoHands menu.
 3. **Ready.** NoHands downloads its speech engine, which takes about a minute the first time. Click **Start Using NoHands**.
 
@@ -46,6 +46,7 @@ You only do this once.
 
 1. Quit NoHands from its menu.
 2. Drag NoHands from Applications to the Trash.
-3. To remove your settings too, delete the folder `~/.config/nohands`.
+3. To remove your settings and everything NoHands kept (command log, memory, routes, voice print, packs), delete the folder `~/.config/nohands`. The speech models are in `~/Library/Application Support/FluidAudio/Models`.
+4. Permissions you gave stay listed in System Settings > Privacy & Security until you remove NoHands there.
 
 Ollama, if the assistant installed it, is a separate app in Applications. Remove it the same way.
