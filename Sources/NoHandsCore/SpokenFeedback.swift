@@ -30,11 +30,55 @@ public enum FeedbackCue: Equatable, Sendable {
     case confirm(verb: String)
 }
 
+extension FeedbackCue {
+    /// The cue waits for the user's answer: a question or a confirm.
+    public var asks: Bool {
+        switch self {
+        case .question, .confirm: true
+        case .status: false
+        }
+    }
+}
+
+/// How NoHands words, out loud, a question it waits on and a draft it reads (plan P5). Anything longer than an answer
+/// may be (`AnswerSpeech.maxSpoken`) is not read: a short line points to the screen instead.
+public enum QuestionSpeech {
+    public static let longQuestion = "My question is on screen."
+    /// Said when words heard over a question could be its own echo (`SelfEcho.Verdict.again`). It holds no answer word.
+    public static let againLine = "Say that again."
+
+    /// The spoken question for `cue`, nil for a status or for nothing to say.
+    public static func line(for cue: FeedbackCue) -> String? {
+        let said: String?
+        switch cue {
+        case .question(let text): said = SpokenFeedback.speakable(text, terminator: "?")
+        case .confirm(let verb): said = SpokenFeedback.speakable("say yes to \(verb)", terminator: ".")
+        case .status: return nil
+        }
+        guard let said else { return nil }
+        return said.count > AnswerSpeech.maxSpoken ? longQuestion : said
+    }
+
+    /// The draft card's message read aloud with its recipient ("To Emily Chen: Running late, start without me."), or
+    /// a short line when it is too long to read.
+    public static func draft(recipient: String?, text: String) -> String? {
+        let body = ComposeContract.oneLine(text)
+        guard body.contains(where: { $0.isLetter || $0.isNumber }) else { return nil }
+        let to = recipient.map { $0.trimmingCharacters(in: .whitespaces) }.flatMap { $0.isEmpty ? nil : $0 }
+        let read = to.map { "To \($0): \(body)" } ?? body
+        guard read.count > AnswerSpeech.maxSpoken else { return read }
+        return to.map { "Your message to \($0) is on screen." } ?? "Your message is on screen."
+    }
+}
+
 /// The words NoHands says for a cue at a level, or nil for silence.
 public enum SpokenFeedback {
     public static let maxSpoken = 300
 
-    public static func line(for cue: FeedbackCue, level: SpeakLevel) -> String? {
+    /// `questions`: `speakAnswers` is on (plan P5), so a question or a confirm is spoken at any level, as
+    /// `QuestionSpeech` words it.
+    public static func line(for cue: FeedbackCue, level: SpeakLevel, questions: Bool = false) -> String? {
+        if questions, cue.asks { return QuestionSpeech.line(for: cue) }
         guard level != .off else { return nil }
         switch cue {
         case let .status(status, carriesPrivateText):
