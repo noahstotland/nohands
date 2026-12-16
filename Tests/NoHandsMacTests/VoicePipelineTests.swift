@@ -1085,3 +1085,17 @@ private final class HeldEmbedder: SpeakerEmbedding, @unchecked Sendable {
 }
 
 @MainActor private final class DraftBox { var answer: DraftAnswer? }
+
+/// Plan U3: a spoken look change applies at once (a bare move goes further, the glide changes), is handed to the app to
+/// save, and a change stopped at its limit saves nothing.
+@MainActor @Test func aSpokenLookChangeAppliesAtOnceAndIsSaved() async {
+    let r = rig()
+    var saved: [LookChange] = []
+    r.pipeline.onLookChange = { _, change in saved.append(change) }
+    await r.pipeline.handle(transcript: "pointer faster", trace: trace())
+    #expect(r.pipeline.look.pointerSpeed == 6 && r.executor.pointerGlideMs == 75 && saved == [.pointerFaster])
+    await r.pipeline.handle(transcript: "move down", trace: trace())
+    #expect(r.input.calls.last == "move:10,95", "\(r.input.calls) \(r.overlay.statuses)")   // 75 px from (10, 20)
+    await r.pipeline.handle(transcript: "overlay brighter", trace: trace())   // already 100 percent
+    #expect(saved == [.pointerFaster])
+}

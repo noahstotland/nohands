@@ -228,6 +228,32 @@ import NoHandsCore
         return true
     }
 
+    // MARK: - Pointer speed and overlay look (plan U3)
+
+    /// The pointer speed and overlay look now in force.
+    public private(set) var look = Look.standard
+    /// Called when a voice phrase changed the look, so the app can save the keys `change` sets.
+    public var onLookChange: ((Look, LookChange) -> Void)?
+
+    /// A voice phrase changed the look: applied at once (a bare move's step, the glide, the badges and grid), shown on
+    /// the HUD, and handed to the app to save.
+    private func lookRequested(_ change: LookChange) {
+        let old = look
+        look = old.applying(change)
+        if look.moveStepPx != old.moveStepPx {
+            let step = look.moveStepPx
+            let grammar = mergeGrammar.withLock { state -> CommandGrammar in
+                state = state.with(moveStepPx: step)
+                return state
+            }
+            modeMachine.use(grammar: grammar)
+        }
+        executor.pointerGlideMs = look.pointerGlideMs
+        overlay.setLook(labelSize: look.labelSize, overlayOpacity: look.overlayOpacity)
+        overlay.showHUD(look.line(after: change, from: old))
+        if look != old { onLookChange?(look, change) }
+    }
+
     /// Applies `level` from the next line on. Off cuts what is playing and drops the speaker.
     public func setSpeakLevel(_ level: SpeakLevel) {
         speakLevel = level
@@ -451,6 +477,9 @@ import NoHandsCore
             self.publishStatus()
         }
         executor.onSpokenFeedbackChange = { [weak self] level in self?.spokenFeedbackRequested(level) }
+        look = Look(config: config)
+        executor.onLookChange = { [weak self] change in self?.lookRequested(change) }
+        overlay.setLook(labelSize: config.labelSize, overlayOpacity: config.overlayOpacity)
         executor.answerPanel.onShown = { [weak self] answer in self?.answerShown(answer) }
         // Plan P5: questions are spoken, a draft may be read, and no answer wait times out while NoHands speaks.
         let spokenLine: @MainActor () -> SpokenLine? = { [weak self] in self?.speaker?.current }

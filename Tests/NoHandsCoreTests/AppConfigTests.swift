@@ -384,3 +384,19 @@ import Foundation
         #expect(config.skillPolicy == SkillPolicy(byClass: byClass, countdown: countdown), "\(json ?? "nil")")
     }
 }
+
+/// Plan U3: the label size and overlay opacity default to today's look, are clamped to their ranges, and a value of
+/// the wrong type keeps the default without failing the file.
+@Test func labelSizeAndOverlayOpacityParseAndClamp() throws {
+    // (json, labelSize, overlayOpacity)
+    let table: [(String?, Int, Int)] = [
+        (nil, 12, 100), ("{}", 12, 100), (#"{"labelSize":18,"overlayOpacity":50}"#, 18, 50),
+        (#"{"labelSize":2,"overlayOpacity":0}"#, 9, 30), (#"{"labelSize":99,"overlayOpacity":250}"#, 24, 100),
+        (#"{"labelSize":"big","overlayOpacity":"dim","moveStepPx":75}"#, 12, 100),
+    ]
+    for (json, size, opacity) in table {
+        let c = try AppConfig.load(from: json.map { Data($0.utf8) }, environment: [:])
+        #expect(c.labelSize == size && c.overlayOpacity == opacity, "\(json ?? "nil")")
+    }
+    #expect(try AppConfig.load(from: Data(#"{"labelSize":"big","moveStepPx":75}"#.utf8), environment: [:]).moveStepPx == 75)
+}

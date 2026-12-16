@@ -225,7 +225,7 @@ public enum IrreversibleGuard {
         case .click, .pressMouse, .releaseMouse, .drag: return .press
         case .setValue, .typeInto, .clearField, .setChecked, .setExpanded, .focusElement: return .clickFallback
         case .moveCursor: return .move
-        case .typeText, .pressKey, .scroll, .showGrid, .zoomGrid, .showLabels, .hideOverlay, .setMode, .setSpokenFeedback,
+        case .typeText, .pressKey, .scroll, .showGrid, .zoomGrid, .showLabels, .hideOverlay, .setMode, .setSpokenFeedback, .adjustLook,
              .openApp, .openFile, .openURL, .moveWindow, .search, .searchSite, .findOnPage, .wait, .checkMedia, .ignore,
              .look, .selectOption, .scrollTo, .scrollIn, .clickIn, .menuItem, .closeApp, .windowAction, .clipboardSet,
              .readClipboard, .readPage, .readValue, .readNotifications, .dismissNotifications, .waitFor, .closeTab,

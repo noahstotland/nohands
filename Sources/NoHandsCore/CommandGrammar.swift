@@ -32,6 +32,13 @@ public struct CommandGrammar: Sendable {
     /// The same grammar looking pack phrases up in `packs`.
     public func with(packs: PackSet) -> CommandGrammar { CommandGrammar(config: config, packs: packs) }
 
+    /// The same grammar with a bare move going `moveStepPx` (plan U3: the pointer speed changed by voice).
+    public func with(moveStepPx: Int) -> CommandGrammar {
+        var c = config
+        c.moveStepPx = moveStepPx
+        return CommandGrammar(config: c, packs: packs)
+    }
+
     /// Lowercases, strips ASR punctuation (.,!?), collapses whitespace, splits on spaces.
     public static func normalize(_ transcript: String) -> [String] {
         let stripped = transcript.lowercased().filter { !".,!?".contains($0) }
@@ -50,6 +57,16 @@ public struct CommandGrammar: Sendable {
             "spoken feedback on": [.setSpokenFeedback(.outcomes)], "turn on spoken feedback": [.setSpokenFeedback(.outcomes)],
             "spoken feedback off": [.setSpokenFeedback(.off)], "turn off spoken feedback": [.setSpokenFeedback(.off)],
             "spoken feedback all": [.setSpokenFeedback(.all)], "speak everything": [.setSpokenFeedback(.all)],
+            // Pointer speed and overlay look (plan U3); "pointer speed <n>" is in `parsePattern`.
+            "pointer faster": [.adjustLook(.pointerFaster)], "mouse faster": [.adjustLook(.pointerFaster)],
+            "pointer slower": [.adjustLook(.pointerSlower)], "mouse slower": [.adjustLook(.pointerSlower)],
+            "reset pointer speed": [.adjustLook(.resetPointer)], "reset mouse speed": [.adjustLook(.resetPointer)],
+            "bigger labels": [.adjustLook(.labelsBigger)], "larger labels": [.adjustLook(.labelsBigger)],
+            "bigger numbers": [.adjustLook(.labelsBigger)], "larger numbers": [.adjustLook(.labelsBigger)],
+            "smaller labels": [.adjustLook(.labelsSmaller)], "smaller numbers": [.adjustLook(.labelsSmaller)],
+            "overlay dimmer": [.adjustLook(.overlayDimmer)], "dim the overlay": [.adjustLook(.overlayDimmer)],
+            "overlay brighter": [.adjustLook(.overlayBrighter)], "brighten the overlay": [.adjustLook(.overlayBrighter)],
+            "reset the overlay": [.adjustLook(.resetOverlay)], "reset overlay": [.adjustLook(.resetOverlay)],
 
             "enter": chord(.return), "return": chord(.return),
             "backspace": chord(.delete), "escape": chord(.escape),
@@ -697,6 +714,11 @@ public struct CommandGrammar: Sendable {
         switch first {
         case "press": return parsePress(Array(tokens.dropFirst()))
         case "move": return parseMove(Array(tokens.dropFirst()))
+        case "pointer", "mouse":
+            // "pointer speed 7" (plan U3): a level from 1 to 10, nothing else.
+            guard tokens.count > 2, tokens[1] == "speed", let n = NumberWords.parse(Array(tokens.dropFirst(2))),
+                  Look.speeds.contains(n) else { return nil }
+            return [.adjustLook(.pointerSpeed(n))]
         case "scroll":
             if tokens.count > 1, tokens[1] == "to" { return parseFind(tokens, transcript: transcript, skipping: 2, edgesAreWords: false) }
             return parseScroll(Array(tokens.dropFirst()))

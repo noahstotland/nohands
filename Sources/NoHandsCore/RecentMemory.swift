@@ -41,7 +41,7 @@ extension Action {
         case .typeText, .typeInto, .setValue, .clipboardSet, .search, .searchSite, .findOnPage, .editText, .rewriteText, .skill:
             return true
         case .pressKey, .click, .pressMouse, .releaseMouse, .moveCursor, .scroll, .showGrid, .zoomGrid, .showLabels,
-             .hideOverlay, .setMode, .setSpokenFeedback, .openApp, .openFile, .openURL, .moveWindow, .wait, .checkMedia,
+             .hideOverlay, .setMode, .setSpokenFeedback, .adjustLook, .openApp, .openFile, .openURL, .moveWindow, .wait, .checkMedia,
              .ignore, .clearField, .selectOption, .setChecked, .setExpanded, .focusElement, .scrollTo, .scrollIn, .drag,
              .clickIn, .menuItem, .closeApp, .windowAction, .readClipboard, .readPage, .readValue, .readNotifications,
              .dismissNotifications, .waitFor, .closeTab, .closeWindow, .selectTab, .goToTab, .closeOtherTabs, .listTabs,

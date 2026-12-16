@@ -29,11 +29,12 @@ public enum OverlayMath {
         return CGPoint(x: x, y: y)
     }
 
-    /// 14 pt by default; shrinks so a two-digit number fits in small cells; never below 9 pt.
-    public static func fontSize(forCell cell: CGSize) -> CGFloat {
+    /// 14 pt by default (times `scale`, the user's label size over 12, plan U3); shrinks so a two-digit number fits in
+    /// small cells; never below 9 pt.
+    public static func fontSize(forCell cell: CGSize, scale: CGFloat = 1) -> CGFloat {
         let fitW = cell.width / 2.4
         let fitH = cell.height / 1.6
-        return max(9, min(14, fitW, fitH))
+        return max(9, min(14 * scale, fitW, fitH))
     }
 
     /// Index of the screen that owns an element: the one containing its top-left corner,

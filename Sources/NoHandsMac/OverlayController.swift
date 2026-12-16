@@ -38,7 +38,26 @@ public final class OverlayController {
         didSet { if statusBarPosition != oldValue { renderBoard() } }
     }
 
+    /// The badges' number size (points) and the badges' and grid's opacity (percent), plan U3.
+    private var labelSize = Look.standard.labelSize
+    private var overlayOpacity = Look.standard.overlayOpacity
+
     public init() {}
+
+    /// Changes the label size and opacity and redraws the grid or the badges on screen.
+    public func setLook(labelSize: Int, overlayOpacity: Int) {
+        guard labelSize != self.labelSize || overlayOpacity != self.overlayOpacity else { return }
+        self.labelSize = labelSize
+        self.overlayOpacity = overlayOpacity
+        switch state {
+        case .grid(let grid): showGrid(grid)
+        case .labels(let labels): showLabels(labels)
+        case .none: break
+        }
+    }
+
+    private var labelScale: CGFloat { CGFloat(labelSize) / CGFloat(Look.standard.labelSize) }
+    private var overlayAlpha: CGFloat { CGFloat(overlayOpacity) / 100 }
 
     // MARK: Public API
 
@@ -49,7 +68,8 @@ public final class OverlayController {
         let h = Self.primaryHeight
         let frame = CoordinateMapper.toAppKit(grid.bounds, primaryScreenHeight: h)
         panel.setFrame(frame, display: false)
-        panel.contentView = GridView(frame: CGRect(origin: .zero, size: frame.size), grid: grid)
+        panel.contentView = GridView(frame: CGRect(origin: .zero, size: frame.size), grid: grid, scale: labelScale)
+        panel.alphaValue = overlayAlpha
         panel.orderFrontRegardless()
         state = .grid(grid)
         renderBoard()
@@ -70,7 +90,8 @@ public final class OverlayController {
             let frame = CoordinateMapper.toAppKit(screen, primaryScreenHeight: h)
             panel.setFrame(frame, display: false)
             panel.contentView = LabelsView(frame: CGRect(origin: .zero, size: frame.size),
-                                           labels: perScreen[i], screenCG: screen)
+                                           labels: perScreen[i], screenCG: screen, fontSize: CGFloat(labelSize))
+            panel.alphaValue = overlayAlpha
             panel.orderFrontRegardless()
             labelsPanels.append(panel)
         }
@@ -436,14 +457,15 @@ private final class OverlayPanel: NSPanel {
 
 private final class GridView: NSView {
     let grid: GridModel
-    init(frame: CGRect, grid: GridModel) { self.grid = grid; super.init(frame: frame) }
+    let scale: CGFloat
+    init(frame: CGRect, grid: GridModel, scale: CGFloat) { self.grid = grid; self.scale = scale; super.init(frame: frame) }
     required init?(coder: NSCoder) { fatalError() }
     override var isFlipped: Bool { true }
 
     override func draw(_ dirtyRect: NSRect) {
         let cw = grid.bounds.width / CGFloat(grid.columns)
         let ch = grid.bounds.height / CGFloat(grid.rows)
-        let font = NSFont.monospacedSystemFont(ofSize: OverlayMath.fontSize(forCell: CGSize(width: cw, height: ch)), weight: .bold)
+        let font = NSFont.monospacedSystemFont(ofSize: OverlayMath.fontSize(forCell: CGSize(width: cw, height: ch), scale: scale), weight: .bold)
         let shadow = NSShadow()
         shadow.shadowColor = .black
         shadow.shadowBlurRadius = 2
@@ -479,15 +501,16 @@ private final class GridView: NSView {
 private final class LabelsView: NSView {
     let labels: [Int: UIElementInfo]
     let screenCG: CGRect
-    init(frame: CGRect, labels: [Int: UIElementInfo], screenCG: CGRect) {
-        self.labels = labels; self.screenCG = screenCG
+    let fontSize: CGFloat
+    init(frame: CGRect, labels: [Int: UIElementInfo], screenCG: CGRect, fontSize: CGFloat) {
+        self.labels = labels; self.screenCG = screenCG; self.fontSize = fontSize
         super.init(frame: frame)
     }
     required init?(coder: NSCoder) { fatalError() }
     override var isFlipped: Bool { true }
 
     override func draw(_ dirtyRect: NSRect) {
-        let font = NSFont.monospacedSystemFont(ofSize: 12, weight: .bold)
+        let font = NSFont.monospacedSystemFont(ofSize: fontSize, weight: .bold)
         let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor(white: 0.1, alpha: 1)]
         let bg = NSColor(calibratedRed: 1, green: 0.88, blue: 0.3, alpha: 0.95)
         let border = NSColor(white: 0, alpha: 0.6)

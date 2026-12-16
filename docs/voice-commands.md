@@ -102,6 +102,10 @@ Everything NoHands understands without a model. Anything else goes to Claude as 
 | `spoken feedback on`, `turn on spoken feedback` | NoHands says how a task ended (level `outcomes`) and confirms with `Spoken feedback on.` |
 | `spoken feedback all`, `speak everything` | Also says the model's questions, `Say yes to …` and what a task read (level `all`), and confirms with `Spoken feedback all.` |
 | `spoken feedback off`, `turn off spoken feedback` | Stops all speech. Each of these changes the `speakFeedback` setting at once and saves it ([Configuration](configuration.md)) |
+| `pointer faster`, `pointer slower`, `mouse faster`, `mouse slower` | The pointer speed one level up or down (1 to 10, 5 by default): a faster pointer goes further on a bare `move up` and glides to a target sooner. The HUD shows the new level |
+| `pointer speed 7`, `mouse speed seven`, `reset pointer speed` | Sets the pointer speed to a level from 1 to 10; reset is 5 (a bare move goes 50 px, a glide takes 100 ms). Saved to `moveStepPx` and `pointerGlideMs` ([Configuration](configuration.md)) |
+| `bigger labels`, `larger labels`, `bigger numbers`, `larger numbers`, `smaller labels`, `smaller numbers` | The numbers on badges (`show numbers`) 2 points bigger or smaller (9 to 24, 12 by default); the grid's numbers grow with them where the cells leave room. Saved to `labelSize` |
+| `overlay dimmer`, `dim the overlay`, `overlay brighter`, `brighten the overlay`, `reset the overlay`, `reset overlay` | The badges and the grid less or more see-through (30 to 100 percent, in steps of 20); reset puts the label size and opacity back. Saved to `overlayOpacity` and `labelSize`; every change applies at once |
 | `menu <words>` | Presses the front app's menu item through Accessibility, e.g. `menu bookmark this tab`, `menu save as`; none: `no menu item called <words>`; greyed: `menu item <title> is disabled`; the Apple menu is never searched (no `menu shut down`) |
 | `<macro name>` (from `macros` in config) | Runs its steps in order on one row (`step 2 of 4 · go to …`); a failure or a stop ends it at that step |
 

@@ -26,7 +26,7 @@ public enum KeptRead {
     /// pointer move can reveal hover controls.
     public static func stands(after action: Action) -> Bool {
         switch action {
-        case .showLabels, .hideOverlay, .showGrid, .zoomGrid, .setMode, .setSpokenFeedback: true
+        case .showLabels, .hideOverlay, .showGrid, .zoomGrid, .setMode, .setSpokenFeedback, .adjustLook: true
         default: false
         }
     }

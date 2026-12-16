@@ -45,7 +45,7 @@ extension CommandGrammar {
                 default: return true
                 }
             case .click, .moveCursor, .scroll, .showGrid, .zoomGrid, .showLabels, .hideOverlay, .releaseMouse,
-                 .setSpokenFeedback, .openApp, .openURL, .moveWindow, .findOnPage, .checkMedia, .goToTab, .listTabs,
+                 .setSpokenFeedback, .adjustLook, .openApp, .openURL, .moveWindow, .findOnPage, .checkMedia, .goToTab, .listTabs,
                  .media, .volume, .menuItem:
                 return true
             case .drag, .openFile:
