@@ -1801,8 +1801,11 @@ import NoHandsCore
             // The attention word goes first when one is set, as the user had addressed this request.
             let addressed = attention.words.first.map { "\($0) \(phrase)" } ?? phrase
             let next = await process(Job(id: id, transcript: addressed, trace: pending.trace, shown: true))
-            guard let next, next.rewrite != nil || next.macro != nil || next.confirm != nil else { return nil }
-            return next   // never a second model request: a phrase the grammar could not run ends here
+            guard let next else { return nil }
+            if next.rewrite != nil || next.macro != nil || next.confirm != nil { return next }
+            // Never a second model request: a phrase the grammar could not run ends here.
+            overlay.report(id, text: next.transcript, status: .failed(PipelineText.didntCatch))
+            return nil
         }
         return nil
     }
