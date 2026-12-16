@@ -185,13 +185,22 @@ public enum ConversationTurns {
 
     /// One `tool_result` per call, in order, then the fresh screen (`Step n of m` first) and its picture. `note` goes
     /// before the screen (the nudge after a reply that called no tool).
+    /// `moments` (the agent harness's keyframes, plan V3) go after the results and before the screen; none adds nothing.
     public static func results(_ results: [ToolResult], request: StepRequest, note: String? = nil,
-                               elements: String? = nil) -> [OrderedJSON] {
+                               elements: String? = nil, moments: [EarlierMoment] = []) -> [OrderedJSON] {
         let screen = ClaudeRequestBuilder.userBlocks(request: request, playbooks: false, elements: elements).last ?? ""
         // A note can quote result text (a call voided by a model switch), so it is cleared like a result.
         let note = note.map { ClaudeRequestBuilder.screenText($0, limit: 800) + "\n" } ?? ""
-        return results.map(block) + [text(note + "Step \(request.step) of \(request.maxSteps)\n" + screen)]
+        return results.map(block) + earlier(moments) + [text(note + "Step \(request.step) of \(request.maxSteps)\n" + screen)]
             + image(request.vision)
+    }
+
+    /// The earlier moments: the note, then each label and its image.
+    static func earlier(_ moments: [EarlierMoment]) -> [OrderedJSON] {
+        guard !moments.isEmpty else { return [] }
+        return [text(EarlierMoment.intro)] + moments.enumerated().flatMap { i, m in
+            [text(EarlierMoment.label(m, index: i + 1)), jpegBlock(m.jpeg)]
+        }
     }
 
     public static let nudge = "Your last turn called no tool. Call act, done, stuck or ask_user."

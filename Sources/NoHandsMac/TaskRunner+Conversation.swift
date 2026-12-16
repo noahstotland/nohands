@@ -103,8 +103,10 @@ extension TaskRunner {
         var elements: String?
         /// The agent harness's date line on the first turn (plan A2); nil on the classic loop and on results turns.
         var today: String?
+        /// The agent harness's earlier moments (plan V3), sent with a results turn; empty on the classic loop.
+        var moments: [EarlierMoment] = []
         var content: [OrderedJSON] {
-            results.map { ConversationTurns.results($0, request: request, note: note, elements: elements) }
+            results.map { ConversationTurns.results($0, request: request, note: note, elements: elements, moments: moments) }
                 ?? ConversationTurns.first(request, note: note, elements: elements, today: today)
         }
         var hasPicture: Bool { if case .image? = request.vision { true } else { false } }
@@ -232,6 +234,10 @@ extension TaskRunner {
                 listing = l
                 turnNumbering = { l.numbering($0, labels: $1) }
             }
+            // Earlier moments (plan V3) go with a results turn; a first turn has no earlier turn to compare with. A turn
+            // sent again (cut off, refused) keeps the ones it had.
+            let moments = takeTurnMoments()
+            if pending.results != nil { pending.moments = Array((pending.moments + moments).suffix(Keyframes.sent)) }
             let observeMs = observedMs
             setPhase(.thinking)
             let confirming = claimed

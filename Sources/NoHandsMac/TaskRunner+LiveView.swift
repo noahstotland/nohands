@@ -24,7 +24,16 @@ extension TaskRunner {
     }
 
     /// Stops the stream and drops every frame; nothing of the task's frames is kept.
-    func stopLiveView() { liveView?.stop() }
+    func stopLiveView() {
+        liveView?.stop()
+        turnMoments = []
+    }
+
+    /// The earlier moments for the turn about to be sent, and none left for the next.
+    func takeTurnMoments() -> [EarlierMoment] {
+        defer { turnMoments = [] }
+        return turnMoments
+    }
 
     /// How long a turn waits for the first frame of a display the stream just moved to.
     static let firstFrameWait: Duration = .milliseconds(300)
@@ -42,6 +51,9 @@ extension TaskRunner {
         guard liveViewWanted, let capture = liveView, capture.isRunning, let display = turnDisplay() else { return nil }
         if let why = ConversationPicture.withheld(observation: observation, secureInput: secureInput),
            why != ConversationPicture.surfaceOpen {
+            // Nothing of what the screen showed goes either.
+            _ = capture.store.takeKeyframes()
+            turnMoments = []
             return .unavailable(why)
         }
         if capture.display != display.id {
@@ -54,6 +66,9 @@ extension TaskRunner {
             frame = capture.store.freshest(display: display.id)
         }
         guard let frame else { return nil }
+        // What came and went since the last turn's frame (plan V3), cropped, with no badges.
+        let moments = capture.store.takeKeyframes().compactMap { LiveFrameEncoder.moment($0, current: frame) }
+        turnMoments = Array((turnMoments + moments).suffix(Keyframes.sent))
         var badges: [Int: UIElementInfo] = [:]
         if case .labels(let shown) = overlay.state { badges = shown }
         guard let shot = LiveFrameEncoder.shot(frame, display: display, badges: badges, app: observation.app) else { return nil }

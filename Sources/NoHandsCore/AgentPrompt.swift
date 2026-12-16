@@ -129,6 +129,10 @@ public enum AgentPrompt {
         target, and only as the first call of a turn: anything that runs before it may move what the picture shows. \
         Never click a window's close button or a tab's close box unless the request asks to close it.
 
+        A turn can also carry "Earlier moments": crops of what the screen showed while you were thinking and no \
+        longer shows the same way, such as a notification, an alert that closed or a menu. They tell you what \
+        happened; they are not the screen. Act only on the current screenshot and element list.
+
         # Ending
 
         Call done when the screen or the results show the goal met, with one short sentence for the user on what was \

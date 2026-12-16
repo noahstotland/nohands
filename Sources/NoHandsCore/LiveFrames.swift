@@ -70,12 +70,16 @@ public struct FrameRing<Pixels: Sendable>: Sendable {
     private var lastClear = -Double.infinity
     /// Why frames are withheld now, or nil.
     public private(set) var withheldReason: String?
+    /// The earlier moments for the next turn (plan V3): fed with each stored frame that comes with a thumbnail, and
+    /// cleared with the buffer, so withholding and the end of the task drop them too.
+    public private(set) var keyframes = KeyframeSet<Pixels>()
 
     public init(capacity: Int = FrameRing.defaultCapacity) { self.capacity = max(1, capacity) }
 
     public var isEmpty: Bool { frames.isEmpty }
     public var count: Int { frames.count }
-    public var bytes: Int { frames.reduce(0) { $0 + $1.bytes } }
+    /// The buffer's frames plus the keyframes it no longer holds (a frame in both shares its pixels).
+    public var bytes: Int { frames.reduce(0) { $0 + $1.bytes } + keyframes.bytes }
 
     /// Takes a guard sample. True when it cleared frames from the buffer.
     @discardableResult
@@ -83,8 +87,9 @@ public struct FrameRing<Pixels: Sendable>: Sendable {
         if let why = sample.reason {
             withheldReason = why
             clearSince = nil
-            let had = !frames.isEmpty
+            let had = !frames.isEmpty || keyframes.count > 0
             frames.removeAll()
+            keyframes.clear()
             return had
         }
         withheldReason = nil
@@ -93,7 +98,8 @@ public struct FrameRing<Pixels: Sendable>: Sendable {
         return false
     }
 
-    public mutating func offer(_ frame: LiveFrame<Pixels>) -> FrameOffer {
+    /// `thumb`, the frame's luma thumbnail, feeds the keyframe set when the frame is stored.
+    public mutating func offer(_ frame: LiveFrame<Pixels>, thumb: LumaThumb? = nil) -> FrameOffer {
         guard withheldReason == nil else { return .withheld }
         guard let since = clearSince else { return .unguarded }
         if frame.at < since { return .withheld }
@@ -101,16 +107,21 @@ public struct FrameRing<Pixels: Sendable>: Sendable {
         if let last = frames.last, frame.at < last.at { return .outOfOrder }
         frames.append(frame)
         if frames.count > capacity { frames.removeFirst(frames.count - capacity) }
+        if let thumb { keyframes.offer(frame, thumb: thumb) }
         return .stored
     }
 
     /// Drops every frame and forgets the guard state: the next frame needs a fresh clear sample.
     public mutating func clear() {
         frames.removeAll()
+        keyframes.clear()
         clearSince = nil
         lastClear = -.infinity
         withheldReason = nil
     }
+
+    /// The earlier moments for the turn being built (`KeyframeSet.take`); the newest frame becomes the next reference.
+    public mutating func takeKeyframes() -> [KeyframeChoice<Pixels>] { keyframes.take() }
 
     /// The newest frame of `display` (any display when nil).
     public func freshest(display: UInt32? = nil) -> LiveFrame<Pixels>? {
