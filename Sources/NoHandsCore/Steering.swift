@@ -10,9 +10,18 @@ public enum Steering {
         case append
         /// A correction that starts with a negation: the step in flight is cut off first.
         case cancelAndAppend
+        /// "can you hear me" (NH-395): answered at once; the running task never sees it.
+        case presence
         /// Unrelated: queued until the task ends.
         case queue
     }
+
+    /// The reply to a presence check, on the row and spoken.
+    public static let presenceReply = "Yes, I'm listening."
+    static let presencePhrases: Set<String> = [
+        "can you hear me", "can you hear me now", "can you still hear me", "do you hear me", "are you listening",
+        "are you still listening", "are you there", "are you still there", "you there",
+    ]
 
     public struct State: Equatable, Sendable {
         public var mode: Mode
@@ -34,6 +43,7 @@ public enum Steering {
 
     public static func classify(_ transcript: String, state: State, attention: AttentionGate = .off) -> Verdict {
         if attention.isStop(transcript, busy: true) { return .stop }
+        if state.mode == .command, isPresenceCheck(transcript, attention: attention) { return .presence }
         guard state.mode == .command, state.conversation else { return .queue }
         if attention.isOn { guard case .addressed = attention.check(transcript) else { return .queue } }
         let tokens = words(of: Self.words(transcript, attention: attention))
@@ -41,6 +51,16 @@ public enum Steering {
         if negations.contains(where: { tokens.starts(with: $0) }) { return .cancelAndAppend }
         if additions.contains(where: { tokens.starts(with: $0) }) { return .append }
         return .queue
+    }
+
+    /// A whole-utterance presence phrase, addressed when the attention word is on. Any mode: the caller checks it.
+    public static func isPresenceCheck(_ transcript: String, attention: AttentionGate = .off) -> Bool {
+        var text = transcript
+        if attention.isOn {
+            guard case .addressed(let rest) = attention.check(transcript) else { return false }
+            text = rest
+        }
+        return presencePhrases.contains(words(of: text).joined(separator: " "))
     }
 
     /// The words without the attention word.

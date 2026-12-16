@@ -1165,6 +1165,15 @@ import NoHandsCore
         if handledByStopLane(text, trace: trace, row: row) { return }
         speaker?.cut()   // anything else, a stop included, is the user: NoHands stops talking
         let job = Job(id: row ?? newPromptID(), transcript: text, trace: trace, shown: row != nil, busy: busy)
+        if Steering.classify(text, state: .init(mode: modeMachine.mode, conversation: runner?.acceptsSteering == true),
+                             attention: attention) == .presence {
+            // "can you hear me" (NH-395): answered before the task, the draft card or a waiting question hears it, and
+            // none of them sees it. Spoken as an answer is: with `speakAnswers` on, or at any spoken feedback level.
+            overlay.report(job.id, text: text, status: .done(Steering.presenceReply))
+            speak(Steering.presenceReply, kind: "answer", always: config.speakAnswers)
+            PipelineLog.utterance(trace: trace, transcript: text, outcome: "presence", detail: "presence")
+            return
+        }
         if activeTask == nil, !executor.draftCard.isOpen, answerPanelHeard(text, trace: trace, row: job.id) { return }
         // The draft card hears speech first, even when no task slot holds it (L2 may run a skill outside one).
         if activeTask != nil || executor.draftCard.isOpen { self.busy(job); return }
