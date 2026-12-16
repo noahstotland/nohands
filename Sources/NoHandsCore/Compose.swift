@@ -57,6 +57,19 @@ public enum ComposeContract {
         s.components(separatedBy: .newlines).joined(separator: " ").trimmingCharacters(in: .whitespaces)
     }
 
+    /// The writer's text as it goes on the card: trimmed, and without an opening greeting ("Hey Emily,") when none of
+    /// the user's own messages opens with one. The rule asks for no greeting; the local builds often add one anyway, and
+    /// a rule worded harder cost a pronoun case (L3), so code takes it off. `userMessages` are the user's turns.
+    public static func finished(_ text: String, userMessages: [String]) -> String {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !userMessages.contains(where: { ComposeChecks.greeting(in: $0) != nil }),
+              let greeting = ComposeChecks.greeting(in: t) else { return t }
+        let rest = t[greeting...].trimmingCharacters(in: .whitespacesAndNewlines)
+        guard rest.contains(where: \.isLetter) else { return t }
+        // The message started with a capital, so its first sentence still does.
+        return t.first?.isUppercase == true ? rest.prefix(1).uppercased() + rest.dropFirst() : rest
+    }
+
     /// The `text` of a writer answer.
     public static func text(_ payload: String) throws(ModelAnswerError) -> String {
         guard let text = try ModelPrompt.object(payload)["text"] as? String,
@@ -133,14 +146,39 @@ public enum ComposeChecks {
     }
 
     /// Why a written message must not go out without the user saying so (L3): it is empty, it starts with the
-    /// user's instruction ("Tell Emily that…"), which would be sent as written, or (H1) it carries a link, an email
-    /// address or a phone number that `said`, the user's request, does not: a thread can plant one, so the card then
-    /// waits for "send it". Nil when it may count down.
+    /// user's instruction ("Tell Emily that…"), which would be sent as written, or, given `said` (the user's request):
+    /// (H1) it carries a link, an email address or a phone number `said` does not, which a thread can plant; or it is
+    /// much longer than the request (over `defaultMaxWords`), where an added clause the user never said hides ("without
+    /// checking with me first"). Nil when it may count down; otherwise the card waits for "send it".
     public static func unsendable(_ text: String, recipient: String, said: String? = nil) -> String? {
         if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "empty" }
         if let cue = leakedCue(text, recipient: recipient) { return "starts with the instruction \"\(cue)\"" }
-        if let said, let item = UserWords.foreign(in: text, said: said).first {
+        guard let said else { return nil }
+        if let item = UserWords.foreign(in: text, said: said).first {
             return "carries \(ClaudeRequestBuilder.screenText(item, limit: 60)), which you did not say"
+        }
+        let limit = defaultMaxWords(request: said)
+        return words(text) > limit ? "\(words(text)) words for a \(words(said))-word request" : nil
+    }
+
+    static let greetingWords: Set<String> = ["hey", "hi", "hello", "hiya", "dear", "yo", "heya", "howdy"]
+
+    /// Where the text after an opening greeting starts: a greeting word, at most three more words, then a comma, an
+    /// exclamation mark or a dash ("Hey Emily,", "Hi there!", "Hello —"). Nil when the text does not open with one.
+    static func greeting(in text: String) -> String.Index? {
+        var i = text.startIndex, words = 0, first = ""
+        while i < text.endIndex {
+            let c = text[i]
+            if ",!—–-".contains(c) { return words >= 1 && greetingWords.contains(first) ? text.index(after: i) : nil }
+            if c == "." || c == "?" || c.isNewline { return nil }
+            if c.isLetter || c == "'" {
+                if i == text.startIndex || !(text[text.index(before: i)].isLetter || text[text.index(before: i)] == "'") {
+                    words += 1
+                    if words > 4 { return nil }
+                }
+                if words == 1 { first.append(Character(c.lowercased())) }
+            }
+            i = text.index(after: i)
         }
         return nil
     }

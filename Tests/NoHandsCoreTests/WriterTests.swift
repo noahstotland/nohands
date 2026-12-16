@@ -28,8 +28,30 @@ import Foundation
         ("Let Emily know I'm late", "Emily", false),
         ("Telling you now: I'm late", "Emily", true),
         ("  \n", "Emily", false),
+        // much longer than the request: an added clause may hide in it (L3's "without checking with me first")
+        ("I'm disappointed with your approach of emailing the client directly without checking with me first, "
+         + "and I think we need to sit down and talk about how we handle clients from now on.", "Emily", false),
     ]
-    for (text, recipient, ok) in rows { #expect((ComposeChecks.unsendable(text, recipient: recipient) == nil) == ok, "\(text)") }
+    let request = "reply to emily that I am disappointed with her approach"
+    for (text, recipient, ok) in rows {
+        #expect((ComposeChecks.unsendable(text, recipient: recipient, said: request) == nil) == ok, "\(text)")
+    }
+}
+
+/// An opening greeting comes off a draft unless the user's own messages open with one; a name said to the recipient
+/// without a greeting word, or a greeting with nothing after it, stays.
+@Test func aDraftLosesAGreetingTheUserDoesNotUse() {
+    let rows: [(String, [String], String)] = [
+        ("Hey Emily, I'm disappointed with your approach.", [], "I'm disappointed with your approach."),
+        ("hi sam! running late", ["ok"], "running late"),
+        ("Hello — are you free Friday?", [], "Are you free Friday?"),
+        ("Hey Emily, I'm disappointed.", ["hey! see you soon"], "Hey Emily, I'm disappointed."),
+        ("Emily, I'm disappointed.", [], "Emily, I'm disappointed."),
+        ("Hey there you guys and everyone, hi", [], "Hey there you guys and everyone, hi"),
+        ("Hi Sam!", [], "Hi Sam!"),
+        ("Highly unlikely, sorry.", [], "Highly unlikely, sorry."),
+    ]
+    for (text, mine, want) in rows { #expect(ComposeContract.finished(text, userMessages: mine) == want, "\(text)") }
 }
 
 @Test func theWriterSeesTheNewestTurnsWithinItsWindowAndOnlyPeopleCallsAreResolved() throws {

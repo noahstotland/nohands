@@ -187,7 +187,8 @@ public struct MailReplyContext: ReplyContextSource {
                 continue   // an answer that is not the schema's: the retry
             }
             if Task.isCancelled { return .stopped }
-            let text = ((try? ComposeContract.text(payload)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let text = ComposeContract.finished((try? ComposeContract.text(payload)) ?? "",
+                                                userMessages: turns.filter { $0.speaker == SkillTurn.me }.map(\.text))
             if ComposeChecks.unsendable(text, recipient: recipient, said: request) == nil { return .text(text, clean: true) }
             if !text.isEmpty { kept = text }
         }
