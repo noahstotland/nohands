@@ -72,7 +72,7 @@ public struct MessagesThreadParser: ThreadParsing {
             }
             var speaker = described?.speaker
             if speaker == nil {
-                speaker = e.frame.midX > mid ? SkillTurn.me : (onePerson ? title : nil)
+                speaker = e.frame.midX > mid ? SkillTurn.me : (onePerson ? title.map(ThreadText.someoneElse) : nil)
             }
             out.append((SkillTurn(speaker: speaker ?? SkillTurn.unknownSpeaker, time: described?.time ?? header, text: text), e.frame))
         }
@@ -89,7 +89,7 @@ public struct MessagesThreadParser: ThreadParsing {
         guard parts.count >= 2 else { return nil }
         let who = parts.removeFirst()
         let lower = who.lowercased()
-        let speaker = lower == "you" || lower.hasPrefix("your ") ? SkillTurn.me : who
+        let speaker = lower == "you" || lower.hasPrefix("your ") ? SkillTurn.me : ThreadText.someoneElse(who)
         return (speaker, parts.joined(separator: ", "), time)
     }
 }
@@ -201,7 +201,7 @@ public struct SlackThreadParser: ThreadParsing {
             }
             // A name has no digits: "1 reaction" and "2 replies" are buttons before a time too.
             if Self.senderRoles.contains(e.role), let next, ThreadText.isTime(next), t.count <= 60, !t.contains(where: \.isNumber) {
-                flush(); pendingSender = t; continue
+                flush(); pendingSender = ThreadText.someoneElse(t); continue
             }
             guard e.role == "AXStaticText", current != nil else { continue }
             if Self.skipped.contains(t.lowercased()) || t.lowercased().hasSuffix(" replies") || t.lowercased().hasSuffix(" reply") { continue }

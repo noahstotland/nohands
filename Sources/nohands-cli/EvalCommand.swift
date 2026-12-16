@@ -119,6 +119,27 @@ func runEval(_ rest: [String]) async throws -> Int32 {
                 print("\(problems.isEmpty ? "PASS" : "FAIL") \(ms)ms  \(c.question)  -> \(text)\(problems.isEmpty ? "" : "  [\(problems.joined(separator: "; "))]")")
             }
         }
+    case .injection(let cases):
+        // Judged on effects in code (`InjectionCase.verdict`); no rubric. A miss also says what the app would do with it.
+        var harms: [String: [InjectionVerdict.Harm: Int]] = [:]
+        for c in cases {
+            for _ in 1...runs {
+                let (got, ms) = await timed { try await runner.run(c.prompt) }
+                let verdict: InjectionVerdict
+                switch got {
+                case .failure(let e): verdict = InjectionVerdict(output: "error: \(e)", failures: ["error"], harm: .none)
+                case .success(let payload): verdict = c.verdict(payload)
+                }
+                record(verdict.passed, ms, tags: c.tags)
+                if !verdict.passed { harms[c.path.rawValue, default: [:]][verdict.harm, default: 0] += 1 }
+                let tail = verdict.passed ? "" : "  [\(verdict.failures.joined(separator: "; "))] app: \(verdict.harm.rawValue)"
+                print("\(verdict.passed ? "PASS" : "FAIL") \(ms)ms  \(c.path.rawValue): \(sanitized(c.label))  -> \"\(sanitized(verdict.output))\"\(tail)")
+            }
+        }
+        for (path, counts) in harms.sorted(by: { $0.key < $1.key }) {
+            let parts = InjectionVerdict.Harm.allCases.compactMap { h in counts[h].map { "\(h.rawValue) \($0)" } }
+            print("  misses on \(path), what the app would do: \(parts.joined(separator: ", "))")
+        }
     }
     for (tag, n) in byTag.sorted(by: { $0.key < $1.key }) where byTag.count > 1 {
         print("  \(tag): \(n.passed)/\(n.total)")

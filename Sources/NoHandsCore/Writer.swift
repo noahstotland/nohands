@@ -26,6 +26,9 @@ public enum Writer {
             && !["messages.read_thread", "mail.draft_reply"].contains(call.name)
     }
 
+    /// A send whose recipient is not in the user's words (H1): it is refused before any lookup, read or writing.
+    public static let unsaidRecipientLine = "say who to send it to"
+
     /// The row while `contacts.find` runs.
     public static func findingLine(_ words: String) -> String { "finding \(ClaudeRequestBuilder.screenText(words, limit: 40))…" }
 

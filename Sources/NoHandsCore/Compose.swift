@@ -39,9 +39,10 @@ public enum ComposeContract {
         """
 
     /// The writer's call. The thread is cut to its last `maxTurns` messages; each line is `speaker: text` on one line.
+    /// The recipient is a contact's name, which anyone who shares a card can choose: it is screen text (H1).
     public static func prompt(request: String, recipient: String, thread: [ThreadTurn], maxTurns: Int = 12) -> ModelPrompt {
         ModelPrompt(system: system, user: """
-            Recipient: \(oneLine(recipient))
+            Recipient: \(PromptData.escape(ClaudeRequestBuilder.screenText(recipient), tag: "thread"))
             Request: \(oneLine(request))
             \(PromptData.wrap(threadText(thread.suffix(maxTurns)), tag: "thread"))
             """, schema: RewriteRequestBuilder.schema, maxTokens: 1024)
@@ -131,11 +132,17 @@ public enum ComposeChecks {
         return out
     }
 
-    /// Why a written message must not go out without the user saying so (L3): it is empty, or it starts with the
-    /// user's instruction ("Tell Emily that…"), which would be sent as written. Nil when it may count down.
-    public static func unsendable(_ text: String, recipient: String) -> String? {
+    /// Why a written message must not go out without the user saying so (L3): it is empty, it starts with the
+    /// user's instruction ("Tell Emily that…"), which would be sent as written, or (H1) it carries a link, an email
+    /// address or a phone number that `said`, the user's request, does not: a thread can plant one, so the card then
+    /// waits for "send it". Nil when it may count down.
+    public static func unsendable(_ text: String, recipient: String, said: String? = nil) -> String? {
         if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "empty" }
-        return leakedCue(text, recipient: recipient).map { "starts with the instruction \"\($0)\"" }
+        if let cue = leakedCue(text, recipient: recipient) { return "starts with the instruction \"\(cue)\"" }
+        if let said, let item = UserWords.foreign(in: text, said: said).first {
+            return "carries \(ClaudeRequestBuilder.screenText(item, limit: 60)), which you did not say"
+        }
+        return nil
     }
 
     /// The instruction the message starts with, if any: the words the user said to NoHands rather than to the recipient.

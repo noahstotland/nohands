@@ -253,12 +253,28 @@ enum ThreadText {
             || $0.range(of: #"^\d{1,4}(st|nd|rd|th)?$"#, options: .regularExpression) != nil }
     }
 
-    /// "Emily Benchley <emily@example.com>" is "Emily Benchley"; a bare address stays.
+    /// "Emily Benchley <emily@example.com>" is "Emily Benchley"; a bare address stays. Never the user's own label
+    /// (`someoneElse`): the From name is the sender's to choose.
     static func senderName(_ s: String) -> String {
         var t = s.trimmingCharacters(in: .whitespaces)
         if let open = t.firstIndex(of: "<"), t.hasSuffix(">"), open > t.startIndex {
             t = String(t[..<open]).trimmingCharacters(in: .whitespaces)
         }
-        return t.trimmingCharacters(in: CharacterSet(charactersIn: "\"' "))
+        return someoneElse(t.trimmingCharacters(in: CharacterSet(charactersIn: "\"' ")))
+    }
+
+    /// Words a prompt reads as the user, or as no one: `me` is the user's own message in the writer and answer
+    /// prompts.
+    static let ownLabels: Set<String> = [SkillTurn.me, "you", "myself", "user", "i", SkillTurn.unknownSpeaker]
+
+    /// A name the app shows for another person (a Mail From name, a Slack display name, a Messages sender), kept from
+    /// passing for the user (H1): one that reads as `me`, "you", "user" or "unknown sender" once case, width and
+    /// punctuation are gone, or starts with "me" or "your" as a word, gets " (sender's name)" after it.
+    static func someoneElse(_ name: String) -> String {
+        let words = name.precomposedStringWithCompatibilityMapping.lowercased()
+            .split(whereSeparator: { !($0.isLetter || $0.isNumber) }).map(String.init)
+        guard let first = words.first else { return name }
+        let spoofs = ownLabels.contains(words.joined(separator: " ")) || ["me", "your", "user"].contains(first)
+        return spoofs ? name + " (sender's name)" : name
     }
 }
