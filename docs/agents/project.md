@@ -93,11 +93,11 @@ Skills and the Chief of Staff restate these in every child task.
 
 Extra security-review checks on top of OWASP and "no secrets in repo".
 
-- Transcripts and typed text are private: logged with the unified log's private marker and never sent anywhere except the configured intent backend.
+- Transcripts and typed text are private: logged with the unified log's private marker and never sent anywhere except the configured intent backend. So is what skills read (threads, mail, contacts, calendar, page and clipboard text), and a contact's phone number or address never goes to any model.
 - The config file may hold an API key: it is read with a permissions warning and never written back with the key in plain text to a new location.
 - The Ollama URL is validated to loopback over `http` only; any change to `ollamaURL` handling keeps that check.
 - Model output is untrusted: actions from Claude or the local model go through the intent schema and the task guards before anything is typed, clicked or opened. No new action type bypasses the decoder or the guards.
-- Synthesized keyboard and mouse events only act on the frontmost app the user targeted. Never add anything that observes other apps' keystrokes or mouse input (an event tap, a global event monitor, anything that needs Input Monitoring). One registered hotkey is allowed (decision D7): the command bar's, through Carbon `RegisterEventHotKey`, which hands NoHands that one combination and no other keystroke. Skills may act on apps that are not in front (AppleScript, EventKit): each declares a consequence class, runs only through `SkillRunner` behind `SkillGuard`, and needs its own macOS grant (Automation for each app it scripts).
+- Synthesized keyboard and mouse events only act on the frontmost app the user targeted. Never add anything that observes other apps' keystrokes or mouse input (an event tap, a global event monitor, anything that needs Input Monitoring). One registered hotkey is allowed (decision D7): the command bar's, through Carbon `RegisterEventHotKey`, which hands NoHands that one combination and no other keystroke. Skills may act on apps that are not in front (AppleScript, EventKit; decision D3): each declares a consequence class, runs only through `SkillRunner` behind `SkillGuard`, and declares the macOS grant for what it touches (Automation for each app it scripts, Contacts, Calendars, Reminders, Full Disk Access for `chat.db`), which `SkillRunner` checks before it runs and asks for only at first use. Values reach AppleScript only as `osascript` arguments, never spliced into script source.
 
 ## Docs
 

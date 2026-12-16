@@ -30,7 +30,7 @@ The rest of this page is for building from source.
 
 - Apple Silicon Mac, macOS 14 or later
 - Xcode 16 / Swift 6 toolchain
-- Microphone and Accessibility permissions (plus Screen Recording for task screenshots with Claude, `taskScreenshots`, or `visionFallback`)
+- Microphone and Accessibility permissions (plus Screen Recording for task screenshots with Claude; the other permissions are asked for when a request first needs them, see [Privacy](docs/privacy.md#permissions))
 - Optional, for natural-language commands: an Anthropic API key, or a local model through [Ollama](https://ollama.com) (no key; a 2 to 8 GB download chosen by RAM, about 2 to 11 GB of memory while loaded)
 
 ## Build and first run
@@ -43,12 +43,16 @@ The first time, it asks whether to set up Ollama and the local model for natural
 
 Build from an up-to-date `main`. The first build downloads and compiles [FluidAudio](https://github.com/FluidInference/FluidAudio), and the speech models download on first use. NoHands is a menu-bar app with no Dock icon. The menu bar shows the mode: `Listening` (for commands), `Dictating`, `Asleep`, or `Paused`.
 
-A fresh install opens the **Setup Assistant** (also under **Setup Assistant…** in the menu). It asks for each permission below with an explanation, sets up Claude or the local model, and starts listening when you click **Start Using NoHands**. Without it:
+A fresh install opens the **Setup Assistant** (also under **Setup Assistant…** in the menu). It asks for the first three permissions below with an explanation, sets up Claude or the local model, and starts listening when you click **Start Using NoHands**. Without it:
 
 1. **Microphone:** macOS asks at start. If you say no, the menu shows "Microphone denied" with an item that opens Settings.
 2. **Accessibility:** enable NoHands under System Settings > Privacy & Security > Accessibility. A red "Grant Accessibility…" item shows until you do.
 3. **Screen Recording** (optional): for task screenshots with Claude (`taskScreenshots`, on by default) or `visionFallback`. A red "Grant Screen Recording…" item opens the setting.
-4. **Automation** (optional): macOS asks the first time you say a dark-mode phrase (`dark mode`, `light mode` or `toggle dark mode`), to let NoHands control System Events. Allow it and say the phrase again.
+4. **Automation** (optional): macOS asks once per app, the first time a request needs it: System Events for a dark-mode phrase, Messages to send a text, Mail to search or draft, Notes to add a note. Allow it and say the request again.
+5. **Contacts, Calendars, Reminders** (optional): macOS asks the first time a request names a person, or reads or changes your calendar or reminders.
+6. **Full Disk Access** (optional): only with `messagesDatabase` on, to read Messages threads from the Messages database. Turn it on yourself in System Settings > Privacy & Security.
+
+Each permission, what needs it and what happens without it: [Privacy](docs/privacy.md#permissions).
 
 NoHands starts listening once Microphone and Accessibility are granted. Every ad-hoc rebuild is a new app to macOS, so you grant them again each time (`tccutil reset AppleEvents dev.nohands.app` clears the Automation one); [Using NoHands](docs/using-nohands.md) shows how to sign with a stable identity to avoid that. It also covers the on-screen panels, Start at Login and logs.
 
@@ -85,8 +89,9 @@ Optional file `~/.config/nohands/config.json`. Every key may be omitted, and cha
 ## Privacy
 
 - Audio never leaves your machine.
-- Only commands the grammar can't match go to Claude (or the local model, which stays on your Mac), as text. The rewrite commands (`make that shorter`, `fix the grammar`) also send the text you selected, and, with Claude, each task step sends a screenshot of the focused window (`"taskScreenshots": false` turns it off; see [Privacy](docs/privacy.md)).
-- Without an API key nothing is sent off the Mac. The local backend talks only to Ollama on `127.0.0.1`.
+- Only commands the grammar can't match go to a model, as text: the local model through Ollama on `127.0.0.1`, or Claude. With `intentBackend` `auto` (the default) requests go to the local model first, and to Claude only what it cannot do, and only with a key. `local` never uses Claude.
+- What goes to Claude depends on the request: your words, the screen on each task step (the element list and, with `taskScreenshots` on, a picture), and what a skill read (a thread, mail, calendar lines, contact names but never their numbers or addresses). `privateCompose` keeps what skills read on the Mac.
+- Without an API key nothing is sent off the Mac except pack downloads and the first model downloads.
 - Finished tasks are remembered as routes (your goal, the site and the names of what was clicked; typed text and answers are cut from the saved steps; a route that can replay without the model also keeps the window titles, element titles and web addresses it checked, see [Privacy](docs/privacy.md)) in `~/.config/nohands/routes.json`, mode 600 on this Mac; say "forget all routes" to clear it.
 - Packs use the network when an app with no pack comes to the front (NoHands looks for its pack in the registry and installs it; `"autoPacks": false` turns this off), and when you open Packs > Browse…, check for pack updates or run `nohands-cli pack search`, `install` or `update`. The request carries only the registry's or pack's address and fixed headers, the registry host sees your IP address and which pack you downloaded, and installed packs work with the network off.
 - There is no wake-word model. Until you enroll your voice (**Enroll My Voice…** in the menu, or `nohands-cli enroll`), other people or loud playback can be acted on. Once you enroll, other voices are ignored except `stop`. It is a filter, not a lock: a similar voice or a recording can pass, and speech is let through while the speaker model loads or if it fails. The voice print (numbers only) never leaves the Mac. Say "go to sleep" before leaving the desk or during calls.
