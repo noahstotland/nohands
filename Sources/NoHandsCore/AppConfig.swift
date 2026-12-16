@@ -23,6 +23,8 @@ public struct AppConfig: Codable, Equatable, Sendable {
     public var agentFastMode: Bool = false
     public var maxAgentSteps: Int = AgentSettings.defaultMaxSteps
     public var agentTaskTokenCap: Int = AgentSettings.defaultTaskTokenCap
+    /// The agent harness offers Claude's computer-use toolset (plan V6). Off for a comparison run without it.
+    public var agentPixelTools: Bool = true
     /// Set only by `load`: a line for each agent value that fell back. Not part of the file format.
     public private(set) var agentNotes: [String] = []
     /// Today's Claude spend cap in dollars (plan H2); nil is off. `load` turns 0, a negative or a non-number off.
@@ -216,7 +218,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case anthropicAPIKey, intentModel, intentEffort, claudeDailyCapUSD, agentModel, agentEffort, agentFastMode, maxAgentSteps, agentTaskTokenCap, asrModelVersion, silenceMs, earlySilenceMs, mergeWindowMs, mergeWindowUnfinishedMs, mergeWindowCompleteMs
+        case anthropicAPIKey, intentModel, intentEffort, claudeDailyCapUSD, agentModel, agentEffort, agentFastMode, maxAgentSteps, agentTaskTokenCap, agentPixelTools, asrModelVersion, silenceMs, earlySilenceMs, mergeWindowMs, mergeWindowUnfinishedMs, mergeWindowCompleteMs
         case gridColumns, gridRows, moveStepPx, scrollStepLines, pointerGlideMs, labelSize, overlayOpacity, stopOnUserInput, takeoverPauseSeconds, earlyStart, speculativeStart
         case intentBackend, localModel, ollamaURL
         case maxTaskSteps, maxMediaTaskSteps, llmDeadlineMs, settleMs, settleQuietMs, maxObservedElements
@@ -244,6 +246,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         d.agentFastMode = (try? c.decodeIfPresent(Bool.self, forKey: .agentFastMode)) ?? d.agentFastMode
         d.maxAgentSteps = (try? c.decodeIfPresent(Int.self, forKey: .maxAgentSteps)) ?? d.maxAgentSteps
         d.agentTaskTokenCap = (try? c.decodeIfPresent(Int.self, forKey: .agentTaskTokenCap)) ?? d.agentTaskTokenCap
+        d.agentPixelTools = (try? c.decodeIfPresent(Bool.self, forKey: .agentPixelTools)) ?? d.agentPixelTools
         d.asrModelVersion = try c.decodeIfPresent(String.self, forKey: .asrModelVersion) ?? d.asrModelVersion
         d.intentEffort = try c.decodeIfPresent(String.self, forKey: .intentEffort) ?? d.intentEffort
         d.silenceMs = try c.decodeIfPresent(Int.self, forKey: .silenceMs) ?? d.silenceMs
@@ -427,7 +430,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
     /// The agent harness's checked model and budget (plan A3).
     public var agentSettings: AgentSettings {
         AgentSettings(model: agentModel, effort: agentEffort, fastMode: agentFastMode, maxSteps: maxAgentSteps,
-                      taskTokenCap: agentTaskTokenCap)
+                      taskTokenCap: agentTaskTokenCap, pixelTools: agentPixelTools)
     }
 
     public var attentionGate: AttentionGate { AttentionGate(configured: attentionWord) }

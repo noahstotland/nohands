@@ -22,11 +22,15 @@ public protocol ScreenshotProviding: Sendable {
     func capture(badges: [Int: UIElementInfo], maxSide: CGFloat) async -> ScreenshotResult
     /// True while secure input is on (a password prompt has the keyboard): no picture may be taken (NH-206).
     func secureInputActive() -> Bool
+    /// A fresh picture of `region` (global points) at `size` pixels, for the agent's `zoom` (plan V6). NoHands' own
+    /// windows are left out, as in the live frames.
+    func capture(region: CGRect, size: CGSize) async -> ScreenshotResult
 }
 
 extension ScreenshotProviding {
     public func capture(badges: [Int: UIElementInfo], maxSide: CGFloat) async -> ScreenshotResult { await capture(badges: badges) }
     public func secureInputActive() -> Bool { false }
+    public func capture(region: CGRect, size: CGSize) async -> ScreenshotResult { .failed }
 }
 
 /// ScreenCaptureKit capture of the frontmost app's focused window. Every ScreenCaptureKit call is made inside
@@ -75,6 +79,31 @@ public struct WindowScreenshotter: ScreenshotProviding {
             let shot = StepScreenshot(jpeg: Data(), imageSize: actual, windowFrame: window.frame, app: appName)
             guard let jpeg = Self.encode(image, badges: badges, shot: shot) else { return .failed }
             return .image(StepScreenshot(jpeg: jpeg, imageSize: actual, windowFrame: window.frame, app: appName))
+        } catch {
+            return .failed
+        }
+    }
+
+    public func capture(region: CGRect, size: CGSize) async -> ScreenshotResult {
+        guard !secureInputActive() else { return .failed }
+        guard Permissions.screenRecordingGranted() else { return .notGranted }
+        do {
+            let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+            let centre = CGPoint(x: region.midX, y: region.midY)
+            guard let display = content.displays.first(where: { $0.frame.contains(centre) }) else { return .failed }
+            let own = content.applications.filter { $0.processID == ProcessInfo.processInfo.processIdentifier }
+            let filter = SCContentFilter(display: display, excludingApplications: own, exceptingWindows: [])
+            let config = SCStreamConfiguration()
+            // In the display's own points, from its top-left corner.
+            config.sourceRect = region.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
+            config.width = Int(size.width)
+            config.height = Int(size.height)
+            config.showsCursor = false
+            let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+            let actual = CGSize(width: image.width, height: image.height)
+            let shot = StepScreenshot(jpeg: Data(), imageSize: actual, windowFrame: region, app: "")
+            guard let jpeg = Self.encode(image, badges: [:], shot: shot) else { return .failed }
+            return .image(StepScreenshot(jpeg: jpeg, imageSize: actual, windowFrame: region, app: ""))
         } catch {
             return .failed
         }

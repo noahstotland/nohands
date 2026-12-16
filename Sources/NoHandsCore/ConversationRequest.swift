@@ -35,23 +35,38 @@ public struct ConversationRequestBuilder: Sendable {
     public let speed: String?
     /// `classic` sends today's prompt and tools exactly; `agent` the agent harness's (plan A1).
     public let agent: AgentHarness
+    /// The computer-use toolset (plan V6), offered with the agent harness only; off leaves its request as before.
+    public let pixels: Bool
 
-    public init(model: String, effort: String, harness: HarnessKind, speed: String? = nil, agent: AgentHarness = .classic) {
+    public init(model: String, effort: String, harness: HarnessKind, speed: String? = nil, agent: AgentHarness = .classic,
+                pixels: Bool = false) {
         self.model = model; self.effort = effort; self.harness = harness; self.speed = speed; self.agent = agent
+        self.pixels = agent == .agent && pixels
     }
 
     /// The cached system text: one stable string per harness and `HarnessKind`, nothing per request in it.
     /// Seam: a different backend driving this loop would bring its own system text and tools here.
     public var systemText: String {
-        agent == .agent ? AgentPrompt.system(for: harness) : ConversationPrompt.system(for: harness)
+        agent == .agent ? AgentPrompt.system(for: harness) + (pixels ? "\n\n" + AgentPrompt.pixels : "")
+            : ConversationPrompt.system(for: harness)
     }
 
     /// The harness's fixed tool list (plan A2): the classic five, or the agent's typed tools. Seam: where a tool is added.
-    public var tools: OrderedJSON { agent == .agent ? AgentTools.definitions : ConversationTools.definitions }
+    public var tools: OrderedJSON {
+        guard agent == .agent else { return ConversationTools.definitions }
+        guard pixels, case .array(let defined) = AgentTools.definitions else { return AgentTools.definitions }
+        return .array(defined + [PixelTools.definition])
+    }
 
     /// How this harness reads a tool call: the classic `ConversationCall.decode`, or `AgentTools.decode`.
+    /// A toolset member call goes to `PixelTools.decode` only when the toolset was offered: dispatch is on the pair
+    /// (toolset, name), since the agent's own `scroll` and `wait` share a member's name.
     public func decode(_ call: ToolCall) -> ConversationCall {
-        agent == .agent ? AgentTools.decode(name: call.name, input: call.input) : ConversationCall.decode(name: call.name, input: call.input)
+        if let set = call.toolset {
+            guard pixels, set == PixelTools.toolsetName else { return .rejected("tool not offered") }
+            return PixelTools.decode(name: call.name, input: call.input)
+        }
+        return agent == .agent ? AgentTools.decode(name: call.name, input: call.input) : ConversationCall.decode(name: call.name, input: call.input)
     }
 
     /// The note after a reply that called no tool, naming this harness's tools.
@@ -59,7 +74,8 @@ public struct ConversationRequestBuilder: Sendable {
 
     /// The agent harness's request (plans A1, A3): its prompt, its model, its effort (always sent) and fast mode when on.
     public init(agent: AgentSettings, harness: HarnessKind) {
-        self.init(model: agent.model, effort: agent.effort, harness: harness, speed: agent.speed, agent: .agent)
+        self.init(model: agent.model, effort: agent.effort, harness: harness, speed: agent.speed, agent: .agent,
+                  pixels: agent.pixelTools)
     }
 
     /// `speed` as a body field, or nothing. A speed change invalidates the prompt cache, so the warm-up sends it too.
@@ -117,9 +133,15 @@ public struct ToolResult: Equatable, Sendable {
     /// What the call read, as data after `text` (the agent harness only; the classic loop sends readings as `Read:`
     /// lines on the next screen, and leaves this empty).
     public var data: [CallData]
+    /// The client toolset of the call this answers (plan V6): echoed as `toolset_name`, which the API requires.
+    public var toolset: String?
+    /// A JPEG the result carries (a `zoom`'s closer look, plan V6).
+    public var image: Data?
 
-    public init(id: String, text: String, isError: Bool = false, answer: String? = nil, data: [CallData] = []) {
+    public init(id: String, text: String, isError: Bool = false, answer: String? = nil, data: [CallData] = [],
+                toolset: String? = nil, image: Data? = nil) {
         self.id = id; self.text = text; self.isError = isError; self.answer = answer; self.data = data
+        self.toolset = toolset; self.image = image
     }
 
     public static let notRun = "not run: an earlier call in this turn failed or ended the turn"
@@ -199,8 +221,13 @@ public enum ConversationTurns {
         var content = ClaudeRequestBuilder.screenText(r.text, limit: 400)
         for d in r.data { content += "\n" + d.text }
         if let answer = r.answer { content += " User answered: " + ClaudeRequestBuilder.sanitize(answer, limit: 200) }
-        var pairs: [(String, OrderedJSON)] = [("type", .string("tool_result")), ("tool_use_id", .string(r.id)),
-                                              ("content", .string(content))]
+        var pairs: [(String, OrderedJSON)] = [("type", .string("tool_result")), ("tool_use_id", .string(r.id))]
+        if let set = r.toolset { pairs.append(("toolset_name", .string(set))) }
+        if let jpeg = r.image {
+            pairs.append(("content", .array([text(content), jpegBlock(jpeg)])))
+        } else {
+            pairs.append(("content", .string(content)))
+        }
         if r.isError { pairs.append(("is_error", .bool(true))) }
         return .object(pairs)
     }
@@ -209,9 +236,13 @@ public enum ConversationTurns {
 
     static func image(_ vision: VisionInput?) -> [OrderedJSON] {
         guard case .image(let shot)? = vision else { return [] }
-        return [.object([("type", .string("image")), ("source", .object([
+        return [jpegBlock(shot.jpeg)]
+    }
+
+    static func jpegBlock(_ jpeg: Data) -> OrderedJSON {
+        .object([("type", .string("image")), ("source", .object([
             ("type", .string("base64")), ("media_type", .string("image/jpeg")),
-            ("data", .string(shot.jpeg.base64EncodedString())),
-        ]))])]
+            ("data", .string(jpeg.base64EncodedString())),
+        ]))])
     }
 }

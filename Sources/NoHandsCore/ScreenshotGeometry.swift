@@ -89,6 +89,16 @@ public enum ScreenshotGeometry {
             && abs(a.width - b.width) <= windowTolerance && abs(a.height - b.height) <= windowTolerance
     }
 
+    /// Whether a point in `shot` still means the same place on screen. A window picture: the same app is in front
+    /// and its window has the same frame. A whole-display turn frame (V2): the display it shows is still there with
+    /// the same frame (`displays`, global points); the window in front is not the photographed rectangle, so it is
+    /// not compared (the point-click guard judges what lies under the point).
+    public static func stillShown(_ shot: StepScreenshot, frontApp: String, frontFrame: CGRect?, displays: [CGRect]) -> Bool {
+        if shot.wholeDisplay { return displays.contains { sameFrame($0, shot.windowFrame) } }
+        guard frontApp == shot.app, let frontFrame else { return false }
+        return sameFrame(frontFrame, shot.windowFrame)
+    }
+
     /// True when any action holds a `.point` (click, move_cursor, or either end of a drag).
     public static func holdsPoint(_ actions: [Action]) -> Bool { actions.contains { !points(in: $0).isEmpty } }
 

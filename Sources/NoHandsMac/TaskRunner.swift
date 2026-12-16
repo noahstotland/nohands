@@ -91,8 +91,12 @@ public enum TaskOutcome: Equatable, Sendable {
 
     /// The conversation request for the task's harness: the agent settings when set, else the classic keys.
     func conversationBuilder(harness kind: HarnessKind) -> ConversationRequestBuilder {
-        agent.map { ConversationRequestBuilder(agent: $0, harness: kind) }
-            ?? ConversationRequestBuilder(model: config.intentModel, effort: config.intentEffort, harness: kind)
+        agent.map { settings in
+            // Pixel tools point at the turn's picture: with task screenshots off there is none, so none are offered.
+            var settings = settings
+            if conversationShots == nil { settings.pixelTools = false }
+            return ConversationRequestBuilder(agent: settings, harness: kind)
+        } ?? ConversationRequestBuilder(model: config.intentModel, effort: config.intentEffort, harness: kind)
     }
     /// Saved routes (NH-46); nil (the CLI, most tests) means no task is hinted with a route or saves one.
     let routes: (any RouteStoring)?
@@ -740,7 +744,8 @@ public enum TaskOutcome: Equatable, Sendable {
             case .refused(let why): pointFailure = why
             case .mapped(let mapped):
                 let front = observer.frontWindow()
-                if front.app == shot.app, let frame = front.frame, ScreenshotGeometry.sameFrame(frame, shot.windowFrame) {
+                let displays = shot.wholeDisplay ? LiveFrameEncoder.displays().map(\.frame) : []
+                if ScreenshotGeometry.stillShown(shot, frontApp: front.app, frontFrame: front.frame, displays: displays) {
                     actions = mapped
                 } else {
                     pointFailure = ActionExecutor.elementChanged

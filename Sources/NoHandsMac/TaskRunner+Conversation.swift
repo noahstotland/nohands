@@ -26,7 +26,7 @@ import NoHandsCore
 
     var order: [String] = []
     var results: [String: ToolResult] = [:]
-    var held: [(id: String, action: Action, expect: ExpectedOutcome?)] = []
+    var held: [(id: String, actions: [Action], expect: ExpectedOutcome?)] = []
     var ran: [Action] = []
     var targets: [Int: TargetName] = [:]
     var failure: String?
@@ -84,7 +84,7 @@ import NoHandsCore
 
     /// Every call's result, in call order; a call never answered (the stream broke) is not run.
     func toolResults(calls: [ToolCall]) -> [ToolResult] {
-        calls.map { results[$0.id] ?? ToolResult(id: $0.id, text: ToolResult.notRun, isError: true) }
+        calls.map { (results[$0.id] ?? ToolResult(id: $0.id, text: ToolResult.notRun, isError: true)).answering($0) }
     }
 }
 
@@ -285,7 +285,7 @@ extension TaskRunner {
             var confirms = false
             var heldSkipped = false   // a takeover kept the held acts from running: the done or question after them does not stand
             if let confirming {
-                let acts = TypedAddressGuard.rewrite(turn.held.map(\.action), goal: goal)
+                let acts = TypedAddressGuard.rewrite(turn.held.flatMap(\.actions), goal: goal)
                 if case .done? = turn.terminal, !acts.isEmpty, acts == confirming.actions,
                    Self.sameLabels(acts, old: confirming.labels, fresh: labels, overlay: overlay.state) {
                     for h in turn.held { turn.answer(h.id, "not run again: it already ran on the step that said done") }
@@ -302,7 +302,7 @@ extension TaskRunner {
                             heldSkipped = heldSkipped || pauseRequested
                             turn.answer(h.id, ToolResult.notRun, error: true); continue
                         }
-                        await runAct(h.id, h.action, h.expect, turn: turn, goal: goal, mode: mode)
+                        await runAct(h.id, h.actions, h.expect, turn: turn, goal: goal, mode: mode)
                     }
                 }
             }
@@ -580,17 +580,48 @@ extension TaskRunner {
         case .act(let action, let expect):
             turn.valid += 1
             if action == .ignore { turn.terminal = .ignore; turn.stopped = true; turn.answer(call.id, "ignored"); return }
-            if turn.holding { turn.held.append((call.id, action, expect)); return }
-            await runAct(call.id, action, expect, turn: turn, goal: goal, mode: mode)
+            if turn.holding { turn.held.append((call.id, [action], expect)); return }
+            await runAct(call.id, [action], expect, turn: turn, goal: goal, mode: mode)
+        case .actions(let actions):
+            turn.valid += 1
+            if turn.holding { turn.held.append((call.id, actions, nil)); return }
+            await runAct(call.id, actions, nil, turn: turn, goal: goal, mode: mode)
+        case .zoom(let region):
+            turn.valid += 1
+            await runZoom(call.id, region, turn: turn)
+        }
+    }
+
+    /// A `zoom` (plan V6): the region of the turn's frame captured again at the display's own pixels, returned as the
+    /// call's image. It reads the screen and changes nothing; secure input and a focused password field withhold it
+    /// as they withhold every picture.
+    private func runZoom(_ id: String, _ region: CGRect, turn: ConversationTurn) async {
+        guard case .image(let shot)? = turn.picture else { turn.fail(id, "FAILED: \(ScreenshotGeometry.needsPictureReason)"); return }
+        guard let provider = conversationShots else { turn.fail(id, "FAILED: screen capture is off"); return }
+        if let why = ConversationPicture.withheld(observation: turn.observation, secureInput: provider.secureInputActive()),
+           why != ConversationPicture.surfaceOpen {
+            turn.fail(id, "FAILED: \(why)"); return
+        }
+        switch PixelTools.zoom(region, shot: shot, displays: LiveFrameEncoder.displays()) {
+        case .failure(let refusal): turn.fail(id, "FAILED: \(refusal.reason)")
+        case .success(let plan):
+            switch await provider.capture(region: plan.screenRect, size: plan.imageSize) {
+            case .image(let closer):
+                let w = Int(closer.imageSize.width), h = Int(closer.imageSize.height)
+                turn.results[id] = ToolResult(id: id, text: "zoomed: \(w)x\(h) pixels; coordinates stay in the full picture's pixels",
+                                              image: closer.jpeg)
+            case .notGranted: turn.fail(id, "FAILED: screen recording not granted")
+            case .failed: turn.fail(id, "FAILED: screen capture failed")
+            }
         }
     }
 
     /// One `act` call through the shared guards and executor, then its expectation on the fresh screen.
-    private func runAct(_ id: String, _ action: Action, _ expect: ExpectedOutcome?, turn: ConversationTurn,
+    private func runAct(_ id: String, _ called: [Action], _ expect: ExpectedOutcome?, turn: ConversationTurn,
                         goal: String, mode: Mode) async {
         // The turn's earlier calls count, as a classic step's earlier actions do: a bare Return right after an address
         // the guard opened instead of typing is dropped.
-        let actions = turn.addresses.rewrite(action, goal: goal)
+        let actions = called.flatMap { turn.addresses.rewrite($0, goal: goal) }
         if actions.isEmpty { turn.answer(id, Self.droppedReturn); return }
         // A number that went away from the agent harness's list is refused, never resolved to what holds its place.
         if let why = turn.listing?.refusal(for: actions, overlay: overlay.state) { turn.fail(id, "FAILED: \(why)"); return }
