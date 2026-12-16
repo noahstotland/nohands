@@ -299,7 +299,7 @@ import NoHandsCore
     /// A question waits for the user's spoken answer.
     private var awaitingAnswer: Bool {
         writerAnswer.isWaiting || confirming || executor.draftCard.isOpen
-            || runner.map { $0.awaitedAnswer == .question || $0.awaitedAnswer == .confirm } == true
+            || runner.map { [.question, .confirm, .teach].contains($0.awaitedAnswer) } == true
     }
 
     /// Never in dictation (the words would be typed), sleep or while paused. Logged by kind and length; the words only
@@ -1227,9 +1227,9 @@ import NoHandsCore
             overlay.report(job.id, text: job.transcript, status: .done(job.transcript))
             PipelineLog.utterance(trace: job.trace, transcript: job.transcript, outcome: "answer", detail: "answer")
             endConfirmWait(yes ? .yes : .no)
-        } else if let runner, runner.awaitedAnswer == .question {
-            // A question the model asked: stray speech is dropped and the question keeps waiting; an addressed
-            // utterance is the answer, without the attention word.
+        } else if let runner, runner.awaitedAnswer == .question || runner.awaitedAnswer == .teach {
+            // A question the model asked, or a teach step waiting (next, skip, do it for me): stray speech is dropped
+            // and the wait goes on; an addressed utterance is the answer, without the attention word.
             if isUnaddressed(job.transcript) {
                 if job.shown { overlay.report(job.id, text: job.transcript, status: .ignored("")) }
                 PipelineLog.utterance(trace: job.trace, transcript: job.transcript, outcome: "ignore(not addressed)", detail: "ignore(not addressed)")
@@ -2037,7 +2037,7 @@ import NoHandsCore
         if case .addressed(let rest) = attention.check(text) { said = rest }
         // A route compiled from a task finished before, on Claude or locally, replays here with no model (plan L9).
         // Only now, after the end of speech: a speculative start (P1) runs the router call alone, never a replay.
-        if pending.misread == nil, let runner {
+        if pending.misread == nil, TeachRequest.topic(said) == nil, let runner {
             switch await replayRoute(pending, goal: said, runner: runner) {
             case .ended: return nil
             // It stopped short and acted: a hand-off from here must not replay the same route again.
@@ -2050,6 +2050,14 @@ import NoHandsCore
             }
         }
         let began = Date(), clock = ContinuousClock.now
+        // A teach request (plan U2) is shown, never done: the router only acts, so it goes to Claude's agent or gets a
+        // line, and no local step runs.
+        if TeachRequest.topic(said) != nil {
+            if let status = await nothingLocalCanDo(pending, config: config) {
+                finishRouted(pending, status: status, kind: "teach", began: began, clock: clock)
+            }
+            return nil
+        }
         overlay.report(id, text: text, status: .running(PipelineText.routing))
         var request = RouterRequest(say: said, app: ax.frontmostAppName() ?? "Finder",
                                     grammar: mergeGrammar.withLock { $0 }, frontmost: frontmostBundleID())
