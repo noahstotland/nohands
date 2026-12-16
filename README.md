@@ -1,115 +1,121 @@
-<img src="assets/icon.svg" width="64" height="64" alt="NoHands logo">
+<p align="center">
+  <img src="assets/icon.svg" width="96" height="96" alt="NoHands logo">
+</p>
 
-# NoHands
+<h1 align="center">NoHands</h1>
 
-Control your Mac with your voice and nothing else. Dictate into any app, press shortcuts, move and click the mouse, and ask for things in your own words: send a message NoHands writes for you, answer a question about a thread or a page, add a reminder. Speech recognition runs on-device, so ordinary commands never touch the network.
+<p align="center"><b>Say it. Your Mac does it.</b><br>
+A free, open-source app that runs your Mac by voice.</p>
 
-Status: early software, run and measured on an Apple Silicon Mac against real apps. Open-ended tasks need Claude; the local model handles requests one of NoHands' skills covers.
+<p align="center">
+  <a href="https://github.com/noahstotland/nohands/releases/latest/download/NoHands.dmg"><img src="https://img.shields.io/badge/Download_for_Mac-NoHands.dmg-047857?style=for-the-badge&logo=apple&logoColor=white" alt="Download NoHands for Mac"></a>
+</p>
 
-## How it works
+<p align="center">
+  <a href="https://noahstotland.github.io/nohands/">Website</a> ·
+  <a href="docs/installing.md">Install guide</a> ·
+  <a href="docs/voice-commands.md">Voice commands</a> ·
+  <a href="docs/privacy.md">Privacy</a>
+</p>
 
-```
-mic → Silero VAD → Parakeet speech recognition (on-device)
-    → mode machine ─┬─ dictation  → formatter → type text
-                    ├─ command    → fast grammar (no network) → actions
-                    │                └ unmatched → Claude: task over the screen → actions
-                    │                            local model: one skill, a command, text to write, or "can't" 
-                    └─ sleep      → only "wake up" is honored
-    → executor: keyboard/mouse events, accessibility lookups, grid and label overlays
-```
+NoHands listens for your voice and does what you say: it opens apps, types what you dictate, clicks anything on screen, and takes requests in your own words, such as "tell Sam I'm running late" or "what's on my calendar tomorrow". Speech is recognised on your Mac, so your audio never leaves it.
 
-It also takes typed requests: ⌃⌥⌘Space opens a one-line command bar, and what you type runs exactly as the same words spoken. A deterministic grammar matches common commands in under a millisecond. With Claude, anything it does not understand runs as a task: the model looks at the frontmost app, picks a step, and repeats until done. With the local model it is one request: the model picks a skill (send a message, read a thread, add an event, open a site…) and code runs it, or it says it can't ([Tasks](docs/tasks.md)). Saying "stop" always halts the task. "show numbers" labels clickable elements and "grid" overlays a numbered grid, so you can click anything by number.
+It needs a Mac with Apple silicon (M1 or later) and macOS 14 or later. It is early software; see [What to expect](#what-to-expect).
 
-## Download
+## Install
 
-Not a developer? Download the disk image from the [latest release](https://github.com/noahstotland/nohands/releases/latest), drag NoHands into Applications and open it. A Setup Assistant walks you through permissions and the optional AI model, with no Terminal needed. Step by step: [Install NoHands](docs/installing.md).
+1. **[Download NoHands.dmg](https://github.com/noahstotland/nohands/releases/latest/download/NoHands.dmg)** and open it.
+2. Drag **NoHands** onto the **Applications** folder.
+3. Open NoHands from Applications. The Setup Assistant asks for the Microphone and Accessibility, offers to set up a model, and starts listening. It takes about two minutes, plus the model download if you choose one.
 
-The rest of this page is for building from source.
+Then say "open Safari".
 
-## Requirements
+**macOS blocks the first open.** NoHands is not notarized by Apple yet, so macOS says it can't check the app. Click **Done**, open **System Settings > Privacy & Security**, scroll to the message about NoHands, click **Open Anyway**, enter your password, then click **Open Anyway** again. You only do this once. The longer version, and how to uninstall, is in the [install guide](docs/installing.md).
 
-- Apple Silicon Mac, macOS 14 or later
-- Xcode 16 / Swift 6 toolchain
-- Microphone and Accessibility permissions (plus Screen Recording for task screenshots with Claude; the other permissions are asked for when a request first needs them, see [Privacy](docs/privacy.md#permissions))
-- Optional, for natural-language commands: an Anthropic API key, or a local model through [Ollama](https://ollama.com) (no key; a 2 to 8 GB download chosen by RAM, about 2 to 11 GB of memory while loaded)
+## What you can say
 
-## Build and first run
+| To do this | Say | Needs a model |
+|---|---|---|
+| Open apps and sites | `open safari`, `go to youtube.com`, `search for flights to lisbon` | No |
+| Use windows and tabs | `new tab`, `close tab`, `left half`, `next window`, `full screen` | No |
+| Press keys and shortcuts | `press command shift s`, `copy`, `paste`, `undo`, `enter` | No |
+| Click anything | `show numbers`, then `click 12`; `click save`; `grid` | No |
+| Scroll and move the pointer | `scroll down 10`, `scroll to the top`, `move to 12` | No |
+| Dictate | `start dictating`, your words, `stop dictating`; `scratch that` | No |
+| Edit text | `select the last sentence`, `replace coffee with tea`, `capitalize that` | No |
+| Control sound and video | `play`, `pause`, `volume 40`, `mute`, `next track` | No |
+| Rewrite text | `make that shorter`, `fix the grammar`, `translate that to French` | Yes |
+| Send a message NoHands writes | `tell sam I'm running late`, `reply to emily that friday works` | Yes |
+| Ask about what it can read | `what did emily say about friday`, `what's on my calendar tomorrow` | Yes |
+| Calendar and reminders | `add dentist friday at 3`, `remind me to buy stamps tonight` | Yes |
+| Mail and notes | `email the pdf I downloaded to sam` (saved as a draft) | Yes |
+| Stop | `stop` halts anything; `go to sleep` and `wake up` pause and resume listening | No |
+
+Every phrase is in [Voice commands](docs/voice-commands.md). You can also type a request: press ⌃⌥⌘Space for a one-line command bar, and what you type runs as if you had said it.
+
+Before NoHands sends a message it wrote, it shows the text on a card with a short countdown. Say `stop` and nothing is sent, say `shorter` or `add that I can talk tomorrow` to change it, or say `send it`. If you say nothing, it sends when the countdown ends.
+
+## Pick a model, or use none
+
+Commands, dictation and clicking by number need no model. Requests in your own words do. The Setup Assistant sets up either of these, and the menu's **Model** item switches between them.
+
+| | On this Mac | Claude |
+|---|---|---|
+| Cost | Free | Anthropic bills your API key for what you use |
+| Privacy | Your requests stay on your Mac | Your words, and what the task needs, go to Anthropic, including a picture of the window you're working in if you allowed Screen Recording |
+| Does | One request at a time that a skill covers: send a message, answer from a thread, add a reminder, open a site, and short tasks from the front app's menus | The same kinds of request, plus longer tasks that work through an app step by step |
+| Setup | Click **Download and Set Up**. It installs [Ollama](https://ollama.com) and a model sized to your Mac's memory (a download of about 2 to 8 GB, and about 2 to 11 GB of memory while loaded) | Paste a key from the [Anthropic Console](https://console.anthropic.com/settings/keys) |
+
+A Claude key added in the Setup Assistant sends Claude every request the built-in commands don't cover. To try the local model first and send Claude only what it can't do, choose **Model > Local first, then Claude** in the menu. More in [Tasks](docs/tasks.md) and [Configuration](docs/configuration.md#local-model-no-api-key).
+
+## Privacy and safety
+
+- **Your audio never leaves your Mac.** Speech recognition runs on-device.
+- **Without a Claude key, nothing you say or NoHands reads is sent to a model off the Mac.** The network is used to download the speech models, Ollama and the local model, and app packs. Packs NoHands makes are shared only if you turn on **Share Packs I Make**.
+- **With a Claude key,** requests the built-in commands don't cover go to Anthropic as text (with **Local first, then Claude**, only those the local model can't do), with what the task needs: the screen for a task, or what a skill read (a thread, an email, calendar lines). NoHands never puts a phone number or address from Contacts into a model request, though one showing on screen can be in a screenshot.
+- **`stop` always works.** It is checked before anything else and halts whatever NoHands is doing.
+- **Other voices.** Until you choose **Enroll My Voice…** in the menu, NoHands acts on anyone it hears, including a video. After you enroll, other voices are ignored, except for `stop`. It is a filter, not a lock, so say `go to sleep` before you step away or join a call.
+
+What NoHands reads, stores and sends is listed in full in [Privacy](docs/privacy.md). To report a security problem, see [SECURITY.md](SECURITY.md).
+
+## What to expect
+
+NoHands is early software, run and measured on Apple silicon Macs against real apps.
+
+- Built-in commands and dictation are the most solid part.
+- The local model handles requests that one of NoHands' skills covers. It does not run open-ended tasks inside an app; those need Claude.
+- Commands are in English.
+- Windows, Linux and Intel Macs are not supported.
+
+Found a bug? [Open an issue](https://github.com/noahstotland/nohands/issues).
+
+## Docs
+
+- [Install NoHands](docs/installing.md): the download, the Setup Assistant, uninstalling
+- [Voice commands](docs/voice-commands.md): every phrase
+- [Using NoHands](docs/using-nohands.md): the on-screen panels, permissions, skills, memory, logs
+- [Tasks](docs/tasks.md): how requests in your own words run, and the guards on them
+- [Configuration](docs/configuration.md): every setting, and the local model
+- [App packs](docs/app-packs.md): add voice commands for more apps
+- [Privacy](docs/privacy.md): what is read, stored and sent
+- [CLI tools](docs/cli.md): `nohands-cli`, for trying each piece by hand
+- [Releasing](docs/releasing.md): build, sign and notarize the disk image
+
+## Build from source
+
+You need Xcode 16 or the Swift 6 toolchain.
 
 ```bash
+git clone https://github.com/noahstotland/nohands
+cd nohands
 scripts/bundle.sh && open build/NoHands.app
 ```
 
-The first time, it asks whether to set up Ollama and the local model for natural-language commands. Press Enter to accept, and it runs `scripts/setup-local-model.sh` after the build (2 to 8 GB). It asks once per Mac and doesn't ask if the model is already there. `--local-model` or `--no-local-model` answers without asking.
+The first build downloads and compiles [FluidAudio](https://github.com/FluidInference/FluidAudio), and the speech models download on first use. On its first run from a terminal, `scripts/bundle.sh` offers to set up Ollama and the local model; `--local-model` or `--no-local-model` answers without asking, and `scripts/setup-local-model.sh` does it at any time.
 
-Build from an up-to-date `main`. The first build downloads and compiles [FluidAudio](https://github.com/FluidInference/FluidAudio), and the speech models download on first use. NoHands is a menu-bar app with no Dock icon. The menu bar shows the mode: `Listening` (for commands), `Dictating`, `Asleep`, or `Paused`.
+macOS treats each ad-hoc rebuild as a new app, so it asks for the permissions again. [Using NoHands](docs/using-nohands.md) shows how to sign with a stable identity to avoid that.
 
-A fresh install opens the **Setup Assistant** (also under **Setup Assistant…** in the menu). It asks for the first three permissions below with an explanation, sets up Claude or the local model, and starts listening when you click **Start Using NoHands**. Without it:
-
-1. **Microphone:** macOS asks at start. If you say no, the menu shows "Microphone denied" with an item that opens Settings.
-2. **Accessibility:** enable NoHands under System Settings > Privacy & Security > Accessibility. A red "Grant Accessibility…" item shows until you do.
-3. **Screen Recording** (optional): for task screenshots with Claude (`taskScreenshots`, on by default) or `visionFallback`. A red "Grant Screen Recording…" item opens the setting.
-4. **Automation** (optional): macOS asks once per app, the first time a request needs it: System Events for a dark-mode phrase, Messages to send a text, Mail to search or draft, Notes to add a note. Allow it and say the request again.
-5. **Contacts, Calendars, Reminders** (optional): macOS asks the first time a request names a person, or reads or changes your calendar or reminders.
-6. **Full Disk Access** (optional): only with `messagesDatabase` on, to read Messages threads from the Messages database. Turn it on yourself in System Settings > Privacy & Security.
-
-Each permission, what needs it and what happens without it: [Privacy](docs/privacy.md#permissions).
-
-NoHands starts listening once Microphone and Accessibility are granted. Every ad-hoc rebuild is a new app to macOS, so you grant them again each time (`tccutil reset AppleEvents dev.nohands.app` clears the Automation one); [Using NoHands](docs/using-nohands.md) shows how to sign with a stable identity to avoid that. It also covers the on-screen panels, Start at Login and logs.
-
-## Try these
-
-Say these, one at a time:
-
-- `open safari`
-- `go to youtube.com`
-- `show numbers`, then `click 12`
-- `scroll down 10`
-- `new tab`
-- `start dictating`, then some words, then `stop dictating`
-- `select the last sentence`
-- `play`, `pause`, `volume 40`
-- `go to sleep`, then `wake up`
-- `stop`
-
-Say something the grammar does not know, such as "text sam that I'm running late" or "what's on my calendar tomorrow", and the model takes over. All phrases are in [Voice commands](docs/voice-commands.md).
-
-## Claude or a local model
-
-The grammar works with no setup. Natural-language commands need a model: with no Claude key they use the local model, and show `local model not running: start Ollama` until it is set up. Pick one:
-
-- **Claude:** choose **Set Claude API key…** in the menu, paste your key and restart. The default model is `claude-haiku-5-5`.
-- **A local model:** say yes when `scripts/bundle.sh` asks on first install, or run `scripts/setup-local-model.sh` at any time. It installs Ollama with Homebrew if needed, pulls a model sized to your RAM and smoke tests it. Nothing leaves the Mac.
-
-The menu's **Model** item picks **Local first, then Claude** (the default with a key), **Claude** or **Local model only**, with no restart. The local model picks one skill per request (messages, mail drafts, calendar, reminders, notes, files, sites, the clipboard, apps, shortcuts), writes and answers from what it read, repairs a misheard command, and does short tasks by choosing one of the front app's menu items or controls ("export this as a PDF", up to three checked steps); it runs no open-ended task in an app, and a request nothing covers goes to Claude when a key is set, or says what would let it. Use Claude for tasks. Details are in [Tasks](docs/tasks.md#on-the-local-model-the-router) and [Configuration](docs/configuration.md#local-model-no-api-key).
-
-## Configuration
-
-Optional file `~/.config/nohands/config.json`. Every key may be omitted, and changes apply after a restart. Invalid JSON falls back to defaults and is flagged in the menu. The API key can also come from `ANTHROPIC_API_KEY` (this reaches the app only from a terminal). Every key, default and range is in [Configuration](docs/configuration.md).
-
-## Privacy
-
-- Audio never leaves your machine.
-- Only commands the grammar can't match go to a model, as text: the local model through Ollama on `127.0.0.1`, or Claude. With `intentBackend` `auto` (the default) requests go to the local model first, and to Claude only what it cannot do, and only with a key. `local` never uses Claude.
-- What goes to Claude depends on the request: your words, the screen on each task step (the element list and, with `taskScreenshots` on, a picture), and what a skill read (a thread, mail, calendar lines, contact names but never their numbers or addresses). `privateCompose` keeps what skills read on the Mac.
-- Without an API key nothing is sent off the Mac except pack downloads and the first model downloads.
-- Finished tasks are remembered as routes (your goal, the site and the names of what was clicked; typed text and answers are cut from the saved steps; a route that can replay without the model also keeps the window titles, element titles and web addresses it checked, see [Privacy](docs/privacy.md)) in `~/.config/nohands/routes.json`, mode 600 on this Mac; say "forget all routes" to clear it.
-- Packs use the network when an app with no pack comes to the front (NoHands looks for its pack in the registry and installs it; `"autoPacks": false` turns this off), and when you open Packs > Browse…, check for pack updates or run `nohands-cli pack search`, `install` or `update`. The request carries only the registry's or pack's address and fixed headers, the registry host sees your IP address and which pack you downloaded, and installed packs work with the network off.
-- There is no wake-word model. Until you enroll your voice (**Enroll My Voice…** in the menu, or `nohands-cli enroll`), other people or loud playback can be acted on. Once you enroll, other voices are ignored except `stop`. It is a filter, not a lock: a similar voice or a recording can pass, and speech is let through while the speaker model loads or if it fails. The voice print (numbers only) never leaves the Mac. Say "go to sleep" before leaving the desk or during calls.
-
-The full list of what is sent is in [Privacy](docs/privacy.md).
-
-## More docs
-
-- [Voice commands](docs/voice-commands.md): every phrase
-- [Install NoHands](docs/installing.md): the download and Setup Assistant, for non-developers
-- [Using NoHands](docs/using-nohands.md): panels, permissions, signing, logs
-- [Releasing](docs/releasing.md): build, sign and notarize the disk image
-- [Configuration](docs/configuration.md): config keys and the local model
-- [App packs](docs/app-packs.md): add voice commands for more apps from a pack file or a signed pack registry, and publish your own registry
-- [Tasks](docs/tasks.md): how multi-step requests run, guards, the agent-desktop harness
-- [CLI tools](docs/cli.md): `nohands-cli` subcommands for trying each piece by hand
-- [Privacy](docs/privacy.md)
-- [Design spec](docs/superpowers/specs/2026-11-04-nohands-design.md) and [implementation plan](docs/superpowers/plans/2026-11-04-nohands-voice-control.md)
+Settings live in an optional file, `~/.config/nohands/config.json`; every key is in [Configuration](docs/configuration.md).
 
 ## Contributing
 
@@ -118,7 +124,7 @@ swift build
 swift test
 ```
 
-`swift test` needs no permissions and no Ollama; without Xcode, run `scripts/test.sh`. Code goes in `Sources/NoHandsCore` (pure logic), `Sources/NoHandsMac` (macOS integration), `Sources/NoHands` (the app) and `Sources/nohands-cli` (dev tool). One ticket is one branch and one PR, commits are conventional (`feat:`, `fix:`, `docs:`), and a new voice phrase goes in [Voice commands](docs/voice-commands.md) in the same PR. Read [CONTRIBUTING.md](CONTRIBUTING.md) for the rest. To report a security problem, see [SECURITY.md](SECURITY.md).
+`swift test` needs no permissions and no Ollama; without Xcode, run `scripts/test.sh`. Code goes in `Sources/NoHandsCore` (pure logic), `Sources/NoHandsMac` (macOS integration), `Sources/NoHands` (the app) and `Sources/nohands-cli` (dev tool). A new voice phrase goes in [Voice commands](docs/voice-commands.md) in the same PR. Read [CONTRIBUTING.md](CONTRIBUTING.md) for the rest. The original [design spec](docs/superpowers/specs/2026-11-04-nohands-design.md) explains the architecture.
 
 ## License
 

@@ -6,7 +6,7 @@ You need a Mac with Apple silicon (M1 or later) and macOS 14 Sonoma or later.
 
 ## 1. Download
 
-Download `NoHands-<version>.dmg` from the [latest release](https://github.com/noahstotland/nohands/releases/latest) and open it.
+Download [NoHands.dmg](https://github.com/noahstotland/nohands/releases/latest/download/NoHands.dmg) and open it. Older versions are on the [releases page](https://github.com/noahstotland/nohands/releases).
 
 ## 2. Drag NoHands into Applications
 
