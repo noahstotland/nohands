@@ -80,7 +80,9 @@ public struct ConversationStream: Sendable {
         var out: [StreamEvent] = []
         switch type {
         case "message_start":
-            if let u = (event["message"] as? [String: Any])?["usage"] as? [String: Any] { take(u) }
+            let message = event["message"] as? [String: Any]
+            usage.model = message?["model"] as? String ?? usage.model
+            if let u = message?["usage"] as? [String: Any] { take(u) }
         case "content_block_start":
             guard let index = event["index"] as? Int, let start = event["content_block"] as? [String: Any] else { break }
             if start["type"] as? String == "fallback" {
@@ -133,7 +135,8 @@ public struct ConversationStream: Sendable {
         usage = ClaudeUsage(inputTokens: count("input_tokens", usage.inputTokens),
                             cacheReadTokens: count("cache_read_input_tokens", usage.cacheReadTokens),
                             cacheWriteTokens: count("cache_creation_input_tokens", usage.cacheWriteTokens),
-                            outputTokens: count("output_tokens", usage.outputTokens))
+                            outputTokens: count("output_tokens", usage.outputTokens), model: usage.model,
+                            fast: usage.fast || u["speed"] as? String == "fast")
     }
 
     private func end() -> TurnEnd {

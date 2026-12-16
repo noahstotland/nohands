@@ -72,6 +72,14 @@ public enum TaskOutcome: Equatable, Sendable {
     /// The agent harness's model and budget (plan A3), set from `config.agentSettings` when `agentHarness` is `agent`;
     /// nil runs the classic conversation loop exactly as before: `intentModel`, `intentEffort`, `maxTaskSteps`, no cap.
     public var agent: AgentSettings?
+    /// Claude's running totals (plan H2): a task on Claude starts the task sum, and each request first checks today's
+    /// spend against `claudeDailyCapUSD`.
+    var meter: ClaudeUsageMeter = .shared
+
+    /// The daily cap's line when today's Claude spend is at the cap and this task runs on Claude, else nil.
+    func dailyCapLine() -> String? {
+        config.effectiveBackend == .claude ? meter.dailyCapLine(capUSD: config.claudeDailyCapUSD) : nil
+    }
 
     /// The conversation request for the task's harness: the agent settings when set, else the classic keys.
     func conversationBuilder(harness kind: HarnessKind) -> ConversationRequestBuilder {
@@ -374,6 +382,7 @@ public enum TaskOutcome: Equatable, Sendable {
         settleTimes = []
         stepTimings = []
         routeAllowed = false
+        if config.effectiveBackend == .claude { meter.startTask() }
         // A goal about playing media gets a longer budget: stream sites throw overlays and pop-unders first.
         let maxSteps = agent?.maxSteps ?? max(1, MediaGoal.matches(context) ? config.maxMediaTaskSteps : config.maxTaskSteps)
         trail = TaskTrail(maxSteps: maxSteps)
@@ -481,6 +490,7 @@ public enum TaskOutcome: Equatable, Sendable {
             // A `done` claimed on the last step still gets its one confirm call.
             if n > maxSteps && claimed == nil { break }
             if isCancelled { return await finish(.stopped) }
+            if let line = dailyCapLine() { return await finish(.failed(line)) }
             let observeMs = observedMs
             var modelMs = 0
             var actMs = 0

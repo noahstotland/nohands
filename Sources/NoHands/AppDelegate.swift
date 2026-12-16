@@ -22,6 +22,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let harnessItem = NSMenuItem(title: "Harness: checking…", action: nil, keyEquivalent: "")
     private let claudeItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let claudeUsageItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    /// What Claude cost: the last task and today (plan H2).
+    private let claudeCostItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let taskScreenshotsItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let checkClaudeItem = NSMenuItem(title: "Check Claude connection", action: #selector(checkClaude), keyEquivalent: "")
     private let loginItem = NSMenuItem(title: "Start at Login", action: #selector(loginItemClicked), keyEquivalent: "")
@@ -153,6 +155,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         claudeItem.isEnabled = false
         claudeUsageItem.isEnabled = false
         claudeUsageItem.isHidden = true
+        claudeCostItem.isEnabled = false
+        claudeCostItem.isHidden = true
         for item in [viewLogsItem, commandBarItem, checkClaudeItem, localModelItem, localOfferItem, pauseItem, retryItem, accessibilityItem, screenRecordingItem, micItem, loginItem, claudeKeyItem, openConfigItem, enrollItem, deleteVoiceItem, setupItem] { item.target = self }
         let title = NSMutableAttributedString(string: "● ", attributes: [.foregroundColor: NSColor.systemRed])
         title.append(NSAttributedString(string: "Grant Accessibility…"))
@@ -189,7 +193,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         recentItem.submenu = recentMenu
         rebuildRecentMenu()
-        for item in [stateItem, configItem, NSMenuItem.separator(), commandBarItem, transcriptItem, recentItem, viewLogsItem, localModelItem, localOfferItem, harnessItem, claudeItem, claudeUsageItem, taskScreenshotsItem, checkClaudeItem, NSMenuItem.separator(),
+        for item in [stateItem, configItem, NSMenuItem.separator(), commandBarItem, transcriptItem, recentItem, viewLogsItem, localModelItem, localOfferItem, harnessItem, claudeItem, claudeUsageItem, claudeCostItem, taskScreenshotsItem, checkClaudeItem, NSMenuItem.separator(),
                      pauseItem, retryItem, accessibilityItem, screenRecordingItem, micItem, NSMenuItem.separator(), loginItem, statusBarItem, speakItem, enrollItem, deleteVoiceItem, packsItem, backendItem, claudeKeyItem, openConfigItem,
                      NSMenuItem.separator(), setupItem, quit] {
             menu.addItem(item)
@@ -272,10 +276,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let usageLine = config.effectiveBackend == .claude ? ClaudeUsageMeter.shared.total.menuLine : nil
         claudeUsageItem.title = usageLine ?? ""
         claudeUsageItem.isHidden = usageLine == nil
+        // Cost by the last task and today (plan H2): estimates from the price table; only with a key (local costs nothing).
+        applyDailyCap()
+        let meter = ClaudeUsageMeter.shared
+        let costLine = ClaudeStatus.hasKey(config) ? ClaudeCostText.menuLine(task: meter.task, today: meter.today) : nil
+        claudeCostItem.title = costLine ?? ""
+        claudeCostItem.isHidden = costLine == nil
         // Whether each conversation step sends a picture of the focused window (NH-206; `taskScreenshots`).
         taskScreenshotsItem.title = "Task screenshots: " + (config.conversationScreenshotsEnabled ? "on" : "off")
         taskScreenshotsItem.isHidden = config.effectiveBackend != .claude || config.taskLoop == .classic
         checkClaudeItem.action = claudeChecking || !ClaudeStatus.hasKey(config) ? nil : #selector(checkClaude)
+    }
+
+    /// Today's Claude cap (plan H2, `claudeDailyCapUSD`): with `auto`, requests go to the local model while today is at
+    /// the cap and back to Claude after midnight. With `claude` the task runner refuses each Claude task with the line.
+    private func applyDailyCap() {
+        let line = ClaudeUsageMeter.shared.dailyCapLine(capUSD: config.claudeDailyCapUSD)
+        guard (line != nil) != config.claudeCapped else { return }
+        config.claudeCapped = line != nil
+        guard config.intentBackend == .auto, ClaudeStatus.hasKey(config) else { return }
+        if let pipeline { switchPipelineBackend(pipeline) }
+        PipelineLog.info("intent backend: \(Self.backendName(config.effectiveBackend)) (daily cap)")
+        if line != nil { overlay.showHUD("today's Claude cap is spent: using the local model until midnight", duration: .seconds(4)) }
     }
 
     @objc private func checkClaude() {
