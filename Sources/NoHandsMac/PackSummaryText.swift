@@ -12,6 +12,7 @@ public enum PackSummaryText {
                      "  Phrases:     \(s.phraseCount)"]
         if !s.urlHosts.isEmpty { lines.append("  Opens URLs on: \(list(s.urlHosts))") }
         if !s.openedApps.isEmpty { lines.append("  Opens apps:  \(list(s.openedApps))") }
+        if let note = s.note { lines.append("  App note for the model: \(note)") }
         if !s.overriddenPhrases.isEmpty { lines.append("  Replaces these NoHands phrases in its apps: \(list(s.overriddenPhrases))") }
         if !shadowed.isEmpty {
             lines.append("  Will not work (an earlier pack has them): "
