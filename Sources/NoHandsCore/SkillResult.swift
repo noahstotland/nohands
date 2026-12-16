@@ -68,8 +68,12 @@ public enum SkillResult: Equatable, Sendable {
         }
     }
 
-    /// Per item, in a prompt; a thread's message text gets `ThreadLimits.turnTextLimit`.
+    /// Per item, in a prompt; a thread's message text gets `ThreadLimits.turnTextLimit`, a text result `textLimit`.
     public static let itemLimit = 300
+    /// A text result (the page, the clipboard) in a prompt: the answer prompt's whole data budget
+    /// (`AnswerPrompt.dataTokenBudget`, 3000 tokens at `ThreadCut`'s four characters a token), so an answer about a long
+    /// page sees all of what was read, not its first line.
+    public static let textLimit = 12_000
 
     /// The result as it enters a model prompt: a header only code writes, then one line per item, every piece of
     /// data through `ClaudeRequestBuilder.screenText` (no line breaks, no double quotes, no answer marker) and inside
@@ -84,7 +88,7 @@ public enum SkillResult: Equatable, Sendable {
         case .needsChoice(let l, let options): lines = ["needs a choice: \(q(l))"] + options.enumerated().map { "\($0 + 1). \(q($1.label))" }
         case .value(let data, _):
             switch data {
-            case .text(let t): lines = [q(t)]
+            case .text(let t): lines = [q(t, Self.textLimit)]
             case .list(let items): lines = items.map { q($0) }
             case .candidates(let c): lines = c.enumerated().map { "\($0 + 1). \(q($1.label))" }
             case .turns(let turns):

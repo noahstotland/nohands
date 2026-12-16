@@ -81,7 +81,10 @@ public enum SkillPrecheck: Equatable, Sendable {
 /// The one entry point every skill run goes through: guard, executor, grants, consent, then the executor.
 @MainActor public final class SkillRunner {
     public static let unavailableLine = "NoHands can't do that yet"
-    public static let cannotAskLine = "that needs a yes: ask again as a task"
+    /// A call that needs a yes or a draft reached the runner with no one to ask. The draft card asks for a routed
+    /// request and the task runner for a task, so this is left for a `.skill` action run on its own (a macro step, a
+    /// replayed route): the same words said as their own request do get asked.
+    public static let cannotAskLine = "that needs a yes: say it as its own request"
     public static let notSentLine = "not sent"
     public static func notConfirmedLine(_ what: String) -> String { "stopped: \(what) not confirmed" }
 

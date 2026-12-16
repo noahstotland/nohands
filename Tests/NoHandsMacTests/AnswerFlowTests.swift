@@ -25,12 +25,13 @@ private struct AnsweringModel: PromptRunning {
     func cut() { if current?.end == nil { current?.end = .now } }
 }
 
-@MainActor private func rig(_ model: AnsweringModel, read: SkillResult, speakAnswers: Bool = false)
+@MainActor private func rig(_ model: AnsweringModel, read: SkillResult, speakAnswers: Bool = false, contacts: [SkillCandidate]? = nil)
     -> (VoicePipeline, FakeOverlay, FakeInput, read: StubSkill, send: StubSkill, Speaker) {
     let input = FakeInput(), ax = FakeElements(), overlay = FakeOverlay()
     let reader = StubSkill("messages.read_thread", result: read), send = StubSkill("messages.send")
+    let find = contacts.map { [StubSkill("contacts.find", result: .value(.candidates($0), line: "found"))] } ?? []
     let executor = ActionExecutor(input: input, ax: ax, overlay: overlay, config: AppConfig(), frontTimeout: .milliseconds(100),
-                                  skills: SkillRunner(registry: SkillRegistry([reader, send]), grants: FakeGrants()))
+                                  skills: SkillRunner(registry: SkillRegistry([reader, send] + find), grants: FakeGrants()))
     var config = AppConfig()
     config.intentBackend = .local
     config.speakAnswers = speakAnswers
@@ -85,4 +86,20 @@ private func now() -> LatencyTrace {
         #expect(model.prompts.withLock { $0.count } == 1, "\(read)")
         #expect(overlay.answers.isEmpty && overlay.reports.last?.status == status, "\(read)")
     }
+}
+
+/// A read that names two people asks which, as a send does (`RecipientStep`), and reads the thread of the one chosen.
+@MainActor @Test func anAmbiguousNameOnAReadAsksLikeASend() async {
+    func person(_ id: String, _ name: String) -> SkillCandidate {
+        SkillCandidate(id: id, label: name, handles: [SkillHandle(.phone, "+1555010010\(id)", label: "mobile")], score: 100)
+    }
+    let thread = SkillResult.value(.turns([SkillTurn(speaker: "Emily Chen", text: "Friday works")]), line: "read")
+    let (p, overlay, _, reader, _, _) = rig(AnsweringModel(answer: "Friday works"), read: thread,
+                                            contacts: [person("1", "Emily Benchley"), person("2", "Emily Chen")])
+    await p.handle(transcript: "what did emily say about friday", trace: now())
+    for _ in 0..<200 where !p.writerAnswer.isWaiting { try? await Task.sleep(for: .milliseconds(5)) }
+    #expect(p.writerAnswer.isWaiting && overlay.reports.last?.status == .running("which one: Emily Benchley or Emily Chen?"))
+    await p.handle(transcript: "the second one", trace: now())
+    await p.waitForTask()
+    #expect(reader.ran.map { $0.text("recipient") } == ["Emily Chen"])
 }

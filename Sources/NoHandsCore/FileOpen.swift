@@ -28,9 +28,10 @@ public enum StandardFolder: String, CaseIterable, Codable, Sendable {
     }
 }
 
-/// What kind of file a phrase asks for. `file` is anything that is not a folder.
+/// What kind of file a phrase asks for. `file` is anything that is not a folder; `any` is a file or a folder (the
+/// `files.open` skill's `kind: any`).
 public enum FileKind: String, CaseIterable, Codable, Sendable {
-    case file, document, spreadsheet, presentation, pdf, folder, keynote, pages, numbers, word, excel, powerpoint
+    case file, document, spreadsheet, presentation, pdf, folder, keynote, pages, numbers, word, excel, powerpoint, any
 
     /// The kind words "my last <kind>" takes.
     static let recentWords: [String: FileKind] = [
@@ -44,9 +45,10 @@ public enum FileKind: String, CaseIterable, Codable, Sendable {
         "folder": .folder,
     ]
 
-    /// Spotlight content types the kind matches; nil is any file that is not a folder.
+    /// Spotlight content types the kind matches; nil is any file that is not a folder, and empty is no limit (`any`).
     public var contentTypes: [String]? {
         switch self {
+        case .any: []
         case .file: nil
         case .folder: ["public.folder"]
         case .document: ["public.composite-content", "public.text"]

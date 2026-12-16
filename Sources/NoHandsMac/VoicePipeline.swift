@@ -1880,11 +1880,7 @@ import NoHandsCore
                            config: AppConfig) async -> PromptStatus {
         let id = pending.id, text = pending.transcript
         let flow = WriterFlow(skills: executor.skills, card: skillConsent, writer: writerModel(config), memory: memory,
-                              ask: { [weak self] line in
-                                  guard let self else { return nil }
-                                  self.say(.question(line), kind: "prompt")
-                                  return await self.writerAnswer.next(timeout: self.confirmTimeout)
-                              },
+                              ask: { [weak self] line in await self?.askUser(line) },
                               type: { [weak self] words in await self?.executor.execute(WriterFlow.typing(words)) })
         flow.onProgress = { [weak self] line in self?.overlay.report(id, text: text, status: .running(line)) }
         switch await flow.run(request: request, body: body, wording: wording, call: call) {
@@ -1892,6 +1888,13 @@ import NoHandsCore
         case .failed(let line): return .failed(line)
         case .stopped: return .stopped(PipelineText.stopped)
         }
+    }
+
+    /// Speaks a question (which person) and waits for the spoken answer, which `busy` hands to `writerAnswer`; nil on a
+    /// stop or no answer.
+    func askUser(_ line: String) async -> String? {
+        say(.question(line), kind: "prompt")
+        return await writerAnswer.next(timeout: confirmTimeout)
     }
 
     /// The row, the spoken line, the command log and the log line for a routed request that ran no grammar command.

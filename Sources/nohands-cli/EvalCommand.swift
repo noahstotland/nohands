@@ -84,7 +84,10 @@ func runEval(_ rest: [String]) async throws -> Int32 {
         for c in cases {
             for _ in 1...runs {
                 let (got, ms) = await timed {
-                    try ComposeContract.text(try await runner.run(ComposeContract.prompt(request: c.request, recipient: c.recipient, thread: c.thread)))
+                    // As the writer finishes it (`WriterFlow`): the greeting the user's messages do not use is off.
+                    ComposeContract.finished(
+                        try ComposeContract.text(try await runner.run(ComposeContract.prompt(request: c.request, recipient: c.recipient, thread: c.thread))),
+                        userMessages: c.thread.filter { $0.speaker == "me" }.map(\.text))
                 }
                 var problems: [String]
                 switch got {
@@ -101,7 +104,10 @@ func runEval(_ rest: [String]) async throws -> Int32 {
                 }
                 record(problems.isEmpty, ms, tags: c.tags)
                 let text = (try? got.get()).map { "\"\(sanitized($0))\"" } ?? ""
-                print("\(problems.isEmpty ? "PASS" : "FAIL") \(ms)ms  \(c.request)  -> \(text)\(problems.isEmpty ? "" : "  [\(problems.joined(separator: "; "))]")")
+                // The draft card would wait for "send it" rather than count down.
+                let waits = (try? got.get()).flatMap { ComposeChecks.unsendable($0, recipient: c.recipient, said: c.request) }
+                    .map { "  (waits: \($0))" } ?? ""
+                print("\(problems.isEmpty ? "PASS" : "FAIL") \(ms)ms  \(c.request)  -> \(text)\(problems.isEmpty ? "" : "  [\(problems.joined(separator: "; "))]")\(waits)")
             }
         }
     case .answer(let cases):

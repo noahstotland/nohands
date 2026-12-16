@@ -55,6 +55,8 @@ public struct RecipientQuestion: Equatable, Sendable {
     /// Contacts, or one contact's handles (each option then holds the one handle it stands for).
     public let options: [SkillCandidate]
     public let service: RecipientService
+    /// A read's question: the answer picks a contact, never one of its handles.
+    public var contactOnly = false
 
     public enum Reply: Equatable, Sendable {
         /// The answer picked an option: resolved, or a question about that contact's handles.
@@ -94,7 +96,9 @@ public struct RecipientQuestion: Equatable, Sendable {
     }
 
     /// The user chose this option, so its name counts as said.
-    private func pick(_ i: Int) -> Reply { .outcome(RecipientResolution.handles(of: options[i], service: service)) }
+    private func pick(_ i: Int) -> Reply {
+        .outcome(RecipientResolution.handles(of: options[i], service: service, contactOnly: contactOnly))
+    }
 }
 
 /// Recipient resolution (plan C2): the recipient words of a skill call and the candidates `contacts.find` gave, to one
@@ -105,6 +109,11 @@ public struct RecipientQuestion: Equatable, Sendable {
 /// key of three sounds, "Shivon" for Siobhan) and no other candidate is within `ContactMatch.closeGap` of it. A weak
 /// sound match (55: "Tim" for Tom, "Megan" for Morgan) alone asks "did you mean …?". Two plausible contacts ask which.
 /// A contact with several handles the service can use asks which, unless exactly one is a mobile number (Messages).
+/// A read (`contactOnly`) needs the contact, not a handle: it never asks about handles, and a contact with none still
+/// resolves (its `address` is then empty).
+///
+/// Every caller in the app goes through `RecipientStep` (`NoHandsMac`), which looks the words up and asks the user, so a
+/// name is settled the same way for a send and a read.
 public enum RecipientResolution {
     public static let resolveAt = 70
     /// Options in one question; more than this is not one short line.
@@ -117,7 +126,8 @@ public enum RecipientResolution {
         return resolve(words: call.text("recipient") ?? "", candidates: candidates, service: service)
     }
 
-    public static func resolve(words: String, candidates: [SkillCandidate], service: RecipientService) -> RecipientOutcome {
+    public static func resolve(words: String, candidates: [SkillCandidate], service: RecipientService,
+                               contactOnly: Bool = false) -> RecipientOutcome {
         let said = words.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !said.isEmpty else { return .notFound(sayWhoLine(service)) }
         // The user said the handle itself.
@@ -127,19 +137,20 @@ public enum RecipientResolution {
         let ranked = candidates.enumerated().sorted { ($0.1.score ?? 0, -$0.0) > ($1.1.score ?? 0, -$1.0) }.map(\.1)
         guard let top = ranked.first, let best = top.score, best > 0 else { return .notFound(notFoundLine(said, service)) }
         let plausible = ranked.filter { ($0.score ?? 0) >= best - ContactMatch.closeGap }
-        let usable = plausible.filter { !addresses($0, service).isEmpty }
+        let usable = contactOnly ? plausible : plausible.filter { !addresses($0, service).isEmpty }
         guard !usable.isEmpty else { return .notFound(noHandleLine(top.label, service)) }
         // Resolve alone only when no other contact is as plausible, even one that cannot be reached: "Emily" with two
         // Emilys asks, though only one has a phone number.
-        if plausible.count == 1, best >= resolveAt { return handles(of: top, service: service) }
+        if plausible.count == 1, best >= resolveAt { return handles(of: top, service: service, contactOnly: contactOnly) }
         let options = Array(usable.prefix(maxOptions))
         let line = options.count == 1 ? "did you mean \(name(options[0]))?" : "which one: \(list(options.map(name)))?"
-        return .ask(RecipientQuestion(line: line, options: options, service: service))
+        return .ask(RecipientQuestion(line: line, options: options, service: service, contactOnly: contactOnly))
     }
 
     /// A contact the user named or chose, to one handle, or a question about its handles.
-    static func handles(of contact: SkillCandidate, service: RecipientService) -> RecipientOutcome {
+    static func handles(of contact: SkillCandidate, service: RecipientService, contactOnly: Bool = false) -> RecipientOutcome {
         let usable = addresses(contact, service)
+        if contactOnly { return .resolved(ResolvedRecipient(contact: contact, address: usable.first?.1 ?? "")) }
         guard !usable.isEmpty else { return .notFound(noHandleLine(contact.label, service)) }
         if usable.count == 1 { return .resolved(ResolvedRecipient(contact: contact, address: usable[0].1)) }
         if service == .messages {

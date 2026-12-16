@@ -22,7 +22,8 @@ extension ActionExecutor: SkillActionRunning {
         case .listTabs:
             return data(await frontTabList()) { .list($0.map { $0.title.isEmpty ? "untitled" : $0.title }) }
         case .readPage:
-            return data(await pageTextRead(limit: PageText.limit)) { .text($0) }
+            // The answer step's budget, not the task loop's shorter page reading.
+            return data(await pageTextRead(limit: SkillResult.textLimit)) { .text($0) }
         case .readClipboard:
             return data(await clipboardRead()) { .text($0) }
         default:

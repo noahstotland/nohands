@@ -97,8 +97,8 @@ public enum RouterPrompt {
             - Never write the message yourself. "body" is the user's own words for the content, copied from the request \
             with the instruction words ("tell sam", "reply that", "let her know") and filler (um, uh, like, you know) \
             taken out. Keep their pronouns and tense exactly as spoken.
-            - "wording" is "literal" when the user dictates the exact text ("type", "write exactly", "say" followed by \
-            the words to send, "saying" followed by them in quotes), and "reported" when the user reports what to \
+            - "wording" is "literal" when the user dictates the exact text ("type", "write exactly", "text jordan \
+            exactly", "word for word", "say" followed by the words to send, "saying" followed by them in quotes), and "reported" when the user reports what to \
             convey ("tell", "let him know", "reply that", "ask whether", "say that").
             - When the user corrects themselves ("no wait", "I mean", "actually"), follow the correction.
             - A question about what someone said or wrote, or about the mail, calendar, reminders, clipboard or page in \

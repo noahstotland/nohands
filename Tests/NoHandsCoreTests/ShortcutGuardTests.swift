@@ -204,6 +204,11 @@ private let finder = "com.apple.finder", mail = "com.apple.mail", slack = "com.t
         // after a step brings another app forward, the old screen's focus no longer counts
         ([.openApp("Slack"), .typeText("hi")] + ret, [1: field(focused: false)], "com.apple.Safari", "reply to Anna", "send"),
         ([.openApp("Safari"), .typeText("x.com")] + ret, [1: field(), 2: send], slack, "reply to Anna", nil),
+        // an adapted skill is judged as its action (`app.open` as `open_app`)
+        ([.skill(SkillCall(name: "app.open", fields: ["app": .text("Slack")])), .typeText("hi")] + ret, [1: field(focused: false)],
+         "com.apple.Safari", "reply to Anna", "send"),
+        ([.skill(SkillCall(name: "app.open", fields: ["app": .text("Safari")])), .typeText("x.com")] + ret, [1: field(), 2: send],
+         slack, "reply to Anna", nil),
         ([.clickIn(.dock, name: "Slack"), .typeText("hi\n")], [:], "com.apple.Safari", "check Slack", "send"),
         ([.windowAction(.focus, app: "Slack", title: nil), .typeText("hi\n")], [:], "com.apple.Safari", "check Slack", "send"),
         ([.closeApp("Safari"), .typeText("hi\n")], [:], "com.apple.Safari", "quit Safari", "send"),   // whatever is behind it

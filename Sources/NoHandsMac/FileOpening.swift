@@ -37,7 +37,7 @@ import NoHandsCore
             .map { NSPredicate(format: "%K CONTAINS[cd] %@", NSMetadataItemDisplayNameKey, $0) }
         let tree: (String) -> NSPredicate = { NSPredicate(format: "%K == %@", NSMetadataItemContentTypeTreeKey, $0) }
         if let types = q.kind.contentTypes {
-            parts.append(NSCompoundPredicate(orPredicateWithSubpredicates: types.map(tree)))
+            if !types.isEmpty { parts.append(NSCompoundPredicate(orPredicateWithSubpredicates: types.map(tree))) }
         } else {
             parts.append(NSCompoundPredicate(notPredicateWithSubpredicate: tree("public.folder")))
         }

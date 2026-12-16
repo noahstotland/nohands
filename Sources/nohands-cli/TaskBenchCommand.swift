@@ -203,7 +203,7 @@ private func today() -> String {
                 cfg.maxTaskSteps = sc.maxSteps
                 cfg.maxMediaTaskSteps = sc.maxSteps
                 // Every skill call of the run passes the scenario's sink gate.
-                let skills = SkillRunner(registry: .standard(sinks: sinks), policy: cfg.skillPolicy,
+                let skills = SkillRunner(registry: .bench(sinks: sinks), policy: cfg.skillPolicy,
                                          bench: BenchSinkGate(spec: sc.assistant, settings: sinks))
                 let executor = ActionExecutor(input: synth, ax: AXQuery(), overlay: overlay, config: cfg, harness: harness,
                                               skills: skills)

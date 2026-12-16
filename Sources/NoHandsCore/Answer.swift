@@ -61,24 +61,22 @@ public enum AnswerQuestion {
         return words.contains { questionWords.contains($0) || summaryWords.contains($0) } || words.starts(with: ["sum", "up"])
     }
 
-    /// A read with a spoken `recipient` (not a phone number or address): the `contacts.find` call that looks the name
-    /// up, so the read can use the contact's own name (`resolvedRead`). Nil for any other call.
-    public static func contactLookup(for call: SkillCall) -> SkillCall? {
-        // A skill with a `body` writes to the recipient (`mail.draft_reply`): it needs an address, which L3 resolves.
+    /// A read with a spoken `recipient` (not a phone number or address): the words to settle to one contact
+    /// (`RecipientStep`, with `contactOnly`), so the read can use the contact's own name (`resolvedRead`). Nil for any
+    /// other call.
+    public static func readRecipient(for call: SkillCall) -> (words: String, service: RecipientService)? {
+        // A skill with a `body` writes to the recipient (`mail.draft_reply`): the writer resolves it.
         guard let skill = SkillCatalog.named(call.name), skill.consequence == .readsPrivate, skill.field("body") == nil,
-              RecipientService(skill: call.name) != nil,
+              let service = RecipientService(skill: call.name),
               let words = call.text("recipient"), words.contains(where: \.isLetter), !MessagesHistory.isAddress(words)
         else { return nil }
-        return SkillCall(name: "contacts.find", fields: ["name": .text(words)])
+        return (words, service)
     }
 
-    /// The read with its recipient words replaced by the contact's name when `found` (the lookup's result) resolves to
-    /// exactly one contact (C2's rule: never a contact the user did not name). Anything else (a choice, nothing found,
-    /// no Contacts grant) keeps the words as spoken; the thread reader still checks the open thread's title.
-    public static func resolvedRead(_ call: SkillCall, found: SkillResult) -> SkillCall {
-        guard case .value(.candidates(let candidates), _) = found,
-              case .resolved(let r) = RecipientResolution.resolve(call, candidates: candidates),
-              let name = r.contact?.label, name.contains(where: \.isLetter) else { return call }
+    /// The read with its recipient words replaced by the name of the contact the user named or chose. A recipient with
+    /// no contact (an address) keeps the words; the thread reader still checks the open thread's title.
+    public static func resolvedRead(_ call: SkillCall, _ recipient: ResolvedRecipient) -> SkillCall {
+        guard let name = recipient.contact?.label, name.contains(where: \.isLetter) else { return call }
         return call.replacing("recipient", with: name)
     }
 }
