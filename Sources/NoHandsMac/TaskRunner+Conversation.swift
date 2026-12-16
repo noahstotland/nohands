@@ -125,6 +125,7 @@ extension TaskRunner {
                          labels firstLabels: [Int: UIElementInfo], settled firstSettle: Duration,
                          startStep: Int = 0) async -> ConversationEnd {
         inConversation = true
+        (surprise, surprisesInARow, surprisesInTask, lastActionEndMs) = (nil, 0, 0, nil)
         // The agent harness (plan A2): what a call read goes back in its result, and a person named in a skill call is
         // resolved in code from the user's words. The classic loop keeps neither.
         if agent != nil {
@@ -256,16 +257,21 @@ extension TaskRunner {
                 return await handBack(turn, n: n, goal: goal, mode: mode, names: labels)
             case .interrupted:
                 // Nothing of the cut-off reply is kept; the next turn says which of its calls ran, on a fresh screen.
+                // A surprise (plan V4) also says what appeared.
                 interrupting = false
+                let surprised = surprise
+                surprise = nil
                 claimed = confirming
                 refresh = true
+                if let surprised, !turn.acted { notes.append(Surprise.note(surprised, ran: [])) }
                 if turn.acted {
-                    let failure = turn.failure == ActionExecutor.cancelled ? Self.cutOffByUser : turn.failure ?? Self.cutOffByUser
+                    let cutOff = surprised == nil ? Self.cutOffByUser : Self.cutOffBySurprise
+                    let failure = turn.failure == ActionExecutor.cancelled ? cutOff : turn.failure ?? cutOff
                     record(StepRecord(intent: ActionSummary.described(turn.ran, targets: turn.targets), actions: turn.ran,
                                       failure: failure, targets: turn.targets), names: routes == nil ? [:] : labels.mapValues(\.title))
                     stepsRun = n
                     if turn.begun { trail.end(number: n, failure: failure); onTrail?(trail) }
-                    notes.append(Self.cutOffNote(turn))
+                    notes.append(surprised.map { Surprise.note($0, ran: Self.ranLines(turn)) } ?? Self.cutOffNote(turn))
                     // A results turn takes the next step number; the first turn stays step 1 (it carries the request).
                     if pending.results != nil { pending.request.step = n + 1 }
                 } else {
@@ -274,6 +280,7 @@ extension TaskRunner {
                 continue
             case .reply(let end, let ms):
                 reply = end
+                surprisesInARow = 0
                 picture = pending.request.vision   // without the picture when the API refused it
                 modelMs = max(0, ms - turn.actMs - turn.checkMs)
             }
@@ -478,8 +485,12 @@ extension TaskRunner {
     /// The next turn's word on a reply the user cut off after some of its calls ran.
     static func cutOffNote(_ turn: ConversationTurn) -> String {
         "Your last reply was cut off because the user spoke, and is not kept. Of its calls, these ran: "
-            + turn.order.compactMap { turn.results[$0]?.text }.joined(separator: "; ")
+            + ranLines(turn).joined(separator: "; ")
     }
+
+    static func ranLines(_ turn: ConversationTurn) -> [String] { turn.order.compactMap { turn.results[$0]?.text } }
+
+    static let cutOffBySurprise = "cut off: the screen changed"
 
     /// Pauses after a takeover until the user says a resume phrase (true); any other words, a stop or
     /// `takeoverPauseSeconds` of silence end the task (false).
@@ -517,6 +528,9 @@ extension TaskRunner {
             var end: TurnEnd?
             var thrown: (any Error)?
             var failedEvent: (status: Int, kind: String)?
+            // Plan V4: a sheet, a window or an app switch nothing of the agent's explains cuts the reply off.
+            let watch = watchForSurprise(turn)
+            defer { watch?.cancel() }
             await runCancellable { [weak self] in
                 guard let self else { return }
                 let lines = await transport.turn(body: body)
@@ -588,7 +602,7 @@ extension TaskRunner {
     /// One released tool call: decoded, then run (or held, in a confirming turn) unless the batch already stopped.
     private func handle(_ call: ToolCall, builder: ConversationRequestBuilder, turn: ConversationTurn, goal: String, mode: Mode) async {
         turn.order.append(call.id)
-        guard !turn.stopped else { turn.answer(call.id, ToolResult.notRun, error: true); return }
+        guard !turn.stopped, !interrupting else { turn.answer(call.id, ToolResult.notRun, error: true); return }
         switch builder.decode(call) {
         case .rejected(let reason):
             let raw = call.inputIsObject ? "" : " (INVALID_JSON: \(call.input.prefix(120)))"
@@ -602,10 +616,13 @@ extension TaskRunner {
             if action == .ignore { turn.terminal = .ignore; turn.stopped = true; turn.answer(call.id, "ignored"); return }
             if turn.holding { turn.held.append((call.id, [action], expect)); return }
             await runAct(call.id, [action], expect, turn: turn, goal: goal, mode: mode)
+            // A surprise came while that action ran: it finished; the reply stops here (plan V4).
+            if interrupting, surprise != nil { inFlight?.cancel() }
         case .actions(let actions):
             turn.valid += 1
             if turn.holding { turn.held.append((call.id, actions, nil)); return }
             await runAct(call.id, actions, nil, turn: turn, goal: goal, mode: mode)
+            if interrupting, surprise != nil { inFlight?.cancel() }
         case .zoom(let region):
             turn.valid += 1
             await runZoom(call.id, region, turn: turn)
@@ -661,9 +678,14 @@ extension TaskRunner {
             onTrail?(trail)
         }
         turn.targets.merge(Self.targets(actions, labels: turn.labels, overlay: overlay.state)) { $1 }
-        switch await act(actions, n: turn.n, intent: summary, goal: goal, mode: mode, labels: turn.labels,
-                         observation: turn.observation, picture: turn.picture, pointsNeedPicture: true,
-                         bindNames: first && keepsSlipFixes) {
+        // Plan V4: what the screen looked like before a press, to check it afterwards (agent harness only).
+        let check = expect == nil ? beginCheck(actions, turn: turn) : nil
+        let result = await act(actions, n: turn.n, intent: summary, goal: goal, mode: mode, labels: turn.labels,
+                               observation: turn.observation, picture: turn.picture, pointsNeedPicture: true,
+                               bindNames: first && keepsSlipFixes)
+        // What appears from here on for a moment is this action's doing, not a surprise (plan V4).
+        if agent != nil { actionEnded(expect: expect) }
+        switch result {
         case .end(let outcome, let hud):
             turn.ended = (outcome, hud)
             turn.stopped = true
@@ -674,7 +696,18 @@ extension TaskRunner {
             let data = executor.takeCallData()
             turn.found = executor.takeFound() ?? turn.found
             if let failure { turn.fail(id, "FAILED: \(failure)"); turn.failure = failure; return }
-            guard let expect else { turn.answer(id, "ok", data: data); return }
+            guard let expect else {
+                // A press that showed nothing stops the batch: the rest was planned on it having worked, and doing
+                // it again blindly could submit twice. Without enough to see, the result claims nothing.
+                var verdict = ActionVerdict.unknown
+                if let check { verdict = await finishCheck(check) }
+                switch verdict {
+                case .confirmed(let why): turn.answer(id, "ok; " + why, data: data)
+                case .noEffect(let why): turn.fail(id, why)
+                case .unknown: turn.answer(id, "ok", data: data)
+                }
+                return
+            }
             let checking = now()
             let fresh = await settle(mode: mode, readings: turn.screenReadings, after: actions, found: turn.found)
             turn.checkMs += Self.ms(checking.duration(to: now()))

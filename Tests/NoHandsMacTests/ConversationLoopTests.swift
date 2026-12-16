@@ -67,7 +67,7 @@ actor ScriptedClaude: IntentResolving, ConversationTransport {
 @MainActor private func runner(_ claude: ScriptedClaude, input: FakeInput, ledger: ConversationLedger = ConversationLedger(),
                                shots: FakeScreenshots? = FakeScreenshots(), confirmDone: Bool = false, maxSteps: Int = 12,
                                ax: FakeElements = FakeElements(), routes: FakeRouteStore? = nil, dailyCap: Double? = nil,
-                               harness: AgentHarness = .classic,
+                               harness: AgentHarness = .classic, watcher: FakeWatcher? = nil,
                                sleep: @escaping @Sendable (Duration) async -> Void = { _ in }) -> TaskRunner {
     let overlay = FakeOverlay(), audio = FakeAudio(), clock = FakeClock()
     ax.front = "Safari"
@@ -82,7 +82,7 @@ actor ScriptedClaude: IntentResolving, ConversationTransport {
     config.agentHarness = harness
     let executor = ActionExecutor(input: input, ax: ax, overlay: overlay, config: config, frontTimeout: .milliseconds(100), audio: audio)
     let r = TaskRunner(config: config, resolver: claude, executor: executor,
-                       observer: ScreenObserver(ax: ax, maxElements: config.maxObservedElements, audio: audio),
+                       observer: ScreenObserver(ax: ax, maxElements: config.maxObservedElements, audio: audio, watcher: watcher),
                        overlay: overlay, sleep: sleep, now: { clock.now() }, random: { 0 }, screenshots: shots, routes: routes)
     r.conversationLedger = ledger
     return r
@@ -557,4 +557,52 @@ private struct NoASR: Transcribing { func transcribe(_ samples: [Float]) async t
         // The card's area, padded to the smallest crop: x 0-120, y 0-80 of the current screenshot's pixels.
         #expect(second.contains("the area x 0-120, y 0-80") == agent, "agent \(agent)")
     }
+}
+
+/// Plan V4: on the agent harness a click is checked on the live frames: one that changed nothing where it aimed stops
+/// the batch, and the call after it is not run; one that changed it lets the batch go on. The classic loop checks nothing.
+@MainActor @Test func aClickThatChangedNothingStopsTheAgentsBatch() async {
+    // (harness, the click lights up what it aimed at, typed, what the click's result says)
+    let rows: [(AgentHarness, Bool, [String], String)] = [
+        (.agent, false, [], ActionCheck.noEffectLine),
+        (.agent, true, ["type:alpha"], "ok; confirmed: the screen changed where it aimed"),
+        (.classic, false, ["type:alpha"], #""tool_use_id":"t1_0","content":"ok""#),
+    ]
+    for (harness, lights, typed, result) in rows {
+        let calls = harness == .agent ? [(name: "click", input: #"{"number":1}"#), (name: "type_text", input: #"{"text":"alpha"}"#)]
+            : [(name: "act", input: #"{"kind":"click","target_kind":"label","target_number":1}"#), typeA]
+        let claude = ScriptedClaude([.calls(calls), .calls([done])])
+        let input = FakeInput(), live = FakeLiveCapture()
+        if lights { input.onClick = { live.show(at: 3, card: true, on: live.store.freshest()?.display) } }
+        let r = runner(claude, input: input, harness: harness)
+        r.liveView = live
+        _ = await r.run(goal: "click reload then type alpha", mode: .command)
+        let bodies = await claude.bodies
+        #expect(input.calls.filter { $0.hasPrefix("type:") } == typed, "\(harness) \(lights)")
+        #expect(bodies.count == 2 && bodies[1].contains(result), "\(harness) \(lights)")
+    }
+}
+
+/// Plan V4: a sheet that opens while the model thinks, with no action of the agent to explain it, cuts the reply off;
+/// the turn is asked again on the fresh screen with a line saying what appeared, and a destructive button on that
+/// sheet still waits for a spoken yes: the re-ask goes through the same guards.
+@MainActor @Test func aSurpriseCutsTheReplyOffAndTheReaskIsStillGuarded() async {
+    let watcher = FakeWatcher()
+    let claude = ScriptedClaude([.late([(name: "type_text", input: #"{"text":"alpha"}"#)]),
+                                 .calls([(name: "click", input: #"{"number":2}"#)]), .calls([done])],
+                                onTurn: { turn in if turn == 1 { watcher.appear(.sheetCreated) } })
+    let input = FakeInput(), ax = FakeElements()
+    let r = runner(claude, input: input, ax: ax, harness: .agent, watcher: watcher)
+    ax.elements += [UIElementInfo(id: 2, frame: CGRect(x: 200, y: 40, width: 80, height: 30), title: "Delete", role: "AXButton")]
+    let task = Task { await r.run(goal: "tidy up the downloads folder", mode: .command) }
+    await until { r.awaitedAnswer == .confirm }
+    let bodies = await claude.bodies
+    #expect(bodies.count == 2 && bodies[0].contains("2 [button] Delete"))
+    // The cut-off reply ran nothing and is not in the history: the second request is the first one sent again, plus the note.
+    #expect(input.calls.filter { $0.hasPrefix("type:") }.isEmpty)
+    #expect(bodies[1].contains("While you were thinking, a sheet or dialog opened in 'Safari'."))
+    #expect(!bodies[1].contains(#""role":"assistant""#))
+    r.answer("no")
+    #expect(await task.value == .stopped)
+    #expect(!input.calls.contains { $0.hasPrefix("click") })
 }

@@ -92,6 +92,15 @@ public final class LiveFrameStore<Pixels: Sendable>: Sendable {
     /// turn's reference. Empty while closed.
     public func takeKeyframes() -> [KeyframeChoice<Pixels>] { state.withLock { $0.isOpen ? $0.ring.takeKeyframes() : [] } }
 
+    /// The newest frame's thumbnail and the tiles that keep changing, for the action check (plan V4); nil while
+    /// closed or before the first frame.
+    public func latestThumb() -> (thumb: LumaThumb, busy: [Bool])? {
+        state.withLock { s in
+            guard s.isOpen, let t = s.ring.keyframes.latest else { return nil }
+            return (t, s.ring.keyframes.busy)
+        }
+    }
+
     /// The frames taken after `time` (host-clock seconds), oldest first.
     public func frames(since time: Double, display: UInt32? = nil) -> [LiveFrame<Pixels>] {
         state.withLock { $0.ring.frames(since: time, display: display) }
