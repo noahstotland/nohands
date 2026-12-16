@@ -42,6 +42,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let enrollItem = NSMenuItem(title: "Enroll My Voice…", action: #selector(enrollVoice), keyEquivalent: "")
     private let deleteVoiceItem = NSMenuItem(title: "Delete Voice Print", action: #selector(deleteVoicePrint), keyEquivalent: "")
     private let setupItem = NSMenuItem(title: "Setup Assistant…", action: #selector(openSetupAssistant), keyEquivalent: "")
+    /// Opens the command bar (plan U1) and shows its shortcut; works whether or not the hotkey registered.
+    private let commandBarItem = NSMenuItem(title: "Type a Request…", action: #selector(openCommandBar), keyEquivalent: "")
+    private let commandBar = CommandBarController()
+    private let commandBarHotkey = RegisteredHotkey()
     /// The first-run window (NH-237); listening waits while it is open.
     private var setupAssistant: SetupAssistantController?
     private var setupOpen = false
@@ -149,7 +153,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         claudeItem.isEnabled = false
         claudeUsageItem.isEnabled = false
         claudeUsageItem.isHidden = true
-        for item in [viewLogsItem, checkClaudeItem, localModelItem, localOfferItem, pauseItem, retryItem, accessibilityItem, screenRecordingItem, micItem, loginItem, claudeKeyItem, openConfigItem, enrollItem, deleteVoiceItem, setupItem] { item.target = self }
+        for item in [viewLogsItem, commandBarItem, checkClaudeItem, localModelItem, localOfferItem, pauseItem, retryItem, accessibilityItem, screenRecordingItem, micItem, loginItem, claudeKeyItem, openConfigItem, enrollItem, deleteVoiceItem, setupItem] { item.target = self }
         let title = NSMutableAttributedString(string: "● ", attributes: [.foregroundColor: NSColor.systemRed])
         title.append(NSAttributedString(string: "Grant Accessibility…"))
         accessibilityItem.attributedTitle = title
@@ -185,7 +189,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         recentItem.submenu = recentMenu
         rebuildRecentMenu()
-        for item in [stateItem, configItem, NSMenuItem.separator(), transcriptItem, recentItem, viewLogsItem, localModelItem, localOfferItem, harnessItem, claudeItem, claudeUsageItem, taskScreenshotsItem, checkClaudeItem, NSMenuItem.separator(),
+        for item in [stateItem, configItem, NSMenuItem.separator(), commandBarItem, transcriptItem, recentItem, viewLogsItem, localModelItem, localOfferItem, harnessItem, claudeItem, claudeUsageItem, taskScreenshotsItem, checkClaudeItem, NSMenuItem.separator(),
                      pauseItem, retryItem, accessibilityItem, screenRecordingItem, micItem, NSMenuItem.separator(), loginItem, statusBarItem, speakItem, enrollItem, deleteVoiceItem, packsItem, backendItem, claudeKeyItem, openConfigItem,
                      NSMenuItem.separator(), setupItem, quit] {
             menu.addItem(item)
@@ -1196,11 +1200,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         // Shown after the permission prompts so it is not buried; it also stays in the menu.
         if configInvalid { overlay.showHUD("config.json invalid: using defaults", duration: .seconds(4)) }
+        setUpCommandBar()
         refresh()
         refreshLocalModel()
         startPipelineIfReady()
         schedulePoll(every: 2)
     }
+
+    /// The command bar (plan U1): its hotkey (one HUD line when the value falls back or another app holds it) and the
+    /// pipeline it hands typed requests to. The menu item opens the bar either way.
+    private func setUpCommandBar() {
+        commandBar.onSubmit = { [weak self] text in
+            guard let self else { return }
+            guard let pipeline = self.pipeline, await pipeline.handleTyped(text) else {
+                if self.pipeline == nil || self.userPaused || self.axPaused {
+                    self.overlay.showHUD("NoHands is paused: resume listening to run typed requests", duration: .seconds(3))
+                }
+                return
+            }
+        }
+        commandBar.isRunning = { [weak self] in self?.pipeline?.hasRunningRequest ?? false }
+        commandBar.onStop = { [weak self] in
+            guard let pipeline = self?.pipeline else { return }
+            Task { await pipeline.handleTyped("stop") }   // Escape is a typed "stop": the same path, the same stop
+        }
+        let setting = config.commandBarShortcut
+        var line: String?
+        if case .fallback(_, let why) = setting { line = why }
+        if let hotkey = setting.hotkey {
+            switch commandBarHotkey.register(hotkey, action: { [weak self] in self?.commandBar.toggle() }) {
+            case .registered:
+                commandBar.shortcut = hotkey.display
+                commandBarItem.title = "Type a Request…  \(hotkey.display)"
+            case .taken:
+                line = "\(hotkey.display) is used by another app: type requests from the menu, or set commandBarHotkey"
+            case .failed:
+                line = "couldn't register \(hotkey.display): type requests from the menu, or set commandBarHotkey"
+            }
+        }
+        if let line { overlay.showHUD(line, duration: .seconds(5)) }
+    }
+
+    @objc private func openCommandBar() { commandBar.toggle() }
 
     private func schedulePoll(every seconds: TimeInterval) {
         pollTimer?.invalidate()
