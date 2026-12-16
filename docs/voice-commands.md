@@ -169,6 +169,19 @@ An answer to a question ("what did Emily say about Friday") shows on a panel in 
 
 Without a word the panel closes after 8 seconds plus about a second for every 16 characters, at most 45 seconds. A new answer replaces it.
 
+### Teach mode
+
+`teach me how to add a reminder`, `show me how to bookmark this page` or `walk me through adding a signature in mail` (a lead-in such as `can you` or `please` is fine) shows you the steps instead of doing them. For each step NoHands circles or points at what to use, with a short label, says one short line, and waits for you to do it. When you have done it (the screen shows what the step expected, or you clicked or typed and the screen changed) the marks come down and the next step is shown. The marks never take a click or the keyboard.
+
+| Say | Does |
+|---|---|
+| `next`, `next step`, `go on`, `continue`, `done`, `I did it`, `got it` | Moves on as if you did the step |
+| `skip`, `skip it`, `skip this step` | Skips the step |
+| `do it for me`, `do it`, `you do it` | NoHands does this one step for you, through the usual checks (a send or delete still asks) |
+| `stop`, `stop teaching`, `cancel`, `never mind` | Ends the walk and takes the marks down |
+
+Anything else you say goes to the model as your words, and the step is shown again or changed. After 5 minutes with no word and no progress the walk ends. Teach mode needs Claude with `agentHarness` set to `agent` ([Configuration](configuration.md)); on the local model a teach request is handed to Claude when `intentBackend` is `auto` with a key, and otherwise says it is not supported. It never runs the steps for you.
+
 ## Short commands: say the longer form
 
 A one-word command of one syllable is the easiest thing to mishear: `tab` comes out as "time", `save` as "say", `halt` as "hold" or even "pause". A misheard command goes to the model instead of pressing the key, or does nothing. Each of these has a longer form that does exactly the same and is heard more surely; the short form keeps working. When a short one was misheard and NoHands still worked out what you meant (a near miss, or the local model's repair), the row says so, for example `say "next field" for a surer match`.
