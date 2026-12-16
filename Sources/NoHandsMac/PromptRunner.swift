@@ -61,3 +61,84 @@ public struct OllamaPromptRunner: PromptRunning {
         return try ModelPrompt.payload(fromOllama: data)
     }
 }
+
+/// A runner that can show its answer while it is generated (the writer streams into the draft card, L3).
+public protocol PromptStreaming: PromptRunning {
+    /// Runs `prompt`, calling `partial` with the answer's JSON text so far each time more arrives; returns the whole
+    /// answer, as `run` does.
+    func run(_ prompt: ModelPrompt, partial: @escaping @Sendable (String) async -> Void) async throws -> String
+}
+
+extension PromptRunners {
+    /// The writer's runner for the backend in effect: on the local backend it streams from Ollama on loopback and
+    /// nothing else (the Claude key is never read); on Claude one request whose text arrives whole. Nil when off.
+    public static func writer(config: AppConfig, session: URLSession = .shared) -> (any PromptRunning)? {
+        switch config.effectiveBackend {
+        case .claude: ClaudePromptRunner(config: config, session: session)
+        case .local: OllamaStreamingPromptRunner(config: config, session: session)
+        case .off: nil
+        }
+    }
+}
+
+/// `OllamaPromptRunner` with `"stream": true`: the same loopback URL, model, `think` off and deadline
+/// (`localLlmDeadlineMs` for the whole answer). Each line Ollama sends holds the next piece of the answer.
+public struct OllamaStreamingPromptRunner: PromptStreaming {
+    let config: AppConfig
+    let session: URLSession
+    let think: OllamaThink?
+    public var model: String { config.resolvedLocalModel }
+
+    public init(config: AppConfig, session: URLSession = .shared, think: OllamaThink? = .off) {
+        self.config = config; self.session = session; self.think = think
+    }
+
+    public func run(_ prompt: ModelPrompt) async throws -> String { try await run(prompt) { _ in } }
+
+    public func run(_ prompt: ModelPrompt, partial: @escaping @Sendable (String) async -> Void) async throws -> String {
+        let deadline = Duration.milliseconds(config.localLlmDeadlineMs)
+        var request = URLRequest(url: config.ollamaBaseURL.appendingPathComponent("api/chat"))
+        request.httpMethod = "POST"
+        request.timeoutInterval = TimeInterval(deadline.components.seconds) + 2
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = prompt.ollamaBody(model: config.resolvedLocalModel, think: think, stream: true)
+        let session = self.session, sent = request
+        return try await withThrowingTaskGroup(of: String?.self) { group in
+            group.addTask { try await Self.read(sent, session: session, partial: partial) }
+            group.addTask { try await Task.sleep(for: deadline); return nil }
+            defer { group.cancelAll() }
+            guard let first = try await group.next(), let answer = first else { throw IntentError.timeout }
+            return answer
+        }
+    }
+
+    private static func read(_ request: URLRequest, session: URLSession,
+                             partial: @escaping @Sendable (String) async -> Void) async throws -> String {
+        var answer = ""
+        do {
+            for try await piece in IntentHTTP.lines(request, session: session) {
+                guard case .line(let line) = piece, !line.isEmpty else { continue }
+                guard let object = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any] else { continue }
+                if let error = object["error"] as? String {
+                    throw IntentError.http(500, String(error.prefix(OllamaIntentResolver.bodyPrefixLimit)))
+                }
+                if let more = (object["message"] as? [String: Any])?["content"] as? String, !more.isEmpty {
+                    answer += more
+                    await partial(answer)
+                }
+                if object["done"] as? Bool == true { break }
+            }
+        } catch let e as IntentError {
+            switch e {
+            case .network(let underlying):
+                let ns = underlying as NSError
+                if ns.domain == NSURLErrorDomain, OllamaIntentResolver.refusedCodes.contains(ns.code) { throw IntentError.localUnavailable }
+                throw e
+            case .http(404, let text) where text.contains("not found"): throw IntentError.modelMissing
+            default: throw e
+            }
+        }
+        guard !answer.isEmpty else { throw ModelAnswerError.noAnswer }
+        return answer
+    }
+}
