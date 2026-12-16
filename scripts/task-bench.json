@@ -2560,5 +2560,27 @@
         "maxWords": 40
       }
     }
+  },
+  {
+    "name": "pixel-excalidraw-rectangle",
+    "goal": "In Excalidraw, draw a rectangle in the middle of the canvas",
+    "start": {
+      "url": "https://excalidraw.com/"
+    },
+    "success": [
+      {
+        "elementVisible": "Stroke"
+      }
+    ],
+    "maxSteps": 8,
+    "tags": [
+      "pixel",
+      "canvas",
+      "web"
+    ],
+    "cleanup": [
+      "escape",
+      "closeTab"
+    ]
   }
 ]
