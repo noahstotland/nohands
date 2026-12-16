@@ -206,3 +206,35 @@ extension CommandGrammar {
         return nil
     }
 }
+
+/// The grammar commands the router may choose from for one utterance the grammar did not match (L2, plan section 4
+/// "Repair a misheard command").
+extension CommandGrammar {
+    /// Global and front-app phrases close to `heard`: those that sound close (`NearMatch.score`, the near-miss pass's
+    /// own measure) first, then those sharing at least half their words by sound ("close the other taps" shares
+    /// close, other, tabs). Destructive phrases are offered too: a chosen one runs through the grammar as if heard
+    /// right, so it still asks first where it would. Never a stop phrase, and nothing for an utterance over 8 words.
+    public func routerCandidates(_ heard: String, frontmost bundleID: String?, limit: Int = RouterRequest.maxCandidates) -> [String] {
+        let tokens = Self.normalize(heard)
+        guard !tokens.isEmpty, tokens.count <= 8, limit > 0 else { return [] }
+        let h = NearMatch.Phrase(tokens.joined(separator: " "))
+        func keys(_ words: [String]) -> [String] {
+            words.filter { !UtteranceMerger.functionWords.contains($0) }.map(PhoneticKey.word).filter { !$0.isEmpty }
+        }
+        let said = Set(keys(tokens))
+        var scored: [String: Int] = [:]
+        for c in Self.globalNearCandidates + (bundleID.map(packNearCandidates) ?? []) where !StopWords.isStop(c.phrase.text) {
+            let score: Int
+            if let s = NearMatch.score(h, c.phrase, .command) {
+                score = s
+            } else {
+                let words = keys(c.phrase.text.split(separator: " ").map(String.init))
+                let shared = words.filter(said.contains).count
+                guard shared > 0, shared * 2 >= words.count else { continue }
+                score = 100 - 10 * shared + 5 * (words.count - shared)   // after every sound match
+            }
+            scored[c.phrase.text] = min(score, scored[c.phrase.text] ?? .max)
+        }
+        return scored.sorted { $0.value != $1.value ? $0.value < $1.value : $0.key < $1.key }.prefix(limit).map(\.key)
+    }
+}

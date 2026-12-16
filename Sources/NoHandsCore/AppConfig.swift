@@ -128,6 +128,9 @@ public struct AppConfig: Codable, Equatable, Sendable {
     /// Which task loop runs (NH-206): `auto` runs the conversation loop on the Claude backend and the classic loop on
     /// the local one; `conversation` and `classic` pick one (the local backend always gets the classic loop).
     public var taskLoop: TaskLoop = .auto
+    /// What the local backend does with a request the grammar does not match (L2): `router` asks the model once to pick
+    /// a skill, a near command or a refusal; `experimental` runs the classic task loop instead.
+    public var localTasks: LocalTasks = .router
     /// The conversation loop sends a downscaled picture of the focused window with each step's screen (NH-206).
     public var taskScreenshots: Bool = true
     /// Record each command in the command log (NH-156). Off, nothing new is recorded; existing entries stay until cleared.
@@ -177,7 +180,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         case localLlmDeadlineMs, localMaxObservedElements
         case desktopHarness, agentDesktopPath, agentDesktopTimeoutMs, agentDesktopSnapshotMs, agentDesktopHeadedFallback, agentDesktopTrace
         case echoCancellation, speakFeedback, attentionWord, visionFallback, vocabulary, macros, followUpWindowMs, routeMemory, routeReplay, commandLog, correctionLog, messagesDatabase, recentMemory, autoPacks, submitPacks
-        case confirmDone, taskLoop, taskScreenshots
+        case confirmDone, taskLoop, taskScreenshots, localTasks
         case packRegistryURL, packRegistryKey
         case partialTranscripts, shortPauseMs, endOfTurnModel
         case speakerThreshold, speakerShortThreshold, speakerConfidentThreshold
@@ -258,6 +261,8 @@ public struct AppConfig: Codable, Equatable, Sendable {
         d.skillCountdownMs = (try? c.decodeIfPresent(Int.self, forKey: .skillCountdownMs)) ?? d.skillCountdownMs
         // Lenient: a missing key, an unknown string or a non-string is `auto`.
         d.taskLoop = ((try? c.decodeIfPresent(String.self, forKey: .taskLoop)) ?? nil).flatMap(TaskLoop.init(rawValue:)) ?? .auto
+        // Lenient: a missing key, an unknown string or a non-string is `router`.
+        d.localTasks = ((try? c.decodeIfPresent(String.self, forKey: .localTasks)) ?? nil).flatMap(LocalTasks.init(rawValue:)) ?? .router
         // Lenient: a `vocabulary` that is not a list is ignored and counted as one skipped entry; each bad entry is skipped inside `Vocabulary`.
         if c.contains(.vocabulary) {
             d.vocabulary = (try? c.decode(Vocabulary.self, forKey: .vocabulary)) ?? Vocabulary(skipped: 1)
