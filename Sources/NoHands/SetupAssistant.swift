@@ -22,6 +22,8 @@ struct SetupHooks {
     var saveClaudeKey: (String) throws -> Void
     /// Saves and applies the model choice.
     var chooseBackend: (BackendChoice) -> Void
+    /// The Ready page came up (true) or was left with Go Back (false): its try-it commands are listened for.
+    var tryCommands: (Bool) -> Void
     /// Waits for the speech model the app started downloading when the assistant opened; false if it failed.
     var speechReady: () async -> Bool
     /// The Ready page's Start button.
@@ -49,7 +51,11 @@ final class SetupModel: ObservableObject {
 
     let location = AppMover.location
     let steps: [SetupStep]
-    @Published var step: SetupStep
+    @Published var step: SetupStep {
+        didSet { if (step == .ready) != (oldValue == .ready) { hooks.tryCommands(step == .ready) } }
+    }
+    /// The Ready page's try-it commands heard and run so far.
+    @Published var tried: Set<SetupTryIt> = []
     @Published var mic = Permissions.microphoneStatus()
     @Published var accessibility = Permissions.accessibilityGranted(prompt: false)
     @Published var screenRecording = Permissions.screenRecordingGranted()
@@ -147,6 +153,11 @@ final class SetupModel: ObservableObject {
     }
 
     func skipMove() { step = steps[index + 1] }
+
+    /// A grammar command ran: one of the Ready page's try-it commands ticks its row there.
+    func commandRan(_ actions: [Action]) {
+        if step == .ready, let row = SetupTryIt.row(for: actions) { tried.insert(row) }
+    }
 
     // MARK: install
 
@@ -337,6 +348,8 @@ final class SetupAssistantController: NSObject, NSWindowDelegate {
     }
 
     func close() { window?.close() }
+
+    func commandRan(_ actions: [Action]) { if window != nil { model?.commandRan(actions) } }
 
     func windowWillClose(_ notification: Notification) {
         model?.stop()
@@ -683,7 +696,14 @@ private struct ReadyPage: View {
         VStack(alignment: .leading, spacing: 14) {
             PageHeader(title: "You're all set",
                        subtitle: "NoHands lives in the menu bar at the top of your screen. Click its face icon for settings.")
-            Text("Try saying").font(.headline)
+            Text("Try it now").font(.headline)
+            HStack(spacing: 20) {
+                ForEach(SetupTryIt.allCases, id: \.self) { command in
+                    Label("“\(command.rawValue)”", systemImage: model.tried.contains(command) ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(model.tried.contains(command) ? brand : .primary)
+                }
+            }
+            Text("More to say later").font(.headline)
             Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 8) {
                 ForEach(phrases, id: \.0) { phrase, meaning in
                     GridRow {
