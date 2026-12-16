@@ -58,6 +58,10 @@ func usage() -> Never {
                                      (the local router and the writer on the local model, with Contacts and the Messages
                                       thread from fixture files: prints the recipient, the draft and the timings; sends,
                                       opens and types nothing)
+      nohands-cli list-cost [--replay <file>]
+                                     (the element text each task turn appends, full list against the agent harness's
+                                      diff (plan V5), over the task-bench replays (default scripts/task-bench-replay.json)
+                                      and synthetic sequences; characters and tokens at four characters a token; no model)
       nohands-cli enroll [--files <wav>...] [--out <file>]
                                      (records you reading 5 phrases, or reads the files, and saves your voice print, numbers
                                       only, to ~/.config/nohands/voiceprint.json; NoHands then acts only on that voice,
@@ -586,6 +590,8 @@ var exitStatus: Int32 = 0
             exitStatus = await liveCapture(rest)
         case "eval":
             exitStatus = try await runEval(rest)
+        case "list-cost":
+            exitStatus = listCost(rest)
         case "write-dry-run":
             exitStatus = try await writerDryRun(rest)
         case "listen":
