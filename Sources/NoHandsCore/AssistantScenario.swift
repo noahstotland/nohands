@@ -18,6 +18,7 @@ public enum AssistantFeature: String, Sendable, CaseIterable, Equatable {
 public enum AssistantBench {
     public static let shipped: Set<String> = [
         "messages.send", "messages.open_thread", "contacts.find", "draftCard", "messages.read_thread", "read:messages",
+        "mail.read_message", "mail.search", "mail.draft", "mail.draft_reply", "mail.send_draft", "read:mail-drafts",
     ]
 
     /// Whether a name is a capability a scenario may need.
@@ -197,6 +198,9 @@ public struct AssistantSpec: Equatable, Sendable {
             guard let c = call.container, c.caseInsensitiveCompare(want) == .orderedSame else {
                 return "\(skill.name) may only use \(want)"
             }
+        case "mail" where ScenarioSink.area(writtenBy: skill.name) != nil:
+            // A send never gets here (`problem` refuses every `sends` skill but the own-thread message).
+            guard call.container == MailSkill.drafts else { return "\(skill.name) may only write an unsent draft" }
         default: break
         }
         return nil
