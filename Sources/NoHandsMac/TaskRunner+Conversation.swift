@@ -116,7 +116,9 @@ extension TaskRunner {
         // The guards read the goal plus the words the user added while the task ran (NH-227).
         var goal = goal
         var observation = first, labels = firstLabels, settled = firstSettle
-        let builder = ConversationRequestBuilder(model: config.intentModel, effort: config.intentEffort, harness: taskHarness)
+        let builder = conversationBuilder(harness: taskHarness)
+        // The agent harness's token cap (plan A3); the classic loop has none.
+        var spend = agent?.taskSpend
         var convo = Conversation()
         // Early start's picture, when the first screen is the one it photographed.
         var picture = startStep == 0 ? earlyPicture : nil
@@ -140,6 +142,11 @@ extension TaskRunner {
             // A `done` claimed on the last step still gets its one confirm turn.
             if n > maxSteps && claimed == nil { return .ended(await finish(.stuck(Self.stepLimit))) }
             if isCancelled { return .ended(await finish(.stopped)) }
+            // The cap is checked before each request; the one that crossed it was let finish.
+            if let spend, spend.reached {
+                PipelineLog.info("task: token cap \(spend.cap) reached at \(Int(spend.tokens)) before turn \(n)")
+                return .ended(await finish(.failed(spend.stopLine)))
+            }
             // The turn boundary (NH-227): a takeover pauses here; the user's words go into the turn about to be sent. A
             // takeover during the re-read pauses again before the turn streams (nothing between here and the stream
             // waits).
@@ -217,6 +224,7 @@ extension TaskRunner {
                 modelMs = max(0, ms - turn.actMs - turn.checkMs)
             }
             await transport.record(reply.usage)
+            spend?.add(reply.usage)
             PipelineLog.info("claude: turn \(n) \(modelMs + turn.actMs + turn.checkMs)ms first-action=\(turn.firstActionMs.map { "\($0)ms" } ?? "-") "
                              + ClaudeUsage.logFragment(reply.usage))
             if reply.stopReason == "refusal" {

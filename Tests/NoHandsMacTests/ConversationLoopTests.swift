@@ -94,6 +94,21 @@ private let done = (name: "done", input: #"{"summary":"Typed both"}"#)
     #expect(bodies[2].contains("expectation missed: window title does not contain"))
 }
 
+@MainActor @Test func theAgentSettingsDriveTheRequestAndTheTokenCapEndsTheTaskBeforeTheNextOne() async {
+    // Each scripted turn costs (50 + 800 × 0.05 + 30 × 5) × 2 = 480 input-equivalent tokens on Claude Opus 5.5 in fast mode.
+    let claude = ScriptedClaude([.calls([typeA]), .calls([typeB]), .calls([done])])
+    let input = FakeInput()
+    let r = runner(claude, input: input, shots: nil)
+    r.agent = AgentSettings(model: "claude-opus-5-5", effort: "low", fastMode: true, maxSteps: 40, taskTokenCap: 900)
+    let spend = r.agent!.taskSpend
+    #expect(await r.run(goal: "type alpha then beta", mode: .command) == .failed(spend.stopLine))
+    let bodies = await claude.bodies
+    // The second request was in flight when the total crossed the cap: it finished and its call ran; no third went out.
+    #expect(bodies.count == 2 && input.calls.filter { $0.hasPrefix("type:") } == ["type:alpha", "type:beta"])
+    #expect(bodies.allSatisfy { $0.contains(#""model":"claude-opus-5-5""#) && $0.contains(#""effort":"low""#) && $0.contains(#""speed":"fast""#) })
+    #expect(bodies[1].contains("Step 2 of 40"))
+}
+
 @MainActor @Test func aCallTheGuardsRefuseDoesNotRunNorDoTheCallsAfterIt() async {
     let close = (name: "act", input: #"{"kind":"close_app","app_name":"Safari"}"#)
     let claude = ScriptedClaude([.calls([close, typeA]), .calls([done])])
