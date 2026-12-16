@@ -144,6 +144,6 @@ The scenarios tagged `assistant` are the acceptance target for the agent parity 
 
 2. In Contacts, add **Emily Benchley** with your own iMessage address only, and **Sam Benchley** with `sam.benchley@example.com` (only ever used in unsent drafts). If you have a real contact named Emily, "reply to emily" may ask which one; the bench never answers, and the gate refuses a send to anyone but you.
 3. In Messages, open a conversation with your own address and type the lines listed in the scenarios' `thread` (they show as yours; the answers are judged on the facts, not who said them).
-4. Make a calendar, a Reminders list and a Notes folder with the scratch names, and add the reminders `bench buy stamps` and `bench call the plumber` to that list.
+4. Make a calendar, a Reminders list and a Notes folder (in the default Notes account: a bench run's `notes.create` writes there, and the `read:notes` reader reads the notes made since the run began) with the scratch names, and add the reminders `bench buy stamps` and `bench call the plumber` to that list.
 5. Mail needs an account; drafts stay in Drafts. Delete the bench's drafts, events, reminders and notes yourself when you want; the bench never deletes anything.
 
