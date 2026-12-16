@@ -334,9 +334,64 @@ public struct CommandGrammar: Sendable {
             guard case .pane(let pane) = request else { return nil }
             return plain([.system(.openSettings(pane))])
         }
+        // The tables alone, never a pattern: the words, the words without their lead, the words without fillers.
+        func table(_ words: [String]) -> GrammarMatch? {
+            let key = words.joined(separator: " ")
+            if let hit = pack?[key] { return fromPack(key, hit) }
+            if let hit = Self.exact[key] { return fromGlobal(key, hit) }
+            let (bare, dropped) = PhraseLead.strip(words)
+            let phrase = bare.joined(separator: " ")
+            if let hit = pack?[phrase] { return fromPack(phrase, hit) }
+            if dropped == .open, bare.count > 1, let hit = Self.exact[phrase] { return fromGlobal(phrase, hit) }
+            return Self.strippedExactKey(words).flatMap { key in Self.exact[key].map { fromGlobal(key, $0) } }
+        }
+        // A phrase that names its app (NH-262), before "open a new chrome window" is read as an app of that name.
+        if CommandCanonical.verbatimLeadLength(tokens) == 0 {
+            let spoken = appID.map { Self.withoutAppName(tokens, names: packs.names(for: $0)) } ?? tokens
+            if Self.closesAllTabs(spoken) { return table(["close", "window"]) }
+            // Two words that carry meaning must be left: "open finder" in Finder is not Finder's "open".
+            if spoken != tokens, spoken.filter({ !Self.fillers.contains($0) }).count > 1, let hit = table(spoken) { return hit }
+            if let hit = newInApp(tokens) { return plain(hit) }
+        }
         if let hit = parsePattern(tokens, transcript: transcript) { return plain(hit) }
         if let key = Self.strippedExactKey(tokens), let hit = Self.exact[key] { return fromGlobal(key, hit) }
         return nil
+    }
+
+    /// The words without the name of the app in front (one of `names`, a pack's name as words), and without an "in" or
+    /// "on" before it: "new chrome window" and "new window in chrome" are "new window". Unchanged when no name is said.
+    static func withoutAppName(_ tokens: [String], names: [[String]]) -> [String] {
+        for name in names.sorted(by: { $0.count > $1.count }) where tokens.count > name.count {
+            guard let at = (0...(tokens.count - name.count)).first(where: { Array(tokens[$0..<($0 + name.count)]) == name }) else { continue }
+            let from = at > 0 && ["in", "on"].contains(tokens[at - 1]) ? at - 1 : at
+            return Array(tokens[..<from] + tokens[(at + name.count)...])
+        }
+        return tokens
+    }
+
+    /// "close all tabs", "close all these tabs", "close all the tabs in this window": every tab of the front window,
+    /// which is the window. "close all other tabs" is `parseTab`'s.
+    static func closesAllTabs(_ tokens: [String]) -> Bool {
+        guard tokens.starts(with: ["close", "all"]) else { return false }
+        let rest = Array(tokens.dropFirst(2).drop(while: { ["of", "the", "these", "those", "my"].contains($0) }))
+        guard rest.first == "tabs" else { return false }
+        return rest.count == 1 || (rest.count == 4 && ["in", "on", "of"].contains(rest[1])
+                                   && ["this", "the", "that", "my"].contains(rest[2]) && rest[3] == "window")
+    }
+
+    /// "new chrome window", "open a new tab in safari" with that app not in front: the app is opened, then gets its
+    /// pack's (or the global) "new window" or "new tab" keys. Built-in packs only: an installed pack's keys are never
+    /// pressed in an app found by name. nil for any other name, which keeps its reading.
+    private func newInApp(_ tokens: [String]) -> [Action]? {
+        let words = PhraseLead.strip(tokens).tokens
+        guard words.count >= 3, words[0] == "new" else { return nil }
+        let named = ["window", "tab"].contains(words[1]) && ["in", "on"].contains(words[2]) && words.count > 3
+        let kind = named ? words[1] : words[words.count - 1]
+        let name = Array(named ? words[3...] : words[1..<(words.count - 1)])
+        guard ["window", "tab"].contains(kind), let app = packs.packs.first(where: { Self.normalize($0.name) == name }),
+              AppPacks.all.contains(app), !app.confirms.contains("new " + kind),
+              let keys = app.phrases["new " + kind] ?? Self.exact["new " + kind] else { return nil }
+        return [.openApp(name.joined(separator: " "))] + keys
     }
 
     /// A pack's typing lead ("jump to design team"): the lead's actions, then the rest typed in the speaker's words,

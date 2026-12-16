@@ -28,3 +28,28 @@ private let chrome = "com.google.Chrome"
         #expect(!StopWords.isStop(phrase) && !phrase.split(separator: " ").contains("stop"), Comment(rawValue: phrase))
     }
 }
+
+/// NH-262: a phrase that names its app is the phrase without the name, not an app, a click or the model's.
+@Test func phrasesThatNameTheirApp() {
+    let grammar = CommandGrammar()
+    let newWindow: [Action] = [.pressKey(KeyChord(.n, [.command]))], closeWindow: [Action] = [.pressKey(KeyChord(.w, [.command, .shift]))]
+    let slack = "com.tinyspeck.slackmacgap"
+    let rows: [(String, String?, [Action]?)] = [
+        ("Open a new Chrome window.", chrome, newWindow), ("new window in chrome", chrome, newWindow),
+        ("Close this Chrome window.", chrome, closeWindow), ("close this chrome tab", chrome, [.pressKey(KeyChord(.w, [.command]))]),
+        ("Close all these tabs on this Chrome window.", chrome, closeWindow),
+        ("close all these chrome tabs on this window", chrome, closeWindow), ("close all tabs", chrome, closeWindow),
+        // The app is not in front: it is opened first, and gets its own keys.
+        ("Open a new Chrome window.", slack, [.openApp("chrome")] + newWindow),
+        ("open a new tab in safari", nil, [.openApp("safari"), .pressKey(KeyChord(.t, [.command]))]),
+        ("new vs code window", slack, [.openApp("vs code"), .pressKey(KeyChord(.n, [.command, .shift]))]),
+        // Unchanged: the app itself, the user's own words, other tabs, and a name that is no built-in pack.
+        ("open chrome", chrome, [.openApp("chrome")]), ("open finder", "com.apple.finder", [.openApp("finder")]),
+        ("type new chrome window", chrome, [.typeText("New chrome window")]), ("close all other tabs", chrome, [.closeOtherTabs]),
+        ("new notes window", slack, nil), ("close all chrome tabs", slack, nil),
+    ]
+    for (spoken, app, want) in rows { #expect(grammar.parse(spoken, frontmost: app) == want, "\(spoken) in \(app ?? "none")") }
+    // An installed pack's keys are never pressed in an app found by name.
+    let installed = AppPack(name: "Notes", bundleIDs: ["com.example.other"], phrases: ["new window": newWindow])
+    #expect(CommandGrammar(packs: PackSet(installed: [installed])).parse("new notes window", frontmost: slack) == nil)
+}
