@@ -28,6 +28,11 @@ public struct SkillCall: Equatable, Hashable, Codable, Sendable {
         if case .integer(let n)? = fields[field] { n } else { nil }
     }
 
+    /// Every field as text, an integer as its digits: for scoring and logs.
+    public var strings: [String: String] {
+        fields.mapValues { if case .integer(let n) = $0 { String(n) } else if case .text(let s) = $0 { s } else { "" } }
+    }
+
     /// The same call with one text field replaced: the draft card's final text goes back into `body` this way.
     public func replacing(_ field: String, with text: String) -> SkillCall {
         var copy = fields
@@ -38,7 +43,10 @@ public struct SkillCall: Equatable, Hashable, Codable, Sendable {
     /// Reads `{"skill": "<name>", "fields": {...}}` (the `kind` key of an action is ignored) and checks it against
     /// `catalog`: a known skill, only its fields, each of its kind (an integer is a JSON number, a choice one of its
     /// values), every required field present, no text over `maxText`. JSON null and blank text are absent.
-    public static func decode(_ object: [String: Any], catalog: [SkillDefinition] = SkillCatalog.all) throws(SkillRejection) -> SkillCall {
+    /// `complete` false lets a required field be missing: the router may leave out what the request does not say (a
+    /// recipient never named), and `SkillGuard` refuses the call later with the field it needs.
+    public static func decode(_ object: [String: Any], catalog: [SkillDefinition] = SkillCatalog.all,
+                              complete: Bool = true) throws(SkillRejection) -> SkillCall {
         guard let name = object["skill"] as? String, !name.isEmpty else { throw .noSkill }
         guard let skill = catalog.first(where: { $0.name == name }) else { throw .unknownSkill(SkillRejection.clean(name)) }
         let raw: [String: Any]
@@ -62,12 +70,12 @@ public struct SkillCall: Equatable, Hashable, Codable, Sendable {
             }
         }
         let call = SkillCall(name: name, fields: fields)
-        _ = try call.checked(catalog: catalog)
+        _ = try call.checked(catalog: catalog, complete: complete)
         return call
     }
 
     /// The call's skill when the call is valid against `catalog`, else why not. `SkillGuard` runs this on every call.
-    public func checked(catalog: [SkillDefinition] = SkillCatalog.all) throws(SkillRejection) -> SkillDefinition {
+    public func checked(catalog: [SkillDefinition] = SkillCatalog.all, complete: Bool = true) throws(SkillRejection) -> SkillDefinition {
         guard let skill = catalog.first(where: { $0.name == name }) else { throw .unknownSkill(SkillRejection.clean(name)) }
         for (key, value) in fields {
             guard let field = skill.field(key) else { throw .unknownField(skill: name, field: SkillRejection.clean(key)) }
@@ -80,7 +88,7 @@ public struct SkillCall: Equatable, Hashable, Codable, Sendable {
             default: throw .wrongType(skill: name, field: key)
             }
         }
-        if let missing = skill.fields.first(where: { $0.required && fields[$0.name] == nil }) {
+        if complete, let missing = skill.fields.first(where: { $0.required && fields[$0.name] == nil }) {
             throw .missingField(skill: name, field: missing.name)
         }
         return skill
@@ -113,24 +121,5 @@ public enum SkillRejection: Error, Equatable, Sendable {
     static func clean(_ s: String) -> String {
         let kept = String(s.unicodeScalars.filter { ($0.isASCII && CharacterSet.alphanumerics.contains($0)) || $0 == "." || $0 == "_" }.prefix(40))
         return kept.isEmpty ? "(unnamed)" : kept
-    }
-}
-
-extension RouterResult {
-    /// The router's skill answer as a call (L2): fields are strings there, an integer field as its digits. Nil for any
-    /// other route.
-    public func skillCall(catalog: [SkillDefinition] = SkillCatalog.all) throws(SkillRejection) -> SkillCall? {
-        guard case .skill(let name, let strings) = self else { return nil }
-        let skill = catalog.first { $0.name == name }
-        var raw: [String: Any] = [:]
-        for (key, value) in strings {
-            if case .integer? = skill?.field(key)?.kind {
-                guard let n = Int(value) else { throw .wrongType(skill: name, field: SkillRejection.clean(key)) }
-                raw[key] = n
-            } else {
-                raw[key] = value
-            }
-        }
-        return try SkillCall.decode(["skill": name, "fields": raw], catalog: catalog)
     }
 }

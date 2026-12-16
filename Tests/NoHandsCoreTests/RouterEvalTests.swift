@@ -12,20 +12,22 @@ private func object(_ json: String) -> [String: Any] {
 
 @Test func routerAnswersBreakingTheCatalogAreRejected() {
     let offered = ["close tab", "new tab"]
+    func call(_ name: String, _ fields: [String: SkillValue]) -> RouterResult { .skill(SkillCall(name: name, fields: fields)) }
     // (answer, expected result or nil for rejected)
     let rows: [(String, RouterResult?)] = [
         (#"{"route":"skill","skill":"messages.send","fields":{"recipient":"emily","body":"hi","wording":"reported","count":""}}"#,
          nil),   // count is not a messages.send field, even empty
         (#"{"route":"skill","skill":"messages.send","fields":{"recipient":"emily","body":"hi","wording":"reported"}}"#,
-         .skill("messages.send", fields: ["recipient": "emily", "body": "hi", "wording": "reported"])),
+         call("messages.send", ["recipient": .text("emily"), "body": .text("hi"), "wording": .text("reported")])),
         (#"{"route":"skill","skill":"messages.read_thread","fields":{"recipient":"","count":5}}"#,
-         .skill("messages.read_thread", fields: ["count": "5"])),            // an empty recipient is no recipient
+         call("messages.read_thread", ["count": .integer(5)])),            // an empty recipient is no recipient
         (#"{"route":"skill","skill":"messages.read_thread","fields":{"count":"five"}}"#, nil),   // wrong type
         (#"{"route":"skill","skill":"messages.send","fields":{"wording":"paraphrase"}}"#, nil), // not a choice
         (#"{"route":"skill","skill":"messages.delete","fields":{}}"#, nil),                     // not in the catalog
         (#"{"route":"command","command":"Close Tab"}"#, .command("close tab")),
         (#"{"route":"command","command":"close window"}"#, nil),                                // not offered
         (#"{"route":"write_only","fields":{"body":"hello"}}"#, nil),                            // no wording
+        (#"{"route":"write_only","fields":{"body":"hello","wording":"literal","recipient":"sam"}}"#, nil),   // no recipient there
         (#"{"route":"write_only","fields":{"body":"hello","wording":"literal"}}"#, .writeOnly(body: "hello", wording: "literal")),
         (#"{"route":"ignore","skill":"messages.send"}"#, .ignore),
         (#"{"route":"maybe"}"#, nil),
@@ -46,9 +48,18 @@ private func object(_ json: String) -> [String: Any] {
         }
     }
     #expect(Set(SkillCatalog.all.map(\.name)).count == SkillCatalog.all.count)
+    // One branch per answer shape; a skill's branch holds only its own fields, so a field cannot land on another skill.
     for (candidates, offersCommand) in [([String](), false), (["new tab"], true)] {
-        let s = RouterPrompt.schema(candidates: candidates).serialized
-        #expect(s.contains(#""command""#) == offersCommand && s.contains(#""command":{"type""#) == offersCommand)
+        guard let schema = RouterPrompt.schema(candidates: candidates).foundationObject as? [String: Any],
+              let branches = schema["anyOf"] as? [[String: Any]] else { Issue.record("no anyOf"); continue }
+        func routes(_ b: [String: Any]) -> [String] { (((b["properties"] as? [String: Any])?["route"] as? [String: Any])?["enum"] as? [String]) ?? [] }
+        #expect(branches.contains { routes($0) == ["command"] } == offersCommand)
+        #expect(branches.count == SkillCatalog.all.count + (offersCommand ? 4 : 3))
+        for skill in SkillCatalog.all {
+            let branch = branches.first { (($0["properties"] as? [String: Any])?["skill"] as? [String: Any])?["enum"] as? [String] == [skill.name] }
+            let fields = ((branch?["properties"] as? [String: Any])?["fields"] as? [String: Any])?["properties"] as? [String: Any]
+            #expect(fields.map { Set($0.keys) } == Set(skill.fields.map(\.name)), "\(skill.name)")
+        }
     }
     // The cached prefix is the same for every request.
     let a = RouterPrompt.prompt(say: "a", app: "Finder", candidates: []), b = RouterPrompt.prompt(say: "b", app: "Mail", candidates: ["x"])
@@ -61,12 +72,13 @@ private func object(_ json: String) -> [String: Any] {
          {"route":"skill","skill":"mail.send_draft","fields":{"recipient":null}},
          {"route":"command","command":"new tab"}]
         """#.utf8))
+    func skill(_ name: String, _ fields: [String: String]) -> RouterResult { .skill(SkillCall(name: name, fields: fields.mapValues(SkillValue.text))) }
     let rows: [(RouterResult, Bool)] = [
-        (.skill("messages.send", fields: ["recipient": "Emily", "body": "that I'm late.", "wording": "reported", "extra": "x"]), true),
-        (.skill("messages.send", fields: ["recipient": "emily", "body": "I am late", "wording": "literal"]), false),
-        (.skill("messages.send", fields: ["body": "I am late", "wording": "reported"]), false),       // recipient missing
-        (.skill("mail.send_draft", fields: [:]), true),
-        (.skill("mail.send_draft", fields: ["recipient": "sam"]), false),                              // guessed a recipient
+        (skill("messages.send", ["recipient": "Emily", "body": "that I'm late.", "wording": "reported", "extra": "x"]), true),
+        (skill("messages.send", ["recipient": "emily", "body": "I am late", "wording": "literal"]), false),
+        (skill("messages.send", ["body": "I am late", "wording": "reported"]), false),       // recipient missing
+        (skill("mail.send_draft", [:]), true),
+        (skill("mail.send_draft", ["recipient": "sam"]), false),                              // guessed a recipient
         (.writeOnly(body: "I am late", wording: "reported"), false),
         (.command("New Tab"), true),
         (.ignore, false),
