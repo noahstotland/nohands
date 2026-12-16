@@ -86,6 +86,24 @@ private func call(_ name: String, _ fields: [String: String] = [:]) -> SkillCall
     #expect(AnswerQuestion.readRecipient(for: call("mail.draft_reply", ["recipient": "emily", "body": "hi"])) == nil)   // writes
 }
 
+/// A read only opens the messages of someone the user named (H1, as for a send): a name on screen is refused.
+@Test func aReadNamesOnlyAPersonTheUserSaid() {
+    // (the call, what the user said, refused)
+    let table: [(SkillCall, String, Bool)] = [
+        (call("messages.read_thread", ["recipient": "emily"]), "what did emily say", false),
+        (call("messages.read_thread", ["recipient": "Siobhan"]), "what did shivon say", false),     // the recognizer's spelling
+        (call("messages.read_thread", ["recipient": "+1 555 010 0199"]), "read my texts from 555 010 0199", false),
+        (call("messages.read_thread", ["recipient": "dana"]), "what did emily say", true),           // from the screen
+        (call("messages.read_thread", ["recipient": "+1 555 010 0199"]), "read this thread", true),
+        (call("messages.read_thread", ["recipient": "kieran"]), "what did kiera say", true),          // only resembles
+        (call("messages.read_thread"), "read this thread", false),                                    // the open thread
+        (call("messages.send", ["recipient": "dana", "body": "hi"]), "what did emily say", false),    // a send: the writer's rule
+    ]
+    for (read, said, refused) in table {
+        #expect((AnswerQuestion.unsaidReader(read, said: said) != nil) == refused, "\(read.fields) \(said)")
+    }
+}
+
 /// The panel cuts a long answer at a sentence, stays up longer for a longer answer within limits, and closes only on
 /// its own phrases or a stop.
 @Test func thePanelCutsLongAnswersAndClosesOnItsPhrases() {

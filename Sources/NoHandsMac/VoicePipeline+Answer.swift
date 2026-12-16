@@ -10,6 +10,7 @@ extension VoicePipeline {
     /// took the result (then the panel, not the row, speaks).
     func runRoutedSkill(_ routed: SkillCall, said: String, row: Int, text: String) async -> (PromptStatus, answered: Bool) {
         var call = routed
+        if let line = AnswerQuestion.unsaidReader(call, said: said) { return (.failed(line), false) }
         // A read names a person as spoken: the contact's own name reads the right thread. The same recipient step as a
         // send, so an ambiguous name asks the same question. Nothing found (or no Contacts grant) keeps the words: the
         // thread reader still checks the open thread's title against them.

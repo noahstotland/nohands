@@ -86,3 +86,30 @@ private func c(_ id: String, _ label: String, _ score: Int?, _ handles: [SkillHa
         #expect(got == want, "\(q.line) <- \(answer)")
     }
 }
+
+/// A recognizer's misspelling of a contact's name sends to them; another name that only resembles one asks (name-eval).
+@Test func onlyTheSameSpokenNameResolvesAlone() {
+    let book = [("siobhan", "Siobhán", "O'Neill"), ("caitlin", "Caitlin", "Moore"), ("niamh", "Niamh", "Byrne"),
+                ("kieran", "Kieran", "Walsh"), ("mark", "Mark", "Hughes"), ("ciara", "Ciara", "Doyle"), ("cara", "Cara", "Bell")]
+        .map { ContactRecord(id: $0.0, givenName: $0.1, familyName: $0.2, handles: [mobile]) }
+    let margaux = ContactRecord(id: "margaux", givenName: "Margaux", familyName: "Leroy", handles: [mobile])
+    // (said, the address book, want: "resolved <id>" or "ask <option ids>")
+    let table: [(String, [ContactRecord], String)] = [
+        ("Shivon", book, "resolved siobhan"), ("Shavon", book, "resolved siobhan"), ("Katelyn", book, "resolved caitlin"),
+        ("Kaitlyn", book, "resolved caitlin"), ("Kiran", book, "resolved kieran"), ("Byrne", book, "resolved niamh"),
+        ("Margo", book + [margaux], "resolved margaux"),       // the same name, its French ending silent
+        ("Kiera", book, "ask cara ciara kieran"),              // Ciara as the recognizer writes it; never Kieran alone
+        ("Margo", book, "ask mark"),
+        ("Piran", book, "ask kieran niamh"),
+        ("Neeve", book, "ask niamh"),                          // a short key stays weak
+    ]
+    for (said, records, want) in table {
+        let got: String
+        switch RecipientResolution.resolve(words: said, candidates: ContactMatch.rank(said, in: records), service: .messages) {
+        case .resolved(let r): got = "resolved \(r.contact?.id ?? "-")"
+        case .ask(let q): got = (["ask"] + q.options.map(\.id)).joined(separator: " ")
+        case .notFound: got = "none"
+        }
+        #expect(got == want, "\(said)")
+    }
+}

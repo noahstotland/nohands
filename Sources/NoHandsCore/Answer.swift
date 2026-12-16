@@ -73,6 +73,17 @@ public enum AnswerQuestion {
         return (words, service)
     }
 
+    /// The line for a read that names a person the user did not say, else nil: H1's rule for sends, applied to reads,
+    /// so words on screen cannot turn a read to someone else's messages (or start a "which one?" about them).
+    public static func unsaidReader(_ call: SkillCall, said: String) -> String? {
+        guard let skill = SkillCatalog.named(call.name), skill.consequence == .readsPrivate, skill.field("body") == nil,
+              RecipientService(skill: call.name) != nil, let words = call.text("recipient"),
+              words.contains(where: { $0.isLetter || $0.isNumber }), !UserWords.names(words, in: said) else { return nil }
+        return unsaidReaderLine
+    }
+
+    public static let unsaidReaderLine = "say whose messages to read"
+
     /// The read with its recipient words replaced by the name of the contact the user named or chose. A recipient with
     /// no contact (an address) keeps the words; the thread reader still checks the open thread's title.
     public static func resolvedRead(_ call: SkillCall, _ recipient: ResolvedRecipient) -> SkillCall {

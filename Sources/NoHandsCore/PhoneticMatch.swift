@@ -32,13 +32,21 @@ public enum PhoneticKey {
     }
 
     /// The name word respelled as it sounds under the rules English spelling misses: an opening `s` with `i` or `e`
-    /// before another vowel is `sh` (Sean, Siobhan, Seamus), Irish `bh` and `mh` are `v` (Siobhan, Niamh), `ch` is `k`
-    /// (Christine, Chloe, Michael), an opening `x` is `z` (Xavier), and `dg` before e, i or y is `j` (Bridget).
+    /// before another vowel is `sh` (Sean, Siobhan, Seamus), an opening `c` with `i` before another vowel is `k` (Irish
+    /// Ciara, Cian), Irish `bh` and `mh` are `v` (Siobhan, Niamh), `ch` is `k` (Christine, Chloe, Michael), an opening
+    /// `x` is `z` (Xavier), `dg` before e, i or y is `j` (Bridget), and a French closing `aux`, `eaux`, `eau` or `ault`
+    /// is `o` (Margaux, Thibault).
     static func nameSpelling(_ word: String) -> String {
         let vowels: Set<Character> = ["a", "e", "i", "o", "u"]
         var s = Array(word.lowercased().filter { $0.isASCII && $0.isLetter })
         if s.count > 2, s[0] == "s", s[1] == "i" || s[1] == "e", vowels.contains(s[2]) { s.replaceSubrange(0...1, with: ["s", "h"]) }
+        if s.count > 2, s[0] == "c", s[1] == "i", vowels.contains(s[2]) { s[0] = "k" }
         if s.first == "x" { s[0] = "z" }
+        for ending in ["eaux", "aux", "eau", "ault"] where s.count > ending.count + 1 && String(s).hasSuffix(ending) {
+            s.removeLast(ending.count)
+            s.append("o")
+            break
+        }
         var out: [Character] = []
         var i = 0
         while i < s.count {

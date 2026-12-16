@@ -70,6 +70,7 @@ import NoHandsCore
                 }
                 continue
             }
+            if let line = AnswerQuestion.unsaidReader(call, said: request) { return .failed(line) }
             if let (words, service) = AnswerQuestion.readRecipient(for: call) {
                 // A read names a person as spoken: the same recipient step as an answer's read finds the contact.
                 let step = RecipientStep(skills: skills, memory: memory, ask: ask,

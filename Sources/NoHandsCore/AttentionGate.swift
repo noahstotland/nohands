@@ -61,6 +61,10 @@ public struct AttentionGate: Sendable, Equatable {
         }
     }
 
+    /// `phrase` as the user would address it: after the whole attention word when the gate is on ("hey mac go back"),
+    /// as it is when off. What the router's command runs as (`VoicePipeline.runRouted`).
+    public func address(_ phrase: String) -> String { isOn ? (words + [phrase]).joined(separator: " ") : phrase }
+
     /// A stop phrase, bare or addressed ("stop", "computer, stop"). Never depends on the gate being on. `busy`: a task
     /// runs or NoHands is speaking, so a near miss of a stop phrase counts too (`StopWords.isStop`).
     public func isStop(_ transcript: String) -> Bool { isStop(transcript, busy: false) }
