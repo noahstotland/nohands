@@ -350,3 +350,17 @@ private struct NoASR: Transcribing { func transcribe(_ samples: [Float]) async t
     r.answer("open the mail app")
     #expect(await task.value == .stopped)
 }
+
+/// A question ends with the `answer` tool (plan C6): the whole answer goes on the panel, past the 200 characters the
+/// other texts keep, and nothing runs.
+@MainActor @Test func anAnswerEndsTheTaskOnThePanelAndRunsNothing() async {
+    let text = "Emily said Friday works for dinner at 7. " + String(repeating: "She can't do Saturday. ", count: 10)
+    let answer = (name: "answer", input: #"{"text":"\#(text)"}"#)
+    let claude = ScriptedClaude([.calls([answer])])
+    let input = FakeInput()
+    let r = runner(claude, input: input)
+    #expect(await r.run(goal: "what did emily say about friday", mode: .command) == .done(AnswerPanelContent.rowLine))
+    #expect((r.overlay as? FakeOverlay)?.answers.map(\.text) == [text.trimmingCharacters(in: .whitespaces)])
+    let turns = await claude.bodies.count
+    #expect(input.calls.filter { !$0.hasPrefix("release") }.isEmpty && turns == 1)
+}

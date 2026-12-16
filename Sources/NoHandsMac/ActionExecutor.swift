@@ -157,6 +157,9 @@ extension AXQuery: ElementProviding {
     /// overlay cannot show one: the card then sends nothing.
     func showDraftCard(_ content: DraftCardContent) -> Bool
     func hideDraftCard()
+    /// Shows or replaces the answer panel (plan C6), multi-line and never key. False when this overlay cannot show one.
+    func showAnswerPanel(_ content: AnswerPanelContent) -> Bool
+    func hideAnswerPanel()
 }
 
 extension OverlayPresenting {
@@ -164,6 +167,8 @@ extension OverlayPresenting {
     public func markClick(at point: CGPoint) {}
     public func showDraftCard(_ content: DraftCardContent) -> Bool { false }
     public func hideDraftCard() {}
+    public func showAnswerPanel(_ content: AnswerPanelContent) -> Bool { false }
+    public func hideAnswerPanel() {}
 }
 
 extension OverlayController: OverlayPresenting {
@@ -209,6 +214,8 @@ extension OverlayController: OverlayPresenting {
     /// executor's rewriter, so they follow the backend in effect.
     public private(set) lazy var draftCard = DraftCardConsent(overlay: overlay, attention: config.attentionGate,
                                                               rewriter: { [weak self] in self?.rewriter })
+    /// The answer panel (plan C6), shared by the local answer step and the Claude agent's `answer` tool.
+    public private(set) lazy var answerPanel = AnswerPanel(overlay: overlay)
     /// Each skill run since the last `takeSkillResults()`, in order: what L3 and L4 feed into the next call.
     public private(set) var skillResults: [(skill: String, result: SkillResult)] = []
     public var onModeChange: ((Mode) -> Void)?

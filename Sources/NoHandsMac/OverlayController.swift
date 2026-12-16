@@ -27,6 +27,11 @@ public final class OverlayController {
     /// panel. Like every overlay panel it never becomes key, so the app the user is in keeps the keyboard.
     private var draftPanel: NSPanel?
     private var shownDraft: (content: DraftCardContent, size: CGSize)?
+    /// The answer panel (plan C6): the draft card's look, at the same spot, never key.
+    private var answerPanel: NSPanel?
+    private var shownAnswer: (content: DraftCardContent, size: CGSize)?
+    /// Every answer shown since the last `takeShownAnswer()`, newest last: what `task-bench` judges.
+    private var answersShown: [String] = []
 
     /// Where the status bar sits; changing it redraws at once.
     public var statusBarPosition: StatusBarPosition = .corner {
@@ -152,6 +157,40 @@ public final class OverlayController {
     public func hideDraftCard() {
         shownDraft = nil
         if let draftPanel { fadeOut(draftPanel) }
+    }
+
+    /// Draws the answer panel in the draft card's look: the title, the answer wrapped over as many lines as it takes
+    /// (cut to fit by `AnswerPanelContent`), and the hint. True once it is on screen.
+    public func showAnswerPanel(_ answer: AnswerPanelContent) -> Bool {
+        let content = DraftCardContent(title: answer.title, text: answer.text, status: answer.cut ? "shortened" : "", hint: answer.hint)
+        let screenCG = Self.visibleBoundsCG(containing: Self.pointerCG())
+        guard screenCG.width > 0, screenCG.height > 0 else { return false }
+        let width = min(DraftCardView.width, max(1, screenCG.width - 32))
+        let height = min(DraftCardView.height(of: content, width: width), max(1, screenCG.height - 32))
+        let size = CGSize(width: width, height: height)
+        let originCG = CGPoint(x: screenCG.midX - width / 2, y: screenCG.maxY - Self.taskPanelInset - height)
+        let frame = CoordinateMapper.toAppKit(CGRect(origin: originCG, size: size), primaryScreenHeight: Self.primaryHeight)
+        let panel = answerPanel ?? Self.makePanel()
+        answerPanel = panel
+        if panel.frame != frame { panel.setFrame(frame, display: false) }
+        if shownAnswer?.content != content || shownAnswer?.size != size {
+            panel.contentView = DraftCardView(frame: CGRect(origin: .zero, size: size), content: content)
+            shownAnswer = (content, size)
+        }
+        show(panel)
+        if panel.isVisible { answersShown.append(answer.text) }
+        return panel.isVisible
+    }
+
+    public func hideAnswerPanel() {
+        shownAnswer = nil
+        if let answerPanel { fadeOut(answerPanel) }
+    }
+
+    /// The answers shown since the last call, joined, and forgets them; nil when none was shown.
+    public func takeShownAnswer() -> String? {
+        defer { answersShown = [] }
+        return answersShown.isEmpty ? nil : answersShown.joined(separator: "\n")
     }
 
     static let boardWidth: CGFloat = 720

@@ -13,7 +13,7 @@ import NoHandsCore
 
 /// One turn of the conversation as it streams: what ran, what each call got back, and how the turn ends.
 @MainActor final class ConversationTurn {
-    enum Terminal { case done(String, id: String), stuck(String), ask(String, id: String), ignore }
+    enum Terminal { case done(String, id: String), stuck(String), ask(String, id: String), answer(String, id: String), ignore }
 
     let n: Int
     let labels: [Int: UIElementInfo]
@@ -254,7 +254,7 @@ extension TaskRunner {
             // A held act that failed: the `done` or question after it does not stand.
             if turn.failure != nil || heldSkipped {
                 switch turn.terminal {
-                case .done(_, let id)?, .ask(_, let id)?: turn.answer(id, ToolResult.notRun, error: true); turn.terminal = nil
+                case .done(_, let id)?, .ask(_, let id)?, .answer(_, let id)?: turn.answer(id, ToolResult.notRun, error: true); turn.terminal = nil
                 default: break
                 }
             }
@@ -322,6 +322,11 @@ extension TaskRunner {
             case .stuck(let reason)?:
                 record(StepRecord(intent: intent, actions: turn.ran, failure: turn.failure, targets: turn.targets), names: names)
                 return .ended(await finish(.stuck(reason)))
+            case .answer(let text, _)?:
+                // A question (plan C6): the answer goes on the panel and the task ends; the answer itself runs nothing.
+                record(StepRecord(intent: intent, actions: turn.ran, failure: turn.failure, targets: turn.targets), names: names)
+                let shown = executor.answerPanel.show(title: Self.answerTitle, answer: text)
+                return .ended(await finish(.done(shown ? AnswerPanelContent.rowLine : Self.clipped(text, to: Self.questionLimit))))
             case .ask(let question, let id)?:
                 guard let said = await ask(question, n: n) else {
                     return .ended(await finish(isCancelled ? .stopped : .stuck(Self.noAnswer)))
@@ -386,6 +391,8 @@ extension TaskRunner {
                                   results: turn.toolResults(calls: reply.calls), note: Self.voidedNote(reply, turn))
         }
     }
+
+    static let answerTitle = "Answer"
 
     static func isDone(_ terminal: ConversationTurn.Terminal?) -> Bool { if case .done? = terminal { true } else { false } }
 
@@ -510,6 +517,7 @@ extension TaskRunner {
         case .done(let summary): turn.valid += 1; turn.terminal = .done(summary, id: call.id); turn.stopped = true
         case .stuck(let reason): turn.valid += 1; turn.terminal = .stuck(reason); turn.stopped = true; turn.answer(call.id, "stuck")
         case .ask(let question): turn.valid += 1; turn.terminal = .ask(question, id: call.id); turn.stopped = true
+        case .answer(let text): turn.valid += 1; turn.terminal = .answer(text, id: call.id); turn.stopped = true; turn.answer(call.id, "shown")
         case .act(let action, let expect):
             turn.valid += 1
             if action == .ignore { turn.terminal = .ignore; turn.stopped = true; turn.answer(call.id, "ignored"); return }
@@ -623,6 +631,7 @@ extension TaskRunner {
         case .done?: .done
         case .stuck?: .stuck
         case .ask?: .ask
+        case .answer?: .done
         case .ignore?: .ignore
         case nil: .continue
         }
