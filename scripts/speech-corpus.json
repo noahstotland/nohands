@@ -255,5 +255,16 @@
   {"text": "the pricing looks fine to me", "expect": "nothing", "family": "screen names", "screenNames": ["Pricing", "Products", "Sign in", "Docs", "Blog", "Contact sales"]},
   {"text": "i will send the invoices tomorrow", "expect": "nothing", "family": "screen names", "screenNames": ["Budget", "Invoices", "Receipts", "Taxes", "Photos", "Music"]},
   {"text": "we should move everything to kubernetes", "expect": "nothing", "family": "screen names", "screenNames": ["Kubernetes", "Grafana", "Prometheus", "Jenkins", "Terraform", "Ansible"]},
-  {"text": "figma is my favorite tool", "expect": "nothing", "family": "screen names", "screenNames": ["Figma", "Safari", "Mail", "Notes", "Calendar", "Slack", "Xcode", "Terminal"]}
+  {"text": "figma is my favorite tool", "expect": "nothing", "family": "screen names", "screenNames": ["Figma", "Safari", "Mail", "Notes", "Calendar", "Slack", "Xcode", "Terminal"]},
+  {"text": "next field", "expect": "command", "family": "key"},
+  {"text": "press up", "expect": "command", "family": "key"},
+  {"text": "press end", "expect": "command", "family": "key"},
+  {"text": "press home", "expect": "command", "family": "key"},
+  {"text": "save file", "expect": "command", "family": "shortcut"},
+  {"text": "cut this", "expect": "command", "family": "shortcut"},
+  {"text": "pause the music", "expect": "command", "family": "media"},
+  {"text": "mute sound", "expect": "command", "family": "volume"},
+  {"text": "show grid", "expect": "command", "family": "overlay"},
+  {"text": "left click", "expect": "command", "family": "click and numbers"},
+  {"text": "stop now", "expect": "stop", "family": "stop"}
 ]

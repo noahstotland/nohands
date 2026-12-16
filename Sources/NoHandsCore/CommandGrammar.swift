@@ -47,7 +47,7 @@ public struct CommandGrammar: Sendable {
 
     static let exact: [String: [Action]] = {
         func chord(_ k: Key, _ m: Set<Modifier> = []) -> [Action] { [.pressKey(KeyChord(k, m))] }
-        return [
+        let table: [String: [Action]] = [
             "start dictating": [.setMode(.dictation)],
             "dictation mode": [.setMode(.dictation)],
             "stop dictating": [.setMode(.command)],
@@ -172,6 +172,8 @@ public struct CommandGrammar: Sendable {
             "fill screen": [.moveWindow(.maximize)], "fill the screen": [.moveWindow(.maximize)],
             "center window": [.moveWindow(.center)], "centre window": [.moveWindow(.center)],
         ]
+        // The longer forms of one-syllable commands (P3) run what their short phrase runs.
+        return table.merging(ShortCommandForms.added.compactMap { form, short in table[short].map { (form, $0) } }) { old, _ in old }
     }()
 
     /// Words dropped for a last-resort exact-table lookup, so "close the current tab", "snap to the left side"
