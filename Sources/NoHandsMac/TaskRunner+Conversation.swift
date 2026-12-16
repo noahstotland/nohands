@@ -291,7 +291,8 @@ extension TaskRunner {
             var confirms = false
             var heldSkipped = false   // a takeover kept the held acts from running: the done or question after them does not stand
             if let confirming {
-                let acts = TypedAddressGuard.rewrite(turn.held.flatMap(\.actions), goal: goal)
+                let held = turn.held.flatMap(\.actions)
+                let acts = keepsSlipFixes ? TypedAddressGuard.rewrite(held, goal: goal) : held
                 if case .done? = turn.terminal, !acts.isEmpty, acts == confirming.actions,
                    Self.sameLabels(acts, old: confirming.labels, fresh: labels, overlay: overlay.state) {
                     for h in turn.held { turn.answer(h.id, "not run again: it already ran on the step that said done") }
@@ -386,14 +387,15 @@ extension TaskRunner {
                 return .ended(await finish(.ignored, hud: n > 1 ? Self.stoppedHUD(intent) : nil))
             case .stuck(let reason)?:
                 record(StepRecord(intent: intent, actions: turn.ran, failure: turn.failure, targets: turn.targets), names: names)
-                return .ended(await finish(.stuck(reason)))
+                // The agent harness's longer reason (plan A4): its first sentence on the one-line row.
+                return .ended(await finish(.stuck(keepsSlipFixes ? reason : AgentText.row(reason).line)))
             case .answer(let text, _)?:
                 // A question (plan C6): the answer goes on the panel and the task ends; the answer itself runs nothing.
                 record(StepRecord(intent: intent, actions: turn.ran, failure: turn.failure, targets: turn.targets), names: names)
                 let shown = executor.answerPanel.show(title: Self.answerTitle, answer: text)
                 return .ended(await finish(.done(shown ? AnswerPanelContent.rowLine : Self.clipped(text, to: Self.questionLimit))))
             case .ask(let question, let id)?:
-                guard let said = await ask(question, n: n) else {
+                guard let said = await ask(question, n: n, whole: !keepsSlipFixes) else {
                     return .ended(await finish(isCancelled ? .stopped : .stuck(Self.noAnswer)))
                 }
                 record(StepRecord(intent: question, actions: turn.ran, failure: turn.failure, userAnswer: String(said.prefix(Self.answerLimit)),
@@ -410,7 +412,14 @@ extension TaskRunner {
                     break
                 }
                 routeAllowed = verdict == .accept(saveRoute: true)
-                let finalIntent = confirms || turn.ran.isEmpty ? confirming?.intent ?? summary : summary
+                var finalIntent = confirms || turn.ran.isEmpty ? confirming?.intent ?? summary : summary
+                // The agent harness (plan A4): a summary longer than the row shows whole on the answer panel, and its
+                // first sentence on the row.
+                if !keepsSlipFixes {
+                    let row = AgentText.row(finalIntent)
+                    if !row.whole { _ = executor.answerPanel.show(title: Self.doneTitle, answer: finalIntent) }
+                    finalIntent = row.line
+                }
                 let shown = turn.readings.isEmpty ? confirming?.readings ?? [] : turn.readings
                 let hud = shown.first.map { "\(finalIntent) — \($0.prefix(80))" }
                 let doneRecord = StepRecord(intent: summary, actions: turn.ran, targets: turn.targets)
@@ -458,6 +467,11 @@ extension TaskRunner {
     }
 
     static let answerTitle = "Answer"
+    static let doneTitle = "Done"
+
+    /// The classic loop's fixes for a small model's slips (NH-90) and its 200-character texts: on for the classic
+    /// harness, off for the agent harness (plan A4), which runs a capable model's calls and text as it wrote them.
+    var keepsSlipFixes: Bool { agent == nil }
 
     static func isDone(_ terminal: ConversationTurn.Terminal?) -> Bool { if case .done? = terminal { true } else { false } }
 
@@ -627,7 +641,7 @@ extension TaskRunner {
                         goal: String, mode: Mode) async {
         // The turn's earlier calls count, as a classic step's earlier actions do: a bare Return right after an address
         // the guard opened instead of typing is dropped.
-        let actions = called.flatMap { turn.addresses.rewrite($0, goal: goal) }
+        let actions = keepsSlipFixes ? called.flatMap { turn.addresses.rewrite($0, goal: goal) } : called
         if actions.isEmpty { turn.answer(id, Self.droppedReturn); return }
         // A number that went away from the agent harness's list is refused, never resolved to what holds its place.
         if let why = turn.listing?.refusal(for: actions, overlay: overlay.state) { turn.fail(id, "FAILED: \(why)"); return }
@@ -648,7 +662,8 @@ extension TaskRunner {
         }
         turn.targets.merge(Self.targets(actions, labels: turn.labels, overlay: overlay.state)) { $1 }
         switch await act(actions, n: turn.n, intent: summary, goal: goal, mode: mode, labels: turn.labels,
-                         observation: turn.observation, picture: turn.picture, pointsNeedPicture: true, bindNames: first) {
+                         observation: turn.observation, picture: turn.picture, pointsNeedPicture: true,
+                         bindNames: first && keepsSlipFixes) {
         case .end(let outcome, let hud):
             turn.ended = (outcome, hud)
             turn.stopped = true
@@ -674,11 +689,12 @@ extension TaskRunner {
     static let droppedReturn = "not run: the address before it was opened directly"
 
     /// Asks the model's question and waits for the spoken answer; nil on silence, a timeout or a stop.
-    private func ask(_ question: String, n: Int) async -> String? {
-        let shown = Self.clipped(question, to: Self.questionLimit)
+    /// `whole`: the agent harness speaks the whole question and shows its first sentence on the row (plan A4).
+    private func ask(_ question: String, n: Int, whole: Bool = false) async -> String? {
+        let shown = whole ? AgentText.row(question).line : Self.clipped(question, to: Self.questionLimit)
         if isCancelled { return nil }
         onStatus?(.running("step \(n) · ? \(shown)"))
-        onPrompt?(.question(shown))
+        onPrompt?(.question(whole ? question : shown))
         trail.begin(number: n, intent: shown)
         trail.phase = .reading
         onTrail?(trail)

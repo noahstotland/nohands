@@ -109,6 +109,16 @@ These apply only to the agent harness (`agentHarness` `agent`); the classic conv
 - **Reads come back as the call's result.** What a skill or `read` returned (a thread, contacts by name, the page, a field, the clipboard, the tab list) goes back in that call's own result, marked as data from the Mac and cleared like screen text, instead of `Read:` lines on the next screen. A page or field keeps up to 4,000 characters, a skill's result its own limits. With `privateCompose` on, a private read comes back only as the line that says it was read and kept on the Mac.
 - **Today's date.** The first message carries the date, time and time zone (`Today: Wednesday 16 December 2026, 14:05, time zone Europe/London (UTC+00:00)`), after the cached system prompt, so "tomorrow" and "Friday" can be resolved.
 
+### What the agent harness leaves to the model
+
+The classic loop carries fixes for a small model's slips. The agent harness (`agentHarness` `agent`) runs a capable model and drops the ones that rewrite or cut what it does; the classic conversation and the local model keep all of them.
+
+- **No plans.** A goal that looks multi-step (a video, a known site) is never sent for a model-written plan first (`PlanGate`, `PlanEngine`), even when the task falls back to the step loop.
+- **Calls run as written.** A typed web address is typed, not turned into `open_url` with its Return dropped (`TypedAddressGuard`), and a click is never re-pointed by name (`ElementNames.bind`; the agent's clicks are by number or point anyway).
+- **Longer final text.** `done` takes up to 900 characters (what the answer panel holds), `stuck` 600 and a question 400, cleared of line breaks and control characters; the classic loop cuts all three at 200. The status row stays one line: a `done` that fits shows whole; a longer one shows its first sentence on the row and all of it on the answer panel. A `stuck` reason shows its first sentence; a question is spoken whole and its first sentence shows on the row.
+
+Every guard that refuses or waits for a yes stays on every harness (shortcut, tab, menu-bar, point-click and irreversible-button guards, `SkillGuard`, the recipient rule), and so do the checks that catch any model's failures: the confirm turn after a `done` with actions (`confirmDone`), the repeat detector, two unusable replies ending the task, the media-playing check, `expect` and the retry policy.
+
 ## agent-desktop harness
 
 With [agent-desktop](https://github.com/vercel-labs/agent-desktop) installed (`npm i -g agent-desktop` or `brew install agent-desktop`, macOS 13+), tasks observe and act through it instead of NoHands' own accessibility walk. The menu shows `Harness: agent-desktop <version>` or `Harness: native (…)` (`restart NoHands to use it` after an install or grant); `nohands-cli desktop-status` prints it. Details: `docs/superpowers/specs/2026-11-04-agent-desktop-harness-design.md`.

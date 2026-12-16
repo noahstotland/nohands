@@ -84,15 +84,26 @@ public enum ConversationCall: Equatable, Sendable {
     static let textLimit = 200
     static let answerLimit = 4000
 
+    /// How long `done`, `stuck` and `ask_user` text may be: the classic loop's 200 characters, trimmed; the agent
+    /// harness's `AgentText` limits (plan A4), with control characters and line breaks cleared.
+    public struct Limits: Equatable, Sendable {
+        var done: Int, stuck: Int, question: Int, cleared: Bool
+        public static let classic = Limits(done: textLimit, stuck: textLimit, question: textLimit, cleared: false)
+        public static let agent = Limits(done: AgentText.doneLimit, stuck: AgentText.stuckLimit,
+                                         question: AgentText.questionLimit, cleared: true)
+    }
+
     /// `input` is the call's raw JSON text.
-    public static func decode(name: String, input: String) -> ConversationCall {
+    public static func decode(name: String, input: String, limits: Limits = .classic) -> ConversationCall {
         guard let object = (try? JSONSerialization.jsonObject(with: Data(input.utf8))) as? [String: Any] else {
             return .rejected("input was not a JSON object")
         }
         func text(_ key: String, limit: Int = textLimit) -> String? {
             guard let s = object[key] as? String else { return nil }
             let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
-            return t.isEmpty ? nil : String(t.prefix(limit))
+            if t.isEmpty { return nil }
+            if limits.cleared { return ClaudeRequestBuilder.sanitize(t, limit: limit) }
+            return String(t.prefix(limit))
         }
         switch name {
         case ConversationTools.act:
@@ -107,10 +118,10 @@ public enum ConversationCall: Equatable, Sendable {
                 return .rejected("action (\(IntentDecoder.kindName(fields))) could not be read")
             }
             return .act(action, expect: expect)
-        case ConversationTools.done: return .done(text("summary") ?? "done")
-        case ConversationTools.stuck: return .stuck(text("reason") ?? "stuck")
+        case ConversationTools.done: return .done(text("summary", limit: limits.done) ?? "done")
+        case ConversationTools.stuck: return .stuck(text("reason", limit: limits.stuck) ?? "stuck")
         case ConversationTools.askUser:
-            guard let q = text("question") else { return .rejected("ask_user needs a question") }
+            guard let q = text("question", limit: limits.question) else { return .rejected("ask_user needs a question") }
             return .ask(q)
         case ConversationTools.answer:
             guard let a = text("text", limit: answerLimit) else { return .rejected("answer needs text") }
