@@ -36,9 +36,13 @@ func usage() -> Never {
       nohands-cli make-speech-corpus <dir> [--phrases <file>] [--copies N]
                                      (renders scripts/speech-corpus.json with say across voices, rates and noise, and
                                       writes the WAV files and manifest.json; see scripts/make-speech-corpus.sh)
-      nohands-cli record-corpus <dir> [--phrases <file>] [--only <expect>]
-                                     (records your voice reading each phrase not yet in <dir>/manifest.json; needs the
-                                      microphone; Enter starts and stops, s skips, q quits)
+      nohands-cli record-corpus <dir> [--phrases <file>] [--only <expect>|short] [--redo "<phrase>"]...
+                                     (records your voice reading each phrase not yet in <dir>/manifest.json, or with
+                                      --redo the named phrases again; needs the microphone; Enter starts and stops,
+                                      r records the last one again, s skips, q quits; a rerun continues)
+      nohands-cli corrections [clear] [--file <path>] [--json <out>]
+                                     (replays the corrections log, ~/.config/nohands/corrections.json, through your
+                                      vocabulary and the grammar: fixed, misread or model per pair; clear deletes it)
       nohands-cli enroll [--files <wav>...] [--out <file>]
                                      (records you reading 5 phrases, or reads the files, and saves your voice print, numbers
                                       only, to ~/.config/nohands/voiceprint.json; NoHands then acts only on that voice,
@@ -554,6 +558,8 @@ var exitStatus: Int32 = 0
             exitStatus = await makeSpeechCorpus(rest)
         case "record-corpus":
             exitStatus = await recordCorpus(rest)
+        case "corrections":
+            exitStatus = corrections(rest)
         case "eval":
             exitStatus = try await runEval(rest)
         case "listen":

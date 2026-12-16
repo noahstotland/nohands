@@ -205,6 +205,15 @@ func speechBench(_ args: [String]) async -> Int32 {
         printTable(grouping.name, rows: SpeechTally.grouped(results, by: grouping.key))
     }
     printTable("overall", rows: [("all", report.overall)])
+    // A real voice apart from the synthetic ones (NH-267), with the short commands P3 retunes called out.
+    for (source, summary) in report.bySource.sorted(by: { $0.key < $1.key })
+    where source == "real voice" || report.bySource.count > 1 {
+        printTable("expect, \(source)", rows: summary.byExpect.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
+                   + [("all", summary.overall), ("short (1-2 words)", summary.shortCommands)])
+        if source == "real voice" {
+            printTable("short command, real voice", rows: summary.shortByPhrase.sorted { $0.key < $1.key }.map { ($0.key, $0.value) })
+        }
+    }
     let o = report.overall
     let correctCommands = results.filter { $0.expect == .command && $0.verdict == .correct }.count
     print("cut-offs \(o.cutOffs)/\(o.scored)  slow commands (correct, endpoint >= 1000ms) \(o.slowCommands)/\(correctCommands)")
