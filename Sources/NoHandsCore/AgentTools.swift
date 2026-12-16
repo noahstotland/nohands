@@ -49,17 +49,19 @@ public enum AgentTools {
             ConversationTools.tool(ConversationTools.done,
                                    "The goal is achieved. Call it alone when the screen or the results show the goal met, or "
                                    + "after the calls that finish it (you then see the fresh screen once more).",
-                                   ConversationTools.textSchema("summary", "One short sentence for the user: what was done.")),
+                                   ConversationTools.textSchema("summary", "For the user: what was done. Start with one short sentence, the "
+                                                                + "status line; add more only when they need it (it shows on the answer panel).")),
             ConversationTools.tool(ConversationTools.stuck,
                                    "End without finishing: no progress is possible, a call was refused, or the speech was not "
                                    + "meant for the computer. Nothing more runs.",
-                                   ConversationTools.textSchema("reason", "One short sentence for the user: why, and what they can do.")),
+                                   ConversationTools.textSchema("reason", "For the user: why, and what they can do. The first sentence "
+                                                                + "is the status line.")),
         ])
 
     public static func decode(name: String, input: String) -> ConversationCall {
         switch name {
         case ConversationTools.answer, ConversationTools.askUser, ConversationTools.done, ConversationTools.stuck:
-            return ConversationCall.decode(name: name, input: input)
+            return ConversationCall.decode(name: name, input: input, limits: .agent)
         default: break
         }
         guard let object = (try? JSONSerialization.jsonObject(with: Data(input.utf8))) as? [String: Any] else {

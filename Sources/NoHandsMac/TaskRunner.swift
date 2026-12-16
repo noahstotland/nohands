@@ -509,7 +509,8 @@ public enum TaskOutcome: Equatable, Sendable {
         // A goal that looks multi-step may get a plan the model writes once; code then runs and checks it, and the
         // loop below takes over on any miss. Every step still goes through the guards below.
         var engine: PlanEngine?
-        if startStep == 0, history.isEmpty, earlier == nil, PlanGate.mayPlan(goal: goal) {
+        // Not on the agent harness (plan A4): a capable model needs no plan written for it, and the call costs a turn.
+        if agent == nil, startStep == 0, history.isEmpty, earlier == nil, PlanGate.mayPlan(goal: goal) {
             setPhase(.planning)
             if let plan = await askForPlan(goal) {
                 engine = PlanEngine(plan: plan)
