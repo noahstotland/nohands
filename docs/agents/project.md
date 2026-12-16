@@ -6,7 +6,7 @@ Repo-specific facts the agent-team skills read. `TODO(<owner>)` marks an undecid
 
 | Key | Value |
 |---|---|
-| Product name | NoHands, a macOS menu-bar app that controls the Mac by voice alone: on-device speech recognition, dictation, shortcuts, mouse, and natural-language commands resolved by Claude or a local Ollama model |
+| Product name | NoHands, a macOS menu-bar app that controls the Mac by voice alone: on-device speech recognition, dictation, shortcuts, mouse, and requests in the user's own words, which Claude or a local Ollama model turns into typed skills (Messages, Mail, Calendar, Reminders, Notes, files, the web, apps), messages written for the user and answers from what a skill read; open-ended tasks in an app run on Claude only |
 | Tracker (`linear`, `github` or `jira`) | `github` |
 | Tracker scope (`<TEAM>`) | the GitHub repo `noahstotland/nohands` |
 | Linear team name (Linear only) | none |

@@ -644,7 +644,7 @@ private struct BrainPage: View {
                 }
             }
             BrainCard(title: "On this Mac", badge: nil,
-                      detail: "Free and private: nothing leaves your Mac. Slower, best for simple requests. Downloads \(model.localDownloadText).",
+                      detail: "Free and private: nothing leaves your Mac. Does one thing per request, like writing a message or adding a reminder, but not longer tasks in an app. Downloads \(model.localDownloadText).",
                       selected: model.brain == .local, select: { model.brain = .local }) {
                 VStack(alignment: .leading, spacing: 10) {
                     if model.local == .idle || isFailed(model.local) {

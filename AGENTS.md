@@ -4,7 +4,7 @@ All agents working on this repo must follow these rules. Repo-specific facts (pr
 
 ## Product
 
-**NoHands** controls a Mac by voice alone (summary: `docs/agents/project.md`). Stack: Swift 6 (strict concurrency), SwiftPM, macOS 14+, AppKit and Accessibility APIs, FluidAudio (Silero VAD, Parakeet ASR, the CAM++ speaker model, the Parakeet EOU 120M end-of-utterance model and the optional Parakeet CTC 110M scoring model, on-device), the Claude API and Ollama for intent resolution. Targets: `NoHandsCore` (pure logic, unit tested), `NoHandsMac` (macOS integration), `NoHands` (the app), `nohands-cli` (dev tool). Update this section and `docs/agents/project.md` as it changes.
+**NoHands** controls a Mac by voice alone, and acts as an assistant: it picks typed skills (send a message, read a thread, add an event), writes messages for the user and answers from what it read, on Claude or a local model (summary: `docs/agents/project.md`). Stack: Swift 6 (strict concurrency), SwiftPM, macOS 14+, AppKit and Accessibility APIs, FluidAudio (Silero VAD, Parakeet ASR, the CAM++ speaker model, the Parakeet EOU 120M end-of-utterance model and the optional Parakeet CTC 110M scoring model, on-device), the Claude API and Ollama for intent resolution, skill routing, writing and answers. Targets: `NoHandsCore` (pure logic, unit tested), `NoHandsMac` (macOS integration), `NoHands` (the app), `nohands-cli` (dev tool). Update this section and `docs/agents/project.md` as it changes.
 
 ## Required reading
 
