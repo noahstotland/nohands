@@ -82,6 +82,69 @@ public enum AutomationAccess {
     }
 }
 
+/// A macOS permission a skill needs before it runs (plan S1). Each executor declares its own.
+public enum SkillGrant: Hashable, Sendable {
+    case accessibility
+    /// Apple Events to one app, by its name as the catalog writes it ("Messages"); see `AutomationAccess.bundleID`.
+    case automation(app: String)
+    case contacts
+    case calendars
+    case reminders
+    case fullDiskAccess
+}
+
+/// A grant as macOS reports it, without asking.
+public enum GrantStatus: Equatable, Sendable {
+    case granted
+    /// Never asked: asking may show the system prompt.
+    case notAsked
+    case denied
+    /// macOS could not say (the target app is not running, an unknown app); the skill runs and its own error speaks.
+    case unknown
+}
+
+extension AutomationAccess {
+    /// Bundle identifiers of the apps skills script, for `AEDeterminePermissionToAutomateTarget`. Built from this fixed
+    /// table, never from speech.
+    public static let bundleIDs: [String: String] = [
+        "Messages": "com.apple.MobileSMS", "Mail": "com.apple.mail", "Calendar": "com.apple.iCal",
+        "Reminders": "com.apple.reminders", "Contacts": "com.apple.AddressBook", "Notes": "com.apple.Notes",
+        "Finder": "com.apple.finder", "Shortcuts": "com.apple.shortcuts.events", "System Events": systemEventsID,
+        "Safari": "com.apple.Safari", "Google Chrome": "com.google.Chrome",
+    ]
+
+    public static func bundleID(forApp app: String) -> String? { bundleIDs[app] }
+
+    /// The Automation status code (as `step(status:)` reads it) as a grant status.
+    public static func grantStatus(code: Int) -> GrantStatus {
+        switch step(status: code) {
+        case .run: .granted
+        case .ask: .notAsked
+        case .denied: .denied
+        case .startSystemEvents, .failed: .unknown
+        }
+    }
+
+    /// The one HUD line for a grant that is missing: what to allow, and the voice command that opens the place to do
+    /// it. Nil when nothing is missing.
+    public static func missingLine(_ grant: SkillGrant, status: GrantStatus) -> String? {
+        switch status {
+        case .granted, .unknown: return nil
+        case .notAsked, .denied: break
+        }
+        switch grant {
+        case .accessibility: return "allow NoHands in Accessibility: say open accessibility settings"
+        case .automation(let app):
+            return status == .notAsked ? "allow NoHands to control \(app) in the prompt, then say it again"
+                : "allow NoHands to control \(app): say open automation settings"
+        case .contacts: return "allow NoHands to use Contacts: say open privacy settings"
+        case .calendars: return "allow NoHands to use Calendars: say open privacy settings"
+        case .reminders: return "allow NoHands to use Reminders: say open privacy settings"
+        case .fullDiskAccess: return "allow NoHands Full Disk Access: say open privacy settings"
+        }
+    }
+}
+
 /// Do Not Disturb has no public API: NoHands runs a Shortcut the user made, by one of two fixed names.
 public enum DoNotDisturb {
     public static let timeoutLine = "the shortcut didn't finish"

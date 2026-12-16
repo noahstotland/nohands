@@ -226,7 +226,7 @@ public enum IrreversibleGuard {
              .look, .selectOption, .scrollTo, .scrollIn, .clickIn, .menuItem, .closeApp, .windowAction, .clipboardSet,
              .readClipboard, .readPage, .readValue, .readNotifications, .dismissNotifications, .waitFor, .closeTab,
              .closeWindow, .selectTab, .goToTab, .closeOtherTabs, .listTabs, .editText, .rewriteText, .media, .volume,
-             .system:
+             .system, .skill:
             return .none
         }
     }

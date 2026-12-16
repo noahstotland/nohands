@@ -64,6 +64,7 @@ public enum ActionSummary {
         case .media: "media"
         case .volume: "volume"
         case .system: "system"
+        case .skill(let call): "skill(\(SkillRejection.clean(call.name)))"
         case .look: "look"
         }
     }
@@ -73,6 +74,7 @@ public enum ActionSummary {
     public static func verb(_ action: Action) -> String {
         switch action {
         case .typeText, .typeInto: "typing"
+        case .skill: "working"
         case .pressKey: "pressing keys"
         case .click, .clickIn, .pressMouse, .releaseMouse, .setChecked, .setExpanded, .focusElement: "clicking"
         case .moveCursor: "moving the pointer"

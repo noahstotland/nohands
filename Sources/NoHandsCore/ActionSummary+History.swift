@@ -118,6 +118,8 @@ extension ActionSummary {
         case .media: return "media"
         case .volume: return "volume"
         case .system: return "system"
+        // The skill's name only: its fields are the user's words.
+        case .skill(let call): return "skill \(SkillRejection.clean(call.name))"
         case .look: return "look"
         }
     }

@@ -182,6 +182,7 @@ public enum RouteMemory {
         case .media: return "media"
         case .volume: return "volume"
         case .system: return "system"
+        case .skill(let call): return "skill \(SkillRejection.clean(call.name))"
         case .look: return "look"
         }
     }

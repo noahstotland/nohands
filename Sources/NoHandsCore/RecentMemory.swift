@@ -38,7 +38,7 @@ extension Action {
     /// must choose.
     var wordsAreItsText: Bool {
         switch self {
-        case .typeText, .typeInto, .setValue, .clipboardSet, .search, .searchSite, .findOnPage, .editText, .rewriteText:
+        case .typeText, .typeInto, .setValue, .clipboardSet, .search, .searchSite, .findOnPage, .editText, .rewriteText, .skill:
             return true
         case .pressKey, .click, .pressMouse, .releaseMouse, .moveCursor, .scroll, .showGrid, .zoomGrid, .showLabels,
              .hideOverlay, .setMode, .setSpokenFeedback, .openApp, .openFile, .openURL, .moveWindow, .wait, .checkMedia,

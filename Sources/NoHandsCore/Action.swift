@@ -146,6 +146,10 @@ public enum Action: Equatable, Codable, Sendable {
     /// A system chore ("lock screen", "next space", "open bluetooth settings"). Grammar only; the model has no kind for it.
     case system(SystemCommand)
 
+    /// Run one skill (plan S1): a call `SkillCall.decode` checked against the catalog. It runs only through
+    /// `SkillRunner.run`, behind `SkillGuard`.
+    case skill(SkillCall)
+
     /// Ask for a picture of the focused window on the next step. Only the task loop gives it meaning; anywhere
     /// else the executor runs it as a successful no-op.
     case look
