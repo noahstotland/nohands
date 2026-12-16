@@ -6,10 +6,69 @@ import CoreGraphics
 public struct StepScreenshot: Sendable, Equatable {
     public var jpeg: Data
     public var imageSize: CGSize
+    /// What the picture shows, in global points: the focused window, or the whole display for a live frame (V2).
     public var windowFrame: CGRect
     public var app: String
-    public init(jpeg: Data, imageSize: CGSize, windowFrame: CGRect, app: String) {
+    /// True for the agent harness's live frame of a whole display (V2); the request then says so.
+    public var wholeDisplay: Bool
+    public init(jpeg: Data, imageSize: CGSize, windowFrame: CGRect, app: String, wholeDisplay: Bool = false) {
         self.jpeg = jpeg; self.imageSize = imageSize; self.windowFrame = windowFrame; self.app = app
+        self.wholeDisplay = wholeDisplay
+    }
+}
+
+/// One display as the agent's turn frame sees it (V2).
+public struct DisplaySpace: Sendable, Equatable {
+    /// `CGDirectDisplayID`.
+    public var id: UInt32
+    /// The display's bounds in global points with a top-left origin, the space AX, CoreGraphics events and
+    /// ScreenCaptureKit use: a display left of the main one has a negative x, one above it a negative y.
+    public var frame: CGRect
+    /// Backing pixels per point: 2 on Retina (a scaled "More Space" mode too, with more points), 1 otherwise.
+    public var scale: CGFloat
+
+    public init(id: UInt32, frame: CGRect, scale: CGFloat) { self.id = id; self.frame = frame; self.scale = scale }
+
+    /// From AppKit's `NSScreen.frame` (bottom-left origin of the main display, y up): flipped about the main display's
+    /// height, so a display above the main one (AppKit y >= its height) gets a negative y.
+    public init(id: UInt32, appKitFrame: CGRect, mainHeight: CGFloat, scale: CGFloat) {
+        self.init(id: id, frame: CoordinateMapper.toAppKit(appKitFrame, primaryScreenHeight: mainHeight), scale: scale)
+    }
+}
+
+/// The agent harness's picture for a turn (V2): the freshest live frame of the display the focused window is on. The
+/// capture covers the whole display (menu bar and notch area included, nothing cropped), so the mapping to screen
+/// points is one linear map over `DisplaySpace.frame`, and a point click goes through `mapPoints` and the point-click
+/// guard exactly as a window picture's does.
+public enum TurnFrame {
+    /// 46 tiles of 28 px: the long side is a whole number of tiles, so none of the long side's tokens is padding.
+    public static let longSide = CGFloat(LiveViewPolicy.captureLongSide)
+
+    /// The frame's pixel size: `longSide` on the long side, aspect kept, never more than the display's own pixels.
+    public static func size(_ display: DisplaySpace) -> CGSize {
+        ScreenshotGeometry.imageSize(window: display.frame.size, backingScale: display.scale, maxSide: longSide)
+    }
+
+    /// What an image costs the model: `ceil(w / 28) * ceil(h / 28)` tokens (vision docs, rechecked 2026-12-16).
+    public static func tokens(_ size: CGSize) -> Int {
+        Int((size.width / 28).rounded(.up)) * Int((size.height / 28).rounded(.up))
+    }
+
+    /// The display holding most of `window` (global top-left points); the first in `displays` on a tie; nil when the
+    /// window is on none of them.
+    public static func display(for window: CGRect, in displays: [DisplaySpace]) -> DisplaySpace? {
+        var best: (display: DisplaySpace, area: CGFloat)?
+        for d in displays {
+            let overlap = d.frame.intersection(window)
+            let area = overlap.isNull ? 0 : overlap.width * overlap.height
+            if area > 0, area > (best?.area ?? 0) { best = (d, area) }
+        }
+        return best?.display
+    }
+
+    /// The step's picture for a frame of `display` at `imageSize` (the frame's own pixel size).
+    public static func shot(jpeg: Data, imageSize: CGSize, display: DisplaySpace, app: String) -> StepScreenshot {
+        StepScreenshot(jpeg: jpeg, imageSize: imageSize, windowFrame: display.frame, app: app, wholeDisplay: true)
     }
 }
 

@@ -64,9 +64,6 @@ public enum TaskOutcome: Equatable, Sendable {
     let conversationShots: (any ScreenshotProviding)?
     /// Live view (plan V1): the capture stream of a task on the agent harness; made on first use. Test hook.
     var liveView: (any LiveFrameCapturing)?
-    /// The agent harness is selected (plan A1's `agentHarness` key at `agent`). False until A1 wires its key here, so
-    /// no stream starts and the classic conversation loop is unchanged.
-    var agentHarnessSelected = false
     /// The session's malformed-request count that keeps tasks on the classic loop (NH-206). Test hook.
     var conversationLedger = ConversationLedger.shared
     /// The agent harness's model and budget (plan A3), set from `config.agentSettings` when `agentHarness` is `agent`;

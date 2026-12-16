@@ -41,7 +41,7 @@ public enum AgentPrompt {
         # How a turn works
 
         The first message holds the request and the screen: the app in front, its window and address, a numbered \
-        list of the elements on screen with their states and values, and often a picture of the focused window. \
+        list of the elements on screen with their states and values, and often a picture of the focused window or its display. \
         Element numbers refer to the newest list only; a number from an earlier screen may now be something else.
 
         Each reply of yours calls one or more tools. The app runs your calls in the order you wrote them, each through \
@@ -117,7 +117,8 @@ public enum AgentPrompt {
 
         # Pictures
 
-        When a screen has a "Screenshot:" line, the image after it is the focused window, and the number badges in it \
+        When a screen has a "Screenshot:" line, the image after it is what that line says: the focused window, or the \
+        whole display the focused window is on, taken a moment before the turn was sent. The number badges in it \
         are the element list's numbers. Act on an element by its number whenever the list has it. Use a point in the \
         picture (x and y in that image's pixels, with 0,0 at its top-left) only when the list does not name your \
         target, and only as the first call of a turn: anything that runs before it may move what the picture shows. \

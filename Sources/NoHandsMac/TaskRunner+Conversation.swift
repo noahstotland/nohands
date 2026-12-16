@@ -630,6 +630,8 @@ extension TaskRunner {
     /// The picture for a step of the conversation, or why there is none; nil when its screenshots are off.
     func conversationPicture(_ observation: ScreenObservation) async -> VisionInput? {
         guard let provider = conversationShots else { return nil }
+        // The agent harness sends the live frame of the window's display (V2); the window picture is the fallback.
+        if let live = await liveTurnPicture(observation, secureInput: provider.secureInputActive()) { return live }
         if let why = ConversationPicture.withheld(observation: observation, secureInput: provider.secureInputActive()) {
             return .unavailable(why)
         }
