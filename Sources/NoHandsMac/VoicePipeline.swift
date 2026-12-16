@@ -175,6 +175,8 @@ import NoHandsCore
     /// The names a spoken command may close on early (NH-218).
     let knownTargets: KnownTargetSources
     private var appWatchers: [any NSObjectProtocol] = []
+    /// NoHands is asleep because a `sleepInApps` app came to the front (NH-403); any other mode change clears it.
+    private var sleptByRule = false
     /// The packs `setPacks` installed; handed to every runner, so their guarded chords reach the task's shortcut check.
     private var packs: PackSet = .builtIns
 
@@ -493,6 +495,7 @@ import NoHandsCore
         executor.onModeChange = { [weak self] mode in
             guard let self else { return }
             self.modeMachine.apply(mode: mode)
+            self.sleptByRule = false
             if mode != .command { self.speaker?.cut() }
             self.publishStatus()
         }
@@ -560,7 +563,17 @@ import NoHandsCore
         Task.detached { known.setInstalled(KnownTargetSources.installedAppNames()) }
         // The tabs a browser has now are not new (NH-235): read them at start and each time an app comes to the front.
         if config.recentMemory { executor.watchTabs(after: .zero) }
+        let front = NSWorkspace.shared.frontmostApplication
+        frontAppChanged(bundleID: front?.bundleIdentifier, name: front?.localizedName)
         guard appWatchers.isEmpty else { return }
+        if !config.sleepInApps.isEmpty {
+            appWatchers.append(NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
+                let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+                let bundleID = app?.bundleIdentifier, name = app?.localizedName
+                MainActor.assumeIsolated { self?.frontAppChanged(bundleID: bundleID, name: name) }
+            })
+        }
         if config.recentMemory {
             appWatchers.append(NSWorkspace.shared.notificationCenter.addObserver(
                 forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
@@ -581,6 +594,24 @@ import NoHandsCore
                 }
             })
         }
+    }
+
+    /// Sleeps while a `sleepInApps` app is in front and wakes after, as "go to sleep" and "wake up" would (NH-403).
+    /// NoHands itself coming forward (the command bar) changes nothing.
+    private func frontAppChanged(bundleID: String?, name: String?) {
+        guard !config.sleepInApps.isEmpty, bundleID != Bundle.main.bundleIdentifier else { return }
+        let change = AppSleepRule.change(front: bundleID, apps: config.sleepInApps, asleep: modeMachine.mode == .sleep,
+                                         sleptByRule: sleptByRule)
+        guard change != .none else { return }
+        let app = PackSummary.printable(name ?? bundleID ?? "app")
+        modeMachine.apply(mode: change == .sleep ? .sleep : .command)
+        sleptByRule = change == .sleep
+        lastTask = nil
+        if change == .sleep { speaker?.cut() }
+        publishStatus()
+        overlay.showHUD(change == .sleep ? "Asleep while \(app) is in front · say wake up" : "Awake again",
+                        duration: .seconds(3))
+        PipelineLog.info("sleepInApps: \(change == .sleep ? "asleep" : "awake")")
     }
 
     /// Moves new tasks to another backend from the next command on, without stopping the microphone. Builds a runner
@@ -1412,7 +1443,7 @@ import NoHandsCore
            case .typeText = actions.first { isCommand = false }
         // A stop phrase with no task running must not start one (held jobs never get here: busy() intercepts them).
         if case .resolveWithLLM(let phrase) = routing, StopWords.isStop(phrase) { routing = .ignore(reason: "stop") }
-        if modeMachine.mode != modeBefore { lastTask = nil }   // a mode switch or sleep ends the conversation
+        if modeMachine.mode != modeBefore { lastTask = nil; sleptByRule = false }   // a mode switch or sleep ends the conversation
         if modeMachine.mode != .command { speaker?.cut() }
         var outcome = PipelineText.summary(routing)                    // public: kinds only
         var detail = PipelineText.summary(routing, detailed: true)     // private: with payloads
