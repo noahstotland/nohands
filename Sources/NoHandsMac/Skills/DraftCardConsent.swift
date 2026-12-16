@@ -32,6 +32,16 @@ import NoHandsCore
     /// Bumped whenever a card or a question opens or closes, so a late tick, rewrite or cancel of an old one does nothing.
     private var generation = 0
 
+    // Voice (plan P5), set by the pipeline.
+    /// Says the card's yes question aloud when questions are spoken.
+    public var onAsk: ((String) -> Void)?
+    /// A draft's final text is on screen (shown, or rewritten): read it aloud when the user turned that on.
+    public var onShowDraft: ((_ recipient: String?, _ text: String) -> Void)?
+    /// NoHands' line now playing or just played. While it plays the countdown holds and a question's timeout waits.
+    public var spokenLine: (@MainActor () -> SpokenLine?)?
+    /// NoHands is speaking: the draft's countdown does not run.
+    var speaking: Bool { spokenLine?().map { $0.end == nil } ?? false }
+
     /// `rewriter` is read at each edit, so a backend switch takes effect on the next one.
     public init(overlay: any OverlayPresenting, attention: AttentionGate = .off,
                 rewriter: @escaping @MainActor () -> (any TextRewriting)?) {
@@ -56,6 +66,7 @@ import NoHandsCore
             card = DraftCardState(recipient: draft.recipient, text: draft.text, sendAfter: sendAfter)
         }
         guard render() else { finish(.cancel); return .cancel }
+        if let card { onShowDraft?(card.recipient, card.text) }
         let gen = generation
         return await withTaskCancellationHandler {
             await withCheckedContinuation { (wait: CheckedContinuation<DraftAnswer, Never>) in
@@ -71,12 +82,13 @@ import NoHandsCore
         guard !Task.isCancelled, !isOpen, overlay.showDraftCard(.confirm(what)) else { return false }
         confirming = true
         generation += 1
-        let gen = generation, timeout = confirmTimeout
+        onAsk?(what)
+        let gen = generation, timeout = confirmTimeout, line = spokenLine
         let yes = await withTaskCancellationHandler {
             await withCheckedContinuation { (wait: CheckedContinuation<Bool, Never>) in
                 confirmWait = wait
                 confirmTimer = Task { [weak self] in
-                    try? await Task.sleep(for: timeout)
+                    await AnswerTimer.wait(timeout, line: line)
                     guard !Task.isCancelled, let self, self.generation == gen else { return }
                     self.answerConfirm(false)
                 }
@@ -157,9 +169,15 @@ import NoHandsCore
 
     private func send(_ event: DraftCardState.Event) {
         guard var c = card else { return }
+        let wasEditing: Bool
+        if case .editing = c.phase { wasEditing = true } else { wasEditing = false }
         let effect = c.handle(event)
         card = c
         apply(effect)
+        // A rewrite is on screen: it is read like the first draft, and its countdown waits for the reading.
+        if wasEditing, case .rewritten = event, let shown = card, !shown.isFinished, shownText == shown.text {
+            onShowDraft?(shown.recipient, shown.text)
+        }
     }
 
     private func apply(_ effect: DraftCardState.Effect) {
@@ -211,7 +229,8 @@ import NoHandsCore
                 try? await Task.sleep(for: step)
                 let now = ContinuousClock.now
                 guard !Task.isCancelled, let self, self.generation == gen, self.card != nil else { return }
-                self.send(.tick(last.duration(to: now)))
+                // While NoHands reads the draft (or says anything) the countdown holds: it starts when the reading ends.
+                if !self.speaking { self.send(.tick(last.duration(to: now))) }
                 last = now
             }
         }

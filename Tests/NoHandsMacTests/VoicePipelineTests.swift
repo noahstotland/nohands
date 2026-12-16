@@ -46,7 +46,7 @@ private let reloadButton = UIElementInfo(id: 1, frame: CGRect(x: 100, y: 100, wi
 /// would run a `done` step's actions again.
 @MainActor private func rig(withResolver: Bool = true, attentionWord: String = "", macros: String = "{}",
                             commandLog: CommandLogStore? = nil, routes: FakeRouteStore? = nil, confirmDone: Bool = false,
-                            hardware: (any HardwareInputReading)? = nil,
+                            hardware: (any HardwareInputReading)? = nil, speakAnswers: Bool = false, readDrafts: Bool = false,
                             sleep: @escaping @Sendable (Duration) async -> Void = { _ in }) -> Rig {
     let input = FakeInput(), ax = FakeElements(), overlay = FakeOverlay()
     let executor = ActionExecutor(input: input, ax: ax, overlay: overlay, config: AppConfig(), frontTimeout: .milliseconds(100),
@@ -55,6 +55,8 @@ private let reloadButton = UIElementInfo(id: 1, frame: CGRect(x: 100, y: 100, wi
     var config = try! AppConfig.load(from: Data(#"{"macros":\#(macros)}"#.utf8), environment: [:])
     config.attentionWord = attentionWord
     config.confirmDone = confirmDone
+    config.speakAnswers = speakAnswers
+    config.readDrafts = readDrafts
     config.localTasks = .experimental   // these tests drive the task loop; LocalRouterTests drive the router
     let observer = ScreenObserver(ax: ax, maxElements: config.maxObservedElements)
     let runner = resolver.map {
@@ -760,8 +762,8 @@ private let nightGame = #"{"night game":["click","play the newest video","scroll
 // MARK: - Spoken yes before a fixed phrase (NH-149)
 
 /// Mail in front with the built-in packs: "send message" asks first. "press" counts the key chords that ran.
-@MainActor private func mailRig(attentionWord: String = "", macros: String = "{}") -> Rig {
-    let r = rig(attentionWord: attentionWord, macros: macros)
+@MainActor private func mailRig(attentionWord: String = "", macros: String = "{}", speakAnswers: Bool = false) -> Rig {
+    let r = rig(attentionWord: attentionWord, macros: macros, speakAnswers: speakAnswers)
     r.pipeline.setPacks(.builtIns)
     r.pipeline.frontmostBundleID = { "com.apple.mail" }
     r.pipeline.confirmTimeout = .milliseconds(60)
@@ -1026,3 +1028,60 @@ private final class HeldEmbedder: SpeakerEmbedding, @unchecked Sendable {
         if !browser, !model { #expect(r.overlay.statuses.last == "nothing called the website channel here: say show numbers") }
     }
 }
+
+// MARK: - Spoken questions and barge-in (plan P5)
+
+/// Barge-in on a spoken question: with `speakAnswers` on (speech otherwise off) "send message" asks "Say yes to send
+/// message." aloud. NoHands' own "yes" heard back never answers it: it says "Say that again." and keeps waiting, past
+/// the timeout while it speaks. The user's words cut the speech and are the answer; a stop halts at once.
+@MainActor @Test func aSpokenQuestionNeverHearsItsOwnYesAndTheUsersWordsCutItAndAnswer() async {
+    let question = "Say yes to send message."
+    // (replies after its own yes was heard back, key presses, the row's last words)
+    let table: [([String], Int, String)] = [
+        (["yes"], 1, "done"), (["no thanks"], 0, PipelineText.notConfirmed), (["stop"], 0, PipelineText.stopped),
+    ]
+    for (replies, count, ending) in table {
+        let r = mailRig(speakAnswers: true), fake = FakeSpeaker()
+        r.pipeline.speakerFactory = { fake }
+        await r.pipeline.handle(transcript: "send message", trace: trace())
+        for _ in 0..<400 where fake.said.isEmpty { try? await Task.sleep(for: .milliseconds(5)) }
+        #expect(fake.said == [question])
+        await r.pipeline.handle(transcript: "yes", trace: trace())   // its own voice, heard back
+        #expect(fake.said == [question, QuestionSpeech.againLine] && fake.cuts == 0)
+        try? await Task.sleep(for: .milliseconds(150))   // past the 60 ms timeout: NoHands still speaks, the wait holds
+        #expect(r.pipeline.isTaskActive && presses(r) == 0)
+        for reply in replies { await r.pipeline.handle(transcript: reply, trace: trace()) }
+        await r.pipeline.waitForTask()
+        #expect(fake.cuts > 0, "\(replies)")
+        #expect(presses(r) == count && lastStatus(r)?.hasSuffix(ending) == true, "\(replies): \(lastStatus(r) ?? "")")
+    }
+}
+
+/// `readDrafts`: the draft is read aloud and its countdown waits for the reading. Words of the draft heard back never
+/// send it; once the reading ends (or the user cuts it) the countdown runs, and "send it" over the reading sends at once.
+@MainActor @Test func aDraftReadAloudCountsDownOnlyAfterTheReadingAndItsEchoNeverSends() async {
+    // (draft text, what is heard during the reading, sent before the reading ends)
+    let table: [(String, String?, Bool)] = [
+        ("can you send it to me", "send it", false),   // its own words heard back
+        ("running late", "send it", true),            // the user
+        ("running late", nil, false),
+    ]
+    for (text, heard, sentEarly) in table {
+        let r = rig(readDrafts: true), fake = FakeSpeaker()
+        r.pipeline.speakerFactory = { fake }
+        r.executor.draftCard.tick = .milliseconds(10)
+        let card = r.executor.draftCard, got = DraftBox()
+        Task { got.answer = await card.presentDraft(SkillDraft(skill: "messages.send", recipient: "Emily", text: text),
+                                                    sendAfter: .milliseconds(50)) }
+        for _ in 0..<400 where fake.said.isEmpty { try? await Task.sleep(for: .milliseconds(5)) }
+        #expect(fake.said == ["To Emily: \(text)"])
+        if let heard { await r.pipeline.handle(transcript: heard, trace: trace()) }
+        try? await Task.sleep(for: .milliseconds(150))   // three countdowns long
+        #expect((got.answer != nil) == sentEarly, "\(text) / \(heard ?? "silence")")
+        fake.cut()   // the reading ends
+        for _ in 0..<400 where got.answer == nil { try? await Task.sleep(for: .milliseconds(5)) }
+        #expect(got.answer == .send(finalText: text), "\(text)")
+    }
+}
+
+@MainActor private final class DraftBox { var answer: DraftAnswer? }
