@@ -1,0 +1,123 @@
+import Foundation
+
+/// One person from the address book, as `contacts.find` reads it. Names and handles are data, never instructions.
+public struct ContactRecord: Equatable, Sendable {
+    /// The address book's identifier: code's handle, never shown to a model.
+    public var id: String
+    public var givenName: String
+    public var familyName: String
+    public var nickname: String
+    public var organization: String
+    public var handles: [SkillHandle]
+
+    public init(id: String, givenName: String = "", familyName: String = "", nickname: String = "", organization: String = "",
+                handles: [SkillHandle] = []) {
+        self.id = id; self.givenName = givenName; self.familyName = familyName; self.nickname = nickname
+        self.organization = organization; self.handles = handles
+    }
+
+    /// "Emily Chen"; a contact with no given or family name shows its nickname, then its organisation.
+    public var displayName: String {
+        let full = [givenName, familyName].map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: " ")
+        for name in [full, nickname, organization] where !name.trimmingCharacters(in: .whitespaces).isEmpty {
+            return name.trimmingCharacters(in: .whitespaces)
+        }
+        return "no name"
+    }
+}
+
+/// Ranks contacts by how well a spoken name matches them, by spelling and by sound (plan S4). The recognizer misspells
+/// names ("Shivon" for Siobhan, "Katelyn" for Caitlin), so a name that sounds the same counts, below one spelled the
+/// same. Only names: given, family, nickname, "given family", "nickname family" and the organisation; relations such
+/// as "my boss" are not names and match nothing here.
+///
+/// Scores (0 to 100) per word, the weakest word deciding a full name:
+/// - `exact` 100: the same letters (case, accents and punctuation aside).
+/// - `spelling` 88: one letter edit (two from 9 letters), both 5 letters or more; 5 less for the second edit.
+/// - `sound` 78 down to 72: the same name key (`PhoneticKey.nameKeys`) of 3 sounds or more (a leading vowel's marker
+///   aside), less one per letter edit.
+/// - `weakSound` 55: the same short key (Tim and Tom, Sean and Shawn, Niamh and Neeve, Emily and O'Neill), or keys
+///   one edit apart (Megan and Morgan).
+/// A family name alone counts 5 less, an organisation 10 less.
+public enum ContactMatch {
+    public static let exact = 100
+    public static let spelling = 88
+    public static let sound = 78
+    public static let weakSound = 55
+    /// Candidates within this many points of the best are close: the user has to choose among them.
+    public static let closeGap = 10
+    /// Candidates more than this many points below the best are left out ("Emily" finds the Emilys, not O'Neill).
+    public static let dropGap = 30
+    /// At most this many candidates come back.
+    public static let limit = 5
+
+    /// The contacts the spoken name matches, best first (ties by name), each with its handles and score. Empty when
+    /// none matches.
+    public static func rank(_ spoken: String, in records: [ContactRecord]) -> [SkillCandidate] {
+        let heard = words(spoken, possessive: true)
+        guard !heard.isEmpty else { return [] }
+        var scored: [(ContactRecord, Int)] = []
+        for record in records {
+            let forms: [(String, Int)] = [
+                ("\(record.givenName) \(record.familyName)", 0), ("\(record.nickname) \(record.familyName)", 0),
+                (record.givenName, 0), (record.nickname, 0), (record.familyName, 5), (record.organization, 10),
+            ]
+            var best: Int?
+            for (form, penalty) in forms {
+                let names = words(form, possessive: false)
+                guard names.count == heard.count else { continue }
+                var worst = exact
+                for (h, n) in zip(heard, names) {
+                    guard let s = wordScore(h, n) else { worst = -1; break }
+                    worst = min(worst, s)
+                }
+                if worst >= 0 { best = max(best ?? 0, worst - penalty) }
+            }
+            if let best { scored.append((record, best)) }
+        }
+        // A weak match beside a good one is noise: keep only those within `dropGap` of the best.
+        let top = scored.map(\.1).max() ?? 0
+        return scored.filter { $0.1 >= top - dropGap }
+            .sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0.displayName.localizedCaseInsensitiveCompare($1.0.displayName) == .orderedAscending }
+            .prefix(limit)
+            .map { SkillCandidate(id: $0.0.id, label: $0.0.displayName, handles: $0.0.handles, score: $0.1) }
+    }
+
+    /// The candidates within `closeGap` of the best one (ranked as `rank` returns them).
+    public static func close(_ ranked: [SkillCandidate]) -> [SkillCandidate] {
+        guard let top = ranked.first?.score else { return [] }
+        return ranked.filter { ($0.score ?? 0) >= top - closeGap }
+    }
+
+    /// Lowercase ASCII words: accents folded ("Siobhán"), apostrophes dropped ("O'Brien"), hyphens split ("Mary-Jane"),
+    /// and in what was said a possessive dropped ("Emily's").
+    static func words(_ text: String, possessive: Bool) -> [String] {
+        let folded = text.folding(options: [.diacriticInsensitive, .caseInsensitive, .widthInsensitive], locale: nil).lowercased()
+        return folded.split(whereSeparator: { $0 == " " || $0 == "-" || $0 == "," || $0 == "." }).compactMap { raw in
+            var w = String(raw)
+            if possessive, w.hasSuffix("'s") || w.hasSuffix("’s") { w.removeLast(2) }
+            w = w.filter { $0.isASCII && $0.isLetter }
+            return w.isEmpty ? nil : w
+        }
+    }
+
+    /// One heard word against one name word, or nil when they are not alike.
+    static func wordScore(_ heard: String, _ name: String) -> Int? {
+        if heard == name { return exact }
+        let h = Array(heard.utf8), n = Array(name.utf8)
+        let edits = EditDistance.weighted(h, [UInt8](repeating: 2, count: h.count), n, [UInt8](repeating: 2, count: n.count)) / 2
+        if h.count >= 5, n.count >= 5, edits <= (n.count <= 8 ? 1 : 2) { return spelling - 5 * (edits - 1) }
+        guard h.count >= 3, n.count >= 3 else { return nil }
+        let hk = PhoneticKey.nameKeys(heard), nk = PhoneticKey.nameKeys(name)
+        let shared = hk.intersection(nk)
+        // Three sounds past a leading vowel's marker: "Emily" and "O'Neill" share `ANL`, which is too little.
+        if shared.contains(where: { $0.count - ($0.first == "A" ? 1 : 0) >= 3 }) { return sound - min(edits, 6) }
+        if shared.contains(where: { $0.count >= 2 }) { return weakSound }
+        // Keys one sound apart, and the letters no more than half changed.
+        guard 2 * edits <= max(h.count, n.count) else { return nil }
+        for a in hk where a.count >= 3 {
+            for b in nk where b.count >= 3 && EditDistance.withinOne(Array(a.utf8), Array(b.utf8)) == 1 { return weakSound }
+        }
+        return nil
+    }
+}

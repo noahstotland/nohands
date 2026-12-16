@@ -4,10 +4,10 @@ import Contacts
 import EventKit
 import NoHandsCore
 
-/// The real grant checks. `request` asks only where asking needs no new Info.plist string: Accessibility and
-/// Automation (`NSAppleEventsUsageDescription` is there). Contacts, Calendars and Reminders report their status; the
-/// skill item that first needs one (S4, S5) adds its usage string and the request. Full Disk Access cannot be asked
-/// for: the user turns it on in Privacy settings.
+/// The real grant checks. `request` asks where the app has the Info.plist string for it: Accessibility, Automation
+/// (`NSAppleEventsUsageDescription`) and Contacts (`NSContactsUsageDescription`, plan S4). Calendars and Reminders
+/// report their status; S5 adds their usage strings and the request. Full Disk Access cannot be asked for: the user
+/// turns it on in Privacy settings.
 @MainActor public struct MacGrantChecker: GrantChecking {
     public init() {}
 
@@ -46,9 +46,19 @@ import NoHandsCore
                 Thread.detachNewThread { done.resume(returning: Self.determine(id, ask: true)) }
             }
             return AutomationAccess.grantStatus(code: code)
-        case .contacts, .calendars, .reminders, .fullDiskAccess: break
+        case .contacts:
+            // Shows the system prompt the first time a skill needs Contacts; answers at once after that.
+            _ = await Self.requestContacts()
+        case .calendars, .reminders, .fullDiskAccess: break
         }
         return status(grant)
+    }
+
+    /// Off the main actor: Contacts calls back on a queue of its own.
+    private nonisolated static func requestContacts() async -> Bool {
+        await withCheckedContinuation { (done: CheckedContinuation<Bool, Never>) in
+            CNContactStore().requestAccess(for: .contacts) { granted, _ in done.resume(returning: granted) }
+        }
     }
 
     private nonisolated static func determine(_ bundleID: String, ask: Bool) -> Int {

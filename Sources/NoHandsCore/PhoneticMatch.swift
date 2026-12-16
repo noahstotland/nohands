@@ -23,6 +23,34 @@ public enum PhoneticKey {
         return (key, weak)
     }
 
+    /// A person's name word's keys: its plain key, and the key read with the spellings names use for other sounds
+    /// (`nameSpelling`), when that differs. Two names sound alike when their sets share a key: "Siobhan" is
+    /// {`SPN`, `XFN`} and "Shivon" {`XFN`}. A set, because a name's spelling does not fix its sound ("Sienna", "Abhishek").
+    public static func nameKeys(_ word: String) -> Set<String> {
+        let plain = Self.word(word)
+        return [plain, Self.word(nameSpelling(word))]
+    }
+
+    /// The name word respelled as it sounds under the rules English spelling misses: an opening `s` with `i` or `e`
+    /// before another vowel is `sh` (Sean, Siobhan, Seamus), Irish `bh` and `mh` are `v` (Siobhan, Niamh), `ch` is `k`
+    /// (Christine, Chloe, Michael), an opening `x` is `z` (Xavier), and `dg` before e, i or y is `j` (Bridget).
+    static func nameSpelling(_ word: String) -> String {
+        let vowels: Set<Character> = ["a", "e", "i", "o", "u"]
+        var s = Array(word.lowercased().filter { $0.isASCII && $0.isLetter })
+        if s.count > 2, s[0] == "s", s[1] == "i" || s[1] == "e", vowels.contains(s[2]) { s.replaceSubrange(0...1, with: ["s", "h"]) }
+        if s.first == "x" { s[0] = "z" }
+        var out: [Character] = []
+        var i = 0
+        while i < s.count {
+            let next: Character? = i + 1 < s.count ? s[i + 1] : nil
+            if (s[i] == "b" || s[i] == "m"), next == "h", !out.isEmpty { out.append("v"); i += 2; continue }
+            if s[i] == "c", next == "h" { out.append("k"); i += 2; continue }
+            if s[i] == "d", next == "g", i + 2 < s.count, "eiy".contains(s[i + 2]) { i += 1; continue }
+            out.append(s[i]); i += 1
+        }
+        return String(out)
+    }
+
     static func word(_ word: String) -> String {
         var s = Array(word.lowercased().filter { $0.isASCII && $0.isLetter })
         guard !s.isEmpty else { return "" }
