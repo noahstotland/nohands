@@ -64,3 +64,15 @@ import Testing
         }
     }
 }
+
+/// A key from the Setup Assistant is local first, then Claude, once the local model is there (NH-376).
+@Test func setupBackendChoice() {
+    // (key, local model ready or downloading, "On this Mac" picked, saved)
+    let table: [(Bool, Bool, Bool, BackendChoice?)] = [
+        (true, true, false, .auto), (true, false, false, .claude), (true, true, true, .local),
+        (false, true, false, .local), (false, true, true, .local), (false, false, false, nil),
+    ]
+    for (key, local, picked, saved) in table {
+        #expect(BackendChoice.setup(key: key, localModel: local, pickedLocal: picked) == saved, "key=\(key) local=\(local) picked=\(picked)")
+    }
+}

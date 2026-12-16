@@ -11,6 +11,15 @@ public enum BackendChoice: String, Sendable, CaseIterable {
         case .local: .local
         }
     }
+
+    /// What the Setup Assistant saves (NH-376), or nil for nothing. A key with the local model ready or on its way is
+    /// `auto`: the local model first, Claude for what it cannot do. A key alone is `claude`, since on `auto` with no
+    /// local model a rewrite of the selection asks for Ollama. "On this Mac" picked keeps requests on the Mac.
+    public static func setup(key: Bool, localModel: Bool, pickedLocal: Bool) -> BackendChoice? {
+        if localModel && (pickedLocal || !key) { return .local }
+        guard key else { return nil }
+        return localModel ? .auto : .claude
+    }
 }
 
 /// Logic behind the Model submenu: the config patch and what each row shows.

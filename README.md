@@ -68,7 +68,7 @@ Commands, dictation and clicking by number need no model. Requests in your own w
 | Does | One request at a time that a skill covers: send a message, answer from a thread, add a reminder, open a site, and short tasks from the front app's menus | The same kinds of request, plus longer tasks that work through an app step by step |
 | Setup | Click **Download and Set Up**. It installs [Ollama](https://ollama.com) and a model sized to your Mac's memory (a download of about 2 to 8 GB, and about 2 to 11 GB of memory while loaded) | Paste a key from the [Anthropic Console](https://console.anthropic.com/settings/keys) |
 
-A Claude key added in the Setup Assistant sends Claude every request the built-in commands don't cover. To try the local model first and send Claude only what it can't do, choose **Model > Local first, then Claude** in the menu. More in [Tasks](docs/tasks.md) and [Configuration](docs/configuration.md#local-model-no-api-key).
+A Claude key added in the Setup Assistant tries the local model first and sends Claude only what it can't do, when the local model is set up too; with no local model, Claude gets every request the built-in commands don't cover. Switch with **Model** in the menu (**Local first, then Claude**, **Claude** or **Local model only**). More in [Tasks](docs/tasks.md) and [Configuration](docs/configuration.md#local-model-no-api-key).
 
 ## Privacy and safety
 

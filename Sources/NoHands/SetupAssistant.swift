@@ -221,6 +221,7 @@ final class SetupModel: ObservableObject {
         var config = hooks.config()
         config.anthropicAPIKey = key
         let check = ClaudeConnectionCheck(config: config)
+        let ollama = OllamaClient(baseURL: config.ollamaBaseURL), localName = config.resolvedLocalModel
         Task {
             let result = await check.run()
             guard result.kind == .connected else {
@@ -229,13 +230,21 @@ final class SetupModel: ObservableObject {
             }
             do {
                 try hooks.saveClaudeKey(key)
-                hooks.chooseBackend(.claude)
+                // The local model downloading here, or already on this Mac, makes the key local first, then Claude.
+                var localModel = local.isRunning || local.isDone
+                if !localModel { localModel = await ollama.status(model: localName) == .ready }
+                let choice = BackendChoice.setup(key: true, localModel: localModel, pickedLocal: false) ?? .claude
+                hooks.chooseBackend(choice)
                 claudeKey = ""
-                claude = .done("Connected. Claude is ready.")
+                claude = .done(Self.connectedLine(choice))
             } catch {
                 claude = .failed("The key works, but NoHands couldn't save it. Check the folder ~/.config/nohands.")
             }
         }
+    }
+
+    private static func connectedLine(_ choice: BackendChoice) -> String {
+        choice == .auto ? "Connected. Requests use the local model first, then Claude." : "Connected. Claude is ready."
     }
 
     private static func claudeFailure(_ kind: ClaudeCheckKind) -> String {
@@ -293,8 +302,10 @@ final class SetupModel: ObservableObject {
                         }
                     }
                 }
-                // A Claude key saved while this downloaded is the user's later choice: keep it.
-                if !claude.isDone || brain == .local { hooks.chooseBackend(.local) }
+                // With a Claude key, local first and then Claude, unless "On this Mac" is the card picked.
+                let choice = BackendChoice.setup(key: claude.isDone, localModel: true, pickedLocal: brain == .local) ?? .local
+                hooks.chooseBackend(choice)
+                if choice == .auto { claude = .done(Self.connectedLine(choice)) }
                 local = .done("The local model is ready.")
             } catch OllamaInstaller.Failure.signature {
                 local = .failed("The Ollama download didn't pass its security check, so it wasn't installed.")
