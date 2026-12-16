@@ -54,6 +54,8 @@ import NoHandsCore
         var memory: MemoryCommand?
         /// Typed in the command bar (plan U1) or heard: set by `process` from its job.
         var source: EntrySource = .speech
+        /// The speculative router call on these same words (plan P1), for `runRouted` to use; cancelled otherwise.
+        var flight: SpeculativeFlight?
     }
 
     let config: AppConfig
@@ -916,6 +918,7 @@ import NoHandsCore
         lastTask = nil
         recent.clear()
         stopped = true
+        dropSpeculation()
         closePick(.stopped(PipelineText.cancelled))
         executor.draftCard.stop()
         executor.answerPanel.close()
@@ -1003,8 +1006,10 @@ import NoHandsCore
                                        speaking: speaking)
         guard StopFastPath.shouldStop(partial, state: state, attention: attention) else {
             prepareEarly(partial)
+            speculate(partial)
             return
         }
+        dropSpeculation()
         // NoHands' own line heard back ("Stopped the video.") is not the user: the full utterance decides, and a real stop
         // still stops there.
         if SelfEcho.isEcho(transcript: partial.text, utteranceEnd: trace.speechEnd ?? .now, spoken: speaker?.current) { return }
@@ -1018,6 +1023,10 @@ import NoHandsCore
         stopTask(Job(id: row, transcript: partial.text, trace: trace, shown: true))
     }
 
+    /// The speculative router call in the air (plan P1) and the rule that decides start, keep, cancel and reuse.
+    private var flight: SpeculativeFlight?
+    private var speculation = SpeculationTracker()
+
     /// Early start (NH-227): words still being spoken that are clearly a task request start its harmless part.
     private func prepareEarly(_ partial: PartialTranscript) {
         guard config.earlyStart, activeTask == nil, let runner, !runner.hasPreparedStart,
@@ -1026,6 +1035,49 @@ import NoHandsCore
         else { return }
         PipelineLog.info("early start: preparing a task")
         runner.prepare(mode: modeMachine.mode)
+    }
+
+    // MARK: - Speculative start (plan P1)
+
+    /// A partial of the open utterance (not a stop): starts, keeps or cancels the speculative router call. Only on the
+    /// local router path with `speculativeStart` on, and only while nothing runs and NoHands is not busy: words heard
+    /// while busy may be an answer, a yes or steering.
+    private func speculate(_ partial: PartialTranscript) {
+        guard config.speculativeStart, !stopped, activeTask == nil, !isBusy, let runner,
+              LoopChooser.useRouter(runner.config.localTasks, backend: runner.config.effectiveBackend) else {
+            dropSpeculation()
+            return
+        }
+        let grammar = mergeGrammar.withLock { $0 }, front = frontmostBundleID()
+        let eligible = SpeculativeStart.words(partial, mode: modeMachine.mode, grammar: grammar, attention: attention,
+                                              macros: config.macros, frontmost: front)
+        switch speculation.heard(partial, said: Steering.words(partial.text, attention: attention), eligible: eligible) {
+        case .keep: break
+        case .cancel:
+            flight?.cancel()
+            flight = nil
+        case .start(let words):
+            flight?.cancel()
+            let request = RouterRequest(say: words, app: ax.frontmostAppName() ?? "Finder", grammar: grammar, frontmost: front)
+            flight = SpeculativeFlight(request: request, model: routerModel(runner.config))
+        }
+    }
+
+    /// The utterance closed with `text`: the call in the air when it asked these same words, else nil (and it is
+    /// cancelled). The tracker is clear either way.
+    private func takeSpeculation(for text: String) -> SpeculativeFlight? {
+        let same = speculation.confirm(Steering.words(text, attention: attention))
+        let taken = flight
+        flight = nil
+        if !same { taken?.cancel(); return nil }
+        return taken
+    }
+
+    /// Cancels the call in the air, if any (a stop, a pause, busy).
+    private func dropSpeculation() {
+        flight?.cancel()
+        flight = nil
+        speculation.reset()
     }
 
     /// The job queue was full and pushed out `dropped` (never a stop): each gets its own row as dropped, a log line and
@@ -1047,6 +1099,9 @@ import NoHandsCore
     func handle(transcript text: String, trace: LatencyTrace, busy wasBusy: Bool = false) async {
         syncBusy()
         let busy = wasBusy || isBusy   // read once: a task that ends while this waits does not change the answer
+        // The speculative call on these words, if any (plan P1): handed to `process`, cancelled on every other path.
+        var flight = takeSpeculation(for: text)
+        defer { flight?.cancel() }
         if let at = stoppedFromPartial {
             stoppedFromPartial = nil   // the first utterance after an instant stop ends its window, whatever it is
             // A task was running when the partial stopped it, so a near miss ("Aboard." for the partial's "abort")
@@ -1073,7 +1128,9 @@ import NoHandsCore
         if activeTask == nil, !executor.draftCard.isOpen, answerPanelHeard(text, trace: trace, row: job.id) { return }
         // The draft card hears speech first, even when no task slot holds it (L2 may run a skill outside one).
         if activeTask != nil || executor.draftCard.isOpen { self.busy(job); return }
-        if let pending = await process(job) { startTask(pending) }
+        let handed = flight
+        flight = nil
+        if let pending = await process(job, flight: handed) { startTask(pending) }
     }
 
     /// A request typed in the command bar (plan U1). It joins here what `handle(transcript:)` does once the words are
@@ -1193,6 +1250,7 @@ import NoHandsCore
     /// A stop while a task runs, from a whole utterance (`busy`) or a partial (`partialHeard`): cancels the task and drops
     /// the held job.
     private func stopTask(_ job: Job) {
+        dropSpeculation()
         executor.draftCard.stop()   // nothing on the card is sent
         executor.answerPanel.close()
         executor.releaseHeldButton()
@@ -1234,16 +1292,19 @@ import NoHandsCore
 
     /// Routes and executes one job. Returns the task to run when it routed to the LLM (logged when the task ends).
     /// `held` marks a job that waited for a task: it gets the longer age limit and a "dropped" HUD when too old.
-    private func process(_ job: Job, held: Bool = false) async -> PendingTask? {
-        var pending = await route(job, held: held)
+    private func process(_ job: Job, held: Bool = false, flight: SpeculativeFlight? = nil) async -> PendingTask? {
+        var pending = await route(job, held: held, flight: flight)
         pending?.source = job.source
         return pending
     }
 
-    private func route(_ job: Job, held: Bool) async -> PendingTask? {
+    private func route(_ job: Job, held: Bool, flight: SpeculativeFlight?) async -> PendingTask? {
         // Early start's prepared state belongs to a model task only (NH-227).
         var keepPrepared = false
         defer { if !keepPrepared { runner?.dropPrepared() } }
+        // A speculative call (plan P1) is used only by a request routed to the model; anything else cancels it.
+        var flight = flight
+        defer { flight?.cancel() }
         let text = job.transcript
         var trace = job.trace
         let maxAge = held ? Self.heldJobMaxAge : StaleJobPolicy.defaultMaxAge
@@ -1418,7 +1479,9 @@ import NoHandsCore
                 outcome += " (cancelled)"; detail += " (cancelled)"
             } else {
                 keepPrepared = true
-                return PendingTask(id: job.id, goal: phrase, transcript: text, trace: trace)
+                let speculated = flight
+                flight = nil
+                return PendingTask(id: job.id, goal: phrase, transcript: text, trace: trace, flight: speculated)
             }
         }
 
@@ -1455,6 +1518,7 @@ import NoHandsCore
                 } else if let runner {
                     await runTask(pending, runner: runner, pausable: true)
                 } else { break }
+                pending.flight?.cancel()   // a no-op once `runRouted` has its answer
                 applyPendingRunner()
                 while next == nil, canExecute, let held = heldJob {
                     heldJob = nil
@@ -1942,7 +2006,15 @@ import NoHandsCore
                                     grammar: mergeGrammar.withLock { $0 }, frontmost: frontmostBundleID())
         let result: RouterResult
         do {
-            var routed = try request.decode(try await routerModel(config).run(request.prompt))
+            var routed: RouterResult
+            if let flight = pending.flight, flight.answers(request) {
+                // The call started at the pause on these same words (plan P1): its answer, in flight or back already.
+                PipelineLog.info("speculative start: router answer reused")
+                routed = try await flight.result()
+            } else {
+                pending.flight?.cancel()
+                routed = try request.decode(try await routerModel(config).run(request.prompt))
+            }
             if routed == .plansChain {
                 // A chain (L4): a second call plans its steps.
                 overlay.report(id, text: text, status: .running(PipelineText.routing))

@@ -24,7 +24,7 @@ func usage() -> Never {
                                       and prints per-file latency plus p50 and p95 per stage; executes nothing)
       nohands-cli speech-bench <dir> [--real-time] [--json <file>] [--user-config] [--partials on|off] [--end-of-turn on|off|measure]
                                [--scoring on|off|shadow] [--margins <t>,<r>] [--scores <file>] [--sweep] [--verbose]
-                               [--enroll <voice> [--system-voice <voice>] [--phrases <file>]]
+                               [--enroll <voice> [--system-voice <voice>] [--phrases <file>]] [--speculate [--model ID]]
                                      (scores each file of a corpus folder's manifest.json through the app's speech path:
                                       accuracy, false accepts, share sent to the model, word error rate, latency;
                                       --partials off replays the path without partial transcripts;
@@ -34,6 +34,8 @@ func usage() -> Never {
                                       the current one marked, and a recommended one;
                                       --enroll scores speaker verification: that voice enrolled, the others and the
                                       phrases marked "self" in the system voice, acted on with it off and on;
+                                      --speculate times end of speech to first action with speculative start off
+                                      and on, calling the local router (needs Ollama);
                                       executes nothing; writes <dir>/speech-bench.json unless --json)
       nohands-cli make-speech-corpus <dir> [--phrases <file>] [--copies N]
                                      (renders scripts/speech-corpus.json with say across voices, rates and noise, and

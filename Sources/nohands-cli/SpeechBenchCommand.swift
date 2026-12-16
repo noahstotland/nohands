@@ -20,7 +20,9 @@ import os
 // task running (so stop phrases compete), and `--scores` writes each scored file's best candidates as JSON lines for
 // calibration. `--sweep` (P3) scores in shadow, then decides every eligible file again under each setting of a grid of
 // `acousticMargin`, `acousticRunnerUpMargin` and the token bonus, and prints accuracy per setting with the current one
-// marked and a recommended one (`AcousticSweep`).
+// marked and a recommended one (`AcousticSweep`). `--speculate` (plan P1, needs Ollama) adds, for each file whose words
+// go to the model, end of speech to first action with speculative start off and on (`SpeculationBench`); `--model`
+// picks the local model.
 
 func speechBench(_ args: [String]) async -> Int32 {
     guard let dir = args.first else { usage() }
@@ -30,6 +32,7 @@ func speechBench(_ args: [String]) async -> Int32 {
     var measureOnly = false
     var enrollVoice: String?, systemVoice = "Samantha", phraseFile = defaultPhraseFile
     var scoring: String?, margins: AcousticMargins?, scoresPath: String?, sweep = false
+    var speculate = false, localModel: String?
     var jsonPath = (dir as NSString).appendingPathComponent("speech-bench.json")
     var rest = Array(args.dropFirst())
     while let flag = rest.first {
@@ -62,6 +65,8 @@ func speechBench(_ args: [String]) async -> Int32 {
             margins = AcousticMargins(transcript: parts[0], runnerUp: parts[1])
         case "--scores": guard !rest.isEmpty else { usage() }; scoresPath = rest.removeFirst()
         case "--sweep": sweep = true
+        case "--speculate": speculate = true
+        case "--model": guard !rest.isEmpty else { usage() }; localModel = rest.removeFirst()
         default: usage()
         }
     }
@@ -84,7 +89,14 @@ func speechBench(_ args: [String]) async -> Int32 {
                                   runnerUp: margins?.runnerUp ?? config.acousticRunnerUpMargin, tokenBonus: AcousticChoice.tokenBonus)
     var acousticMargins = margins ?? config.acousticMargins
     if scoringMode == "shadow" { acousticMargins.transcript = .infinity }   // scored, never accepted
+    if let localModel { config.localModel = localModel }
     let grammar = CommandGrammar(config: config.grammarConfig)
+    var speculation: SpeculationBench?
+    if speculate {
+        let bench = SpeculationBench(config: config, grammar: grammar)
+        guard await bench.warmUp() else { fail("speech-bench: --speculate needs Ollama on \(config.ollamaBaseURL) with \(bench.router.model)") }
+        speculation = bench
+    }
     for warning in phraseMismatches(entries.map(\.phrase), grammar: grammar, macros: config.macros) {
         print("invalid: \(sanitized(warning))")
     }
@@ -199,6 +211,9 @@ func speechBench(_ args: [String]) async -> Int32 {
             asrTotalMs: report?.asrTotalMs ?? 0, audioSeconds: report?.audioSeconds ?? 0,
             acoustic: scored.last?.verdict.reason, acousticMs: scored.isEmpty ? nil : scored.map(\.ms).reduce(0, +))
         result.cutOff = report?.cutOff ?? false
+        if let r = report, let total, got.contains(.model), let words = heard.last {
+            await speculation?.measure(entry, report: r, released: words, releaseMs: total)
+        }
         if let bounded, let trueEnd = report?.trueEnd {
             result.endOfTurnMs = await endOfTurnMark(clip, model: bounded, trueEnd: trueEnd, silenceMs: config.silenceMs)
         }
@@ -285,6 +300,7 @@ func speechBench(_ args: [String]) async -> Int32 {
         }
         print("wrote \(dump.count) scored files to \(scoresPath)")
     }
+    speculation?.printReport(verbose: verbose)
     print("ran \(results.count) files in \(ms(started.duration(to: .now)) / 1000)s")
     if let speakers {
         await speakers.runSelfSet(SpeakerBench.selfLines(phraseFile), config: config, transcriber: asr, scratch: scratch)
