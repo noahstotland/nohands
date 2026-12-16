@@ -2,7 +2,7 @@
 
 Every setting, with defaults and ranges. Back to the [README](../README.md). Task behaviour is in [Tasks](tasks.md); data handling is in [Privacy](privacy.md).
 
-Optional file `~/.config/nohands/config.json`; every key may be omitted. Changes apply after a restart, except `intentBackend` set from the Model item and `speakFeedback` set from the Speak Feedback item or by voice, and `commandLog` set from Recent commands > Keep Command Log. Invalid JSON falls back to defaults and is flagged in the menu.
+Optional file `~/.config/nohands/config.json`; every key may be omitted. Changes apply after a restart, except `intentBackend` set from the Model item, `speakFeedback` set from the Speak Feedback item or by voice, the pointer speed (`moveStepPx`, `pointerGlideMs`), `labelSize` and `overlayOpacity` set by voice, and `commandLog` set from Recent commands > Keep Command Log. Invalid JSON falls back to defaults and is flagged in the menu.
 
 | Key | Default | Range / values |
 |---|---|---|
@@ -26,9 +26,11 @@ Optional file `~/.config/nohands/config.json`; every key may be omitted. Changes
 | `mergeWindowCompleteMs` | `600` | `0` to `mergeWindowUnfinishedMs` |
 | `gridColumns` | `10` | |
 | `gridRows` | `8` | |
-| `moveStepPx` | `50` | |
+| `moveStepPx` | `50` | How far a bare `move up` goes, in px. `pointer faster`, `pointer slower` and `pointer speed <1 to 10>` set it with `pointerGlideMs` (level 5 is 50 and 100) |
 | `scrollStepLines` | `5` | |
 | `pointerGlideMs` | `100` | 0 to 300; how long the pointer takes to glide to a click or move target, so you can follow it; `0` jumps |
+| `labelSize` | `12` | 9 to 24; the size in points of the numbers on badges, and of the grid's numbers where the cells leave room. `bigger labels` and `smaller labels` change it by 2 and save it |
+| `overlayOpacity` | `100` | 30 to 100; how opaque the badges and the grid are, in percent. `overlay dimmer` and `overlay brighter` change it by 20 and save it; `reset the overlay` puts both back |
 | `stopOnUserInput` | `true` | `false` lets a task keep going while you use the keyboard, mouse or trackpad; see [Tasks](tasks.md#multi-step-tasks) |
 | `takeoverPauseSeconds` | `60` | 0 to 600; how long a task you took over waits for "continue" (conversation loop); `0` stops it at once |
 | `earlyStart` | `true` | `false` waits for the end of a request before reading the screen or warming up Claude; see [Tasks](tasks.md#multi-step-tasks) |
