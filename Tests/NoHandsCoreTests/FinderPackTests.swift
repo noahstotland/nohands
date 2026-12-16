@@ -12,8 +12,10 @@ private let leadForms: [(String, [Action])] = [
     let grammar = CommandGrammar(), bare = CommandGrammar(packs: PackSet([]))
     for (phrase, expected) in AppPack.finder.phrases.map({ ($0.key, $0.value) }) + leadForms {
         #expect(grammar.parse(phrase, frontmost: finder) == expected, Comment(rawValue: phrase))
+        // Outside Finder a phrase does what it does with no packs, except the one that names Finder (NH-262): it opens it first.
+        let elsewhere = phrase.hasSuffix("new finder window") ? [.openApp("finder")] + chord(.n) : nil
         for app in ["com.apple.TextEdit", nil] {
-            #expect(grammar.parse(phrase, frontmost: app) == bare.parse(phrase, frontmost: app), Comment(rawValue: phrase))
+            #expect(grammar.parse(phrase, frontmost: app) == elsewhere ?? bare.parse(phrase, frontmost: app), Comment(rawValue: phrase))
         }
     }
 }

@@ -149,6 +149,11 @@ public struct PackSet: Sendable, ExpressibleByArrayLiteral {
     /// The phrases of an app whose winning pack asks for a spoken yes first.
     func confirms(for bundleID: String) -> Set<String> { confirmsByApp[bundleID] ?? [] }
 
+    /// The names of the packs that cover an app, as the grammar's words (["chrome"], ["vs", "code"]).
+    func names(for bundleID: String) -> [[String]] {
+        packs.filter { $0.bundleIDs.contains(bundleID) }.map { CommandGrammar.normalize($0.name) }.filter { !$0.isEmpty }
+    }
+
     /// The typing leads of an app (the first pack to claim a lead keeps it), empty when none.
     func typingLeads(for bundleID: String) -> [String: [Action]] { leadsByApp[bundleID] ?? [:] }
 }

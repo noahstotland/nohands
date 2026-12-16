@@ -44,6 +44,7 @@ private func element(_ title: String, id: Int = 0) -> UIElementInfo {
         ("the marketing channel", sidebar, nil),
         ("the send now button", sidebar, nil),                           // a send is never clicked on a guess
         ("the channel", sidebar, nil),
+        ("a new chrome window", [element("New Chrome available")], nil),   // a thing to make is not the title that starts like it
     ]
     for r in rows {
         #expect(Misread(.app, r.name).onScreen(r.on)?.title == r.want, "\(r.name)")

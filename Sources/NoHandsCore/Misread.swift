@@ -83,7 +83,7 @@ public struct Misread: Equatable, Sendable {
     /// titles). Failing that, the shortest of `titles` when exactly one title starts with it as whole words ("website"
     /// for a row titled "website, 2 unread"). nil for anything looser, which the model decides with the screen, and
     /// for a title a near miss may never reach (send, delete, close, quit: the model's steps are guarded, this click
-    /// is not).
+    /// is not), and for a name that starts with "a" or "an".
     public func onScreen(_ elements: [UIElementInfo]) -> UIElementInfo? {
         let keyed = elements.map { ($0, KnownTargets.key($0.title)) }
         func allowed(_ hit: (UIElementInfo, String)?) -> UIElementInfo? {
@@ -92,7 +92,9 @@ public struct Misread: Equatable, Sendable {
         for title in titles {
             if let hit = keyed.first(where: { $0.1 == title }) { return allowed(hit) }
         }
-        guard let core = titles.last, core.count >= LabelAssigner.minimumLooseLength else { return nil }
+        // "a new chrome window" asks for a thing to be made (NH-262): only a whole title may stand for it.
+        guard let core = titles.last, core.count >= LabelAssigner.minimumLooseLength,
+              !["a", "an"].contains(LabelAssigner.comparable(name).first ?? "") else { return nil }
         let starts = keyed.filter { $0.1.hasPrefix(core + " ") }
         return Set(starts.map(\.1)).count == 1 ? allowed(starts.first) : nil
     }
