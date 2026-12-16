@@ -47,11 +47,11 @@ public struct ClaudePromptRunner: PromptRunning {
 public struct OllamaPromptRunner: PromptRunning {
     let config: AppConfig
     let session: URLSession
-    /// Ollama's `think` field; nil sends none (the model's default).
+    /// Ollama's `think` field, off unless a bake-off asks otherwise; nil sends none (the model's default).
     let think: OllamaThink?
     public var model: String { config.resolvedLocalModel }
 
-    public init(config: AppConfig, session: URLSession = .shared, think: OllamaThink? = nil) {
+    public init(config: AppConfig, session: URLSession = .shared, think: OllamaThink? = .off) {
         self.config = config; self.session = session; self.think = think
     }
 

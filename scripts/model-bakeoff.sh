@@ -28,6 +28,20 @@ CLI=.build/debug/nohands-cli
 mkdir -p "$OUT"
 TAGS="$(curl -sf http://127.0.0.1:11434/api/tags)" || { echo "Ollama is not running on 127.0.0.1:11434" >&2; exit 1; }
 
+# Memory while loaded, in GB: Ollama's own figure (`ollama ps`) and the runner's physical footprint. The larger counts.
+# llama.cpp (llama-server) maps its weights from the file, so its footprint leaves them out and `ollama ps` is right;
+# the MLX runner (ollama runner) keeps them in GPU buffers its footprint counts, and grows past what `ollama ps` said
+# at load. The llama.cpp runner names the weights blob, the MLX runner the tag.
+memory_gb() {
+  local from pid ps fp
+  ps="$(ollama ps | awk -v m="$1" '$1 == m { v = $3; if ($4 == "MB") v /= 1024; printf "%.1f", v }')"
+  from="$(ollama show --modelfile "$1" | awk '/^FROM /{ print $2; exit }')"
+  pid="$(pgrep -f -- "--model ($from|$1)( |$)" | head -1 || true)"
+  fp="$([ -n "$pid" ] && footprint -p "$pid" 2>/dev/null | sed -nE 's/.*Footprint: ([0-9.]+) (MB|GB).*/\1 \2/p' | head -1 \
+    | awk '{ printf "%.1f", ($2 == "GB" ? $1 : $1 / 1024) }')"
+  echo "${ps:--} ${fp:--}"
+}
+
 think_for() { case "$1" in gpt-oss*) echo low ;; *) echo off ;; esac; }
 judge_think="$(think_for "$JUDGE")"
 
@@ -38,7 +52,7 @@ for m in "${MODELS[@]}"; do
   for r in $(seq 1 "$RUNS"); do
     echo "== $m run $r" >&2
     "$CLI" eval scripts/router-eval.json --backend local --model "$m" --think "$t" > "$OUT/$f.router.$r.txt"
-    ollama ps | awk -v m="$m" '$1 == m { print $3, $4 }' > "$OUT/$f.ps.$r.txt"
+    memory_gb "$m" > "$OUT/$f.ps.$r.txt"
     "$CLI" eval scripts/compose-eval.json --backend local --model "$m" --think "$t" --no-rubric > "$OUT/$f.write.$r.txt"
   done
   # Judged once: temperature 0 on both sides, and a judge swapping in and out makes this run's latency meaningless.
@@ -71,13 +85,13 @@ print(f"| Model | Disk GB | Loaded GB | Router pass | Router p50 / p95 ms | Writ
 print("|---|---|---|---|---|---|---|---|")
 for m in models:
     f = re.sub(r"[:/]", "_", m)
-    loaded = "-"
+    sizes = []
     for r in range(1, runs + 1):
         try:
-            v = open(f"{out}/{f}.ps.{r}.txt").read().split()
-            loaded = f"{v[0]}" if v else loaded
-        except OSError:
+            sizes += [float(v) for v in open(f"{out}/{f}.ps.{r}.txt").read().split() if v != "-"]
+        except (OSError, ValueError):
             pass
+    loaded = f"{max(sizes):.1f}" if sizes else "-"
     rp, rl = best("router", f)
     wp, wl = best("write", f)
     j = summary(f"{out}/{f}.judged.txt")

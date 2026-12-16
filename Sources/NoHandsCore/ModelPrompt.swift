@@ -25,8 +25,8 @@ public struct ModelPrompt: Sendable, Equatable {
     }
 
     /// `num_ctx` and `keep_alive` equal a task step's, so a router call after a task step does not reload the model.
-    /// `think` is sent only when given: nil leaves the model's own default (a thinking model then reasons first).
-    public func ollamaBody(model: String, think: OllamaThink? = nil) -> Data {
+    /// `think` is off by default (see `OllamaThink`); nil leaves the field out, so a thinking model reasons first.
+    public func ollamaBody(model: String, think: OllamaThink? = .off) -> Data {
         var messages = [Self.message("system", system)]
         for e in examples { messages += [Self.message("user", e.user), Self.message("assistant", e.assistant)] }
         messages.append(Self.message("user", user))
@@ -107,8 +107,8 @@ public enum PromptData {
     }
 }
 
-/// Ollama's `think` field. `off` is accepted by every model (a model without thinking ignores it) and stops a Qwen3 or
-/// Qwen3.5 model reasoning before its JSON; `on` is refused by a model without thinking; gpt-oss cannot stop reasoning
+/// Ollama's `think` field. Every request NoHands sends carries `off`: a model without thinking accepts and ignores it,
+/// and it stops a Qwen3 or Qwen3.5 model reasoning before its JSON, which costs seconds and can break the JSON (L1); `on` is refused by a model without thinking; gpt-oss cannot stop reasoning
 /// (it runs `off` as `low`).
 public enum OllamaThink: String, Sendable, CaseIterable {
     case off, on, low, medium, high

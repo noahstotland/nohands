@@ -7,8 +7,9 @@ func runEval(_ rest: [String]) async throws -> Int32 {
     guard let file = rest.first else { usage() }
     var runs = 1, rubric = true
     var model: String?, effort: String?, backend: IntentBackend?, judgeModel: String?
-    var think: OllamaThink?, judgeThink: OllamaThink?
-    var args = Array(rest.dropFirst())
+    var think: OllamaThink? = .off, judgeThink: OllamaThink? = .off
+    let args0 = Array(rest.dropFirst())
+    var args = args0
     while !args.isEmpty {
         let flag = args.removeFirst()
         if flag == "--no-rubric" { rubric = false; continue }
@@ -20,15 +21,15 @@ func runEval(_ rest: [String]) async throws -> Int32 {
         case "--effort": guard AppConfig.efforts.contains(value) else { usage() }; effort = value
         case "--backend": guard let b = IntentBackend(rawValue: value), b == .local || b == .claude else { usage() }; backend = b
         case "--judge-model": judgeModel = value
-        case "--think": guard let t = OllamaThink(rawValue: value) else { usage() }; think = t
-        case "--judge-think": guard let t = OllamaThink(rawValue: value) else { usage() }; judgeThink = t
+        case "--think": guard value == "default" || OllamaThink(rawValue: value) != nil else { usage() }; think = OllamaThink(rawValue: value)
+        case "--judge-think": guard value == "default" || OllamaThink(rawValue: value) != nil else { usage() }; judgeThink = OllamaThink(rawValue: value)
         default: usage()
         }
     }
     let fixtures = try EvalFile.decode(try Data(contentsOf: URL(fileURLWithPath: file)))
     let (config, resolver, modelName) = try loadResolver(model: model, effort: effort, backend: backend, modelOnLocal: true)
     let isClaude = config.effectiveBackend == .claude
-    if isClaude, think != nil || judgeModel != nil || judgeThink != nil {
+    if isClaude, args0.contains(where: { ["--think", "--judge-model", "--judge-think"].contains($0) }) {
         fail("error: --think, --judge-model and --judge-think apply to the local backend")
     }
     guard let runner = isClaude ? PromptRunners.make(config: config) : OllamaPromptRunner(config: config, think: think)
@@ -109,7 +110,7 @@ func runEval(_ rest: [String]) async throws -> Int32 {
     }
     let summary = EvalSummary(results: results, dropFirst: isClaude ? 0 : 2)
     let extras = isClaude ? " effort=\(config.intentEffort)"
-        : (think.map { " think=\($0.rawValue)" } ?? "") + (judgeModel != nil && rubric ? " judge=\(judge.model)" : "")
+        : " think=\(think?.rawValue ?? "default")" + (judgeModel != nil && rubric ? " judge=\(judge.model)" : "")
     print("\(summary.line) model=\(isClaude ? modelName : runner.model)\(extras)")
     return 0
 }
