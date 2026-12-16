@@ -60,12 +60,14 @@ public actor OllamaClient {
 
     /// Loads the model, keeps it resident, and prefills the fixed prompt prefix into Ollama's cache (one token is
     /// generated). Cold prefill of the prefix took 3-20 s on an M1 Pro under memory pressure; hence the long timeout.
-    /// `harness` must match the harness tasks will run with: the cached prefix differs per harness.
-    public func warm(model: String, harness: HarnessKind = .native) async throws {
+    /// `harness` must match the harness tasks will run with: the cached prefix differs per harness. `router`: warm the
+    /// local router's prefix instead (L2), the one an unmatched request asks first when it is the local default.
+    public func warm(model: String, harness: HarnessKind = .native, router: Bool = false) async throws {
         var req = URLRequest(url: baseURL.appendingPathComponent("api/chat"), timeoutInterval: 120)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = OllamaRequestBuilder(model: model).warmBody(harness: harness)
+        req.httpBody = router ? RouterRequest(say: "warm up", app: "Finder", candidates: []).prompt.ollamaBody(model: model)
+            : OllamaRequestBuilder(model: model).warmBody(harness: harness)
         _ = try await session.data(for: req, delegate: NoRedirectDelegate())
     }
 }

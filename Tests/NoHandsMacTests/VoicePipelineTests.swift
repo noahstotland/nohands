@@ -55,6 +55,7 @@ private let reloadButton = UIElementInfo(id: 1, frame: CGRect(x: 100, y: 100, wi
     var config = try! AppConfig.load(from: Data(#"{"macros":\#(macros)}"#.utf8), environment: [:])
     config.attentionWord = attentionWord
     config.confirmDone = confirmDone
+    config.localTasks = .experimental   // these tests drive the task loop; LocalRouterTests drive the router
     let observer = ScreenObserver(ax: ax, maxElements: config.maxObservedElements)
     let runner = resolver.map {
         TaskRunner(config: config, resolver: $0, executor: executor, observer: observer, overlay: overlay, sleep: sleep, routes: routes)
@@ -190,7 +191,7 @@ private func trace(age: Duration = .zero) -> LatencyTrace {
 // MARK: - tasks run without blocking the consumer
 
 /// A one-shot signal a fake resolver can await (ends early if the awaiting task is cancelled).
-private struct Gate: Sendable {
+struct Gate: Sendable {
     let stream: AsyncStream<Void>
     let cont: AsyncStream<Void>.Continuation
     init() { (stream, cont) = AsyncStream<Void>.makeStream(bufferingPolicy: .unbounded) }
@@ -534,7 +535,7 @@ private func step(_ intent: String, _ status: StepStatus, _ actions: [Action] = 
 // MARK: - switching backend live
 
 @MainActor private func newRunner(_ r: Rig, _ resolver: FakeResolver) -> TaskRunner {
-    var config = AppConfig(); config.confirmDone = false
+    var config = AppConfig(); config.confirmDone = false; config.localTasks = .experimental
     return TaskRunner(config: config, resolver: resolver, executor: r.executor, observer: r.observer, overlay: r.overlay, sleep: { _ in })
 }
 

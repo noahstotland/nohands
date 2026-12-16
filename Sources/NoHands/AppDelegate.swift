@@ -970,7 +970,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         lastWarm = now
         Task {
             defer { warming = false }
-            do { try await ollama.warm(model: model, harness: harnessKind) } catch {
+            let router = LoopChooser.useRouter(config.localTasks, backend: config.effectiveBackend)
+            do { try await ollama.warm(model: model, harness: harnessKind, router: router) } catch {
                 PipelineLog.warning("local model warm-up failed")
             }
         }

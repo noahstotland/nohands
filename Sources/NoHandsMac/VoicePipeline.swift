@@ -48,6 +48,12 @@ import NoHandsCore
     }
 
     let config: AppConfig
+    /// Answers a skill's questions (a spoken yes, a draft) for a request the local router sends to a skill outside a
+    /// task (L2). C4's draft card sets it; while it is nil, a skill that needs a yes or a draft is refused.
+    public weak var skillConsent: (any SkillConsent)?
+    /// The model the local router asks; tests replace it. Always the loopback Ollama runner (`ollamaBaseURL` keeps
+    /// the loopback check), so no request leaves the Mac on the local backend.
+    var routerModel: (AppConfig) -> any PromptRunning = { OllamaPromptRunner(config: $0) }
     private let attention: AttentionGate
     private let transcriber: any Transcribing
     /// Acoustic scoring of short commands (NH-219), when `acousticScoring` is on.
@@ -1292,6 +1298,9 @@ import NoHandsCore
                     await runConfirm(held, pending: pending)
                 } else if let macro = pending.macro {
                     await runMacro(macro, pending: pending)
+                } else if let runner, pending.misread == nil,
+                          LoopChooser.useRouter(runner.config.localTasks, backend: runner.config.effectiveBackend) {
+                    next = await runRouted(pending, config: runner.config)
                 } else if let runner {
                     await runTask(pending, runner: runner, pausable: true)
                 } else { break }
@@ -1738,6 +1747,90 @@ import NoHandsCore
         }
         recordCommand(.fromTrail(runner.currentTrail, date: began, phrase: pending.transcript, resolver: kind,
                                  outcome: ended, durationMs: durationMs, usage: .sum(usage), endedAt: Date()))
+    }
+
+    /// The local backend's answer to a request the grammar did not match (L2): one router call, then one step. It runs
+    /// in the task slot, so a spoken stop cancels the call at once (`stopTask` cancels `activeTask`, which cancels the
+    /// request). Returns what a chosen command routed to when that needs the task slot itself (a phrase that asks
+    /// first, a rewrite).
+    private func runRouted(_ pending: PendingTask, config: AppConfig) async -> PendingTask? {
+        let id = pending.id, text = pending.transcript
+        let began = Date(), clock = ContinuousClock.now
+        overlay.report(id, text: text, status: .running(PipelineText.routing))
+        var said = text
+        if case .addressed(let rest) = attention.check(text) { said = rest }
+        let request = RouterRequest(say: said, app: ax.frontmostAppName() ?? "Finder",
+                                    grammar: mergeGrammar.withLock { $0 }, frontmost: frontmostBundleID())
+        let step: RouterStep
+        do {
+            step = RouterStep.from(try request.decode(try await routerModel(config).run(request.prompt)))
+        } catch {
+            let line = (error as? IntentError).map(PipelineText.hud(for:)) ?? PipelineText.didntCatch
+            let status: PromptStatus = line.map { .failed($0) } ?? .stopped(PipelineText.stopped)
+            finishRouted(pending, status: status, kind: line == nil ? "stopped" : "failed", began: began, clock: clock)
+            return nil
+        }
+        if !canExecute {
+            finishRouted(pending, status: .stopped(PipelineText.stopped), kind: "stopped", began: began, clock: clock)
+            return nil
+        }
+        switch step {
+        case .nothing:
+            overlay.report(id, text: text, status: .ignored(""))
+            var trace = pending.trace
+            trace.actionsDone = .now
+            PipelineLog.utterance(trace: trace, transcript: text, outcome: "router(ignore)", detail: "router(ignore)")
+            return nil
+        case .tell(let line):
+            finishRouted(pending, status: .failed(line), kind: "tell", began: began, clock: clock)
+        case .write(let body, let wording, let call):
+            let status = await runWriter(body: body, wording: wording, call: call)
+            finishRouted(pending, status: status, kind: "write", began: began, clock: clock)
+        case .runSkill(let call):
+            overlay.report(id, text: text, status: .running(PipelineText.working))
+            let result = await executor.skills.run(call, consent: skillConsent)
+            let status: PromptStatus
+            switch result {
+            case .done(let line), .value(_, let line): status = .done(line)
+            case .failed(let line) where line == ActionExecutor.cancelled: status = .stopped(PipelineText.stopped)
+            case .needsChoice(let line, _), .failed(let line): status = .failed(line)
+            }
+            finishRouted(pending, status: status, kind: "skill(\(call.name))", began: began, clock: clock)
+        case .runCommand(let phrase):
+            // As if the user had said the phrase: the grammar's own guards, near-miss rules and asking first apply.
+            // The attention word goes first when one is set, as the user had addressed this request.
+            let addressed = attention.words.first.map { "\($0) \(phrase)" } ?? phrase
+            let next = await process(Job(id: id, transcript: addressed, trace: pending.trace, shown: true))
+            guard let next, next.rewrite != nil || next.macro != nil || next.confirm != nil else { return nil }
+            return next   // never a second model request: a phrase the grammar could not run ends here
+        }
+        return nil
+    }
+
+    /// The writer seam (L3): text the user asked NoHands to compose, `write_only` or a skill whose `wording` is
+    /// `reported`. Until the writer exists it runs nothing and says so on the row.
+    private func runWriter(body: String, wording: String, call: SkillCall?) async -> PromptStatus {
+        .failed(PipelineText.writerMissing)
+    }
+
+    /// The row, the spoken line, the command log and the log line for a routed request that ran no grammar command.
+    private func finishRouted(_ pending: PendingTask, status: PromptStatus, kind: String, began: Date,
+                              clock: ContinuousClock.Instant) {
+        overlay.report(pending.id, text: pending.transcript, status: status)
+        say(.status(status, carriesPrivateText: true), kind: "status", row: pending.id)
+        let outcome: CommandLogEntry.Outcome
+        switch status {
+        case .done: outcome = .done
+        case .stopped: outcome = .stopped
+        case .failed(let line): outcome = .failed(line)
+        default: outcome = .ignored("")
+        }
+        recordCommand(CommandLogEntry(date: began, phrase: pending.transcript, resolver: .localModel, steps: [],
+                                      outcome: outcome, durationMs: CommandLogEntry.milliseconds(clock.duration(to: .now))))
+        var trace = pending.trace
+        trace.actionsDone = .now
+        PipelineLog.utterance(trace: trace, transcript: pending.transcript, outcome: "router(\(kind))", detail: "router(\(kind))")
+        publishStatus()
     }
 
     /// Why an unmatched utterance ran nothing: the LLM-off hint once, then "didn't catch that".
