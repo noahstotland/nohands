@@ -14,14 +14,16 @@ private actor ScriptedClaude: IntentResolving, ConversationTransport {
     private(set) var bodies: [String] = []
     private(set) var resolved = 0
     private(set) var recorded = 0
-    init(_ replies: [Reply]) { self.replies = replies }
+    /// Fed each turn's usage, as `ClaudeIntentResolver.record` feeds the app's meter.
+    let meter: ClaudeUsageMeter?
+    init(_ replies: [Reply], meter: ClaudeUsageMeter? = nil) { self.replies = replies; self.meter = meter }
 
     nonisolated var conversation: (any ConversationTransport)? { self }
     func resolve(_ request: StepRequest) async throws -> IntentStep {
         resolved += 1
         return IntentStep(intent: "typed", status: .done, actions: [.typeText("classic")])
     }
-    func record(_ usage: ClaudeUsage?) { recorded += 1 }
+    func record(_ usage: ClaudeUsage?) { recorded += 1; meter?.record(usage) }
     func turn(body: Data) -> AsyncThrowingStream<String, any Error> {
         bodies.append(String(decoding: body, as: UTF8.self))
         let reply = replies.isEmpty ? Reply.hang : replies.removeFirst()
@@ -42,7 +44,7 @@ private actor ScriptedClaude: IntentResolving, ConversationTransport {
     /// One reply's event lines: each call a tool_use block whose input arrives in two deltas.
     static func sse(_ calls: [(name: String, input: String)], turn: Int, stop: String) -> [String] {
         func q(_ s: String) -> String { String(decoding: try! JSONEncoder().encode(s), as: UTF8.self) }
-        var out = [#"data: {"type":"message_start","message":{"usage":{"input_tokens":50,"cache_read_input_tokens":800}}}"#]
+        var out = [#"data: {"type":"message_start","message":{"model":"claude-opus-5-5","usage":{"input_tokens":50,"cache_read_input_tokens":800}}}"#]
         for (i, c) in calls.enumerated() {
             let half = c.input.index(c.input.startIndex, offsetBy: c.input.count / 2)
             out += [#"data: {"type":"content_block_start","index":\#(i),"content_block":{"type":"tool_use","id":"t\#(turn)_\#(i)","name":"\#(c.name)","input":{}}}"#,
@@ -57,7 +59,7 @@ private actor ScriptedClaude: IntentResolving, ConversationTransport {
 
 @MainActor private func runner(_ claude: ScriptedClaude, input: FakeInput, ledger: ConversationLedger = ConversationLedger(),
                                shots: FakeScreenshots? = FakeScreenshots(), confirmDone: Bool = false, maxSteps: Int = 12,
-                               ax: FakeElements = FakeElements(), routes: FakeRouteStore? = nil,
+                               ax: FakeElements = FakeElements(), routes: FakeRouteStore? = nil, dailyCap: Double? = nil,
                                sleep: @escaping @Sendable (Duration) async -> Void = { _ in }) -> TaskRunner {
     let overlay = FakeOverlay(), audio = FakeAudio(), clock = FakeClock()
     ax.front = "Safari"
@@ -68,6 +70,7 @@ private actor ScriptedClaude: IntentResolving, ConversationTransport {
     config.confirmDone = confirmDone
     config.maxTaskSteps = maxSteps
     config.taskScreenshots = shots != nil
+    config.claudeDailyCapUSD = dailyCap
     let executor = ActionExecutor(input: input, ax: ax, overlay: overlay, config: config, frontTimeout: .milliseconds(100), audio: audio)
     let r = TaskRunner(config: config, resolver: claude, executor: executor,
                        observer: ScreenObserver(ax: ax, maxElements: config.maxObservedElements, audio: audio),
@@ -94,19 +97,34 @@ private let done = (name: "done", input: #"{"summary":"Typed both"}"#)
     #expect(bodies[2].contains("expectation missed: window title does not contain"))
 }
 
-@MainActor @Test func theAgentSettingsDriveTheRequestAndTheTokenCapEndsTheTaskBeforeTheNextOne() async {
-    // Each scripted turn costs (50 + 800 × 0.05 + 30 × 5) × 2 = 480 input-equivalent tokens on Claude Opus 5.5 in fast mode.
-    let claude = ScriptedClaude([.calls([typeA]), .calls([typeB]), .calls([done])])
-    let input = FakeInput()
-    let r = runner(claude, input: input, shots: nil)
-    r.agent = AgentSettings(model: "claude-opus-5-5", effort: "low", fastMode: true, maxSteps: 40, taskTokenCap: 900)
-    let spend = r.agent!.taskSpend
-    #expect(await r.run(goal: "type alpha then beta", mode: .command) == .failed(spend.stopLine))
-    let bodies = await claude.bodies
-    // The second request was in flight when the total crossed the cap: it finished and its call ran; no third went out.
-    #expect(bodies.count == 2 && input.calls.filter { $0.hasPrefix("type:") } == ["type:alpha", "type:beta"])
-    #expect(bodies.allSatisfy { $0.contains(#""model":"claude-opus-5-5""#) && $0.contains(#""effort":"low""#) && $0.contains(#""speed":"fast""#) })
-    #expect(bodies[1].contains("Step 2 of 40"))
+@MainActor @Test func theTaskCapAndTheDailyCapEachEndATaskBeforeItsNextRequest() async {
+    // A scripted turn on Claude Opus 5.5: 50 input, 800 cache read, 30 output. Fast mode (agent row) weighs it
+    // (50 + 800 × 0.05 + 30 × 5) × 2 = 480 input-equivalent tokens; at standard speed it costs $0.00096.
+    let agent = AgentSettings(model: "claude-opus-5-5", effort: "low", fastMode: true, maxSteps: 40, taskTokenCap: 900)
+    let early = ClaudeUsage(inputTokens: 1_000, cacheReadTokens: 0, cacheWriteTokens: 0, model: "claude-opus-5-5")   // $0.004
+    // (agent settings, daily cap in dollars, a call already made today, requests sent, line the task ends with)
+    let table: [(AgentSettings?, Double?, ClaudeUsage?, Int, String)] = [
+        (agent, nil, nil, 2, agent.taskSpend.stopLine),
+        (nil, 0.0015, nil, 2, ClaudeDailyCap.line(today: ClaudeUsageTotal().adding(early), capUSD: 0.0015)!),
+        (nil, 0.003, early, 0, ClaudeDailyCap.line(today: ClaudeUsageTotal().adding(early), capUSD: 0.003)!),
+    ]
+    for (i, (settings, cap, before, sent, line)) in table.enumerated() {
+        let meter = ClaudeUsageMeter()
+        if let before { meter.record(before) }
+        let claude = ScriptedClaude([.calls([typeA]), .calls([typeB]), .calls([done])], meter: meter)
+        let input = FakeInput()
+        let r = runner(claude, input: input, shots: nil, dailyCap: cap)
+        r.agent = settings
+        r.meter = meter
+        #expect(await r.run(goal: "type alpha then beta", mode: .command) == .failed(line), "row \(i)")
+        let bodies = await claude.bodies
+        // The request in flight when the total crossed the cap finished and its call ran; no further request went out.
+        #expect(bodies.count == sent && input.calls.filter { $0.hasPrefix("type:") } == Array(["type:alpha", "type:beta"].prefix(sent)), "row \(i)")
+        if settings != nil {
+            #expect(bodies.allSatisfy { $0.contains(#""effort":"low""#) && $0.contains(#""speed":"fast""#) })
+            #expect(bodies[1].contains("Step 2 of 40"))
+        }
+    }
 }
 
 @MainActor @Test func aCallTheGuardsRefuseDoesNotRunNorDoTheCallsAfterIt() async {

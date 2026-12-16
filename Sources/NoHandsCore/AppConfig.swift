@@ -23,6 +23,11 @@ public struct AppConfig: Codable, Equatable, Sendable {
     public var agentTaskTokenCap: Int = AgentSettings.defaultTaskTokenCap
     /// Set only by `load`: a line for each agent value that fell back. Not part of the file format.
     public private(set) var agentNotes: [String] = []
+    /// Today's Claude spend cap in dollars (plan H2); nil is off. `load` turns 0, a negative or a non-number off.
+    public var claudeDailyCapUSD: Double?
+    /// Set by the app while today's spend is at `claudeDailyCapUSD` (not part of the file format): `auto` then runs
+    /// on the local model until midnight.
+    public var claudeCapped = false
     public var asrModelVersion: String = "v2"
     /// Trailing silence (ms) before the VAD ends an utterance. 1000 ms lets the user pause mid-command.
     public var silenceMs: Int = 1000
@@ -206,7 +211,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case anthropicAPIKey, intentModel, intentEffort, agentModel, agentEffort, agentFastMode, maxAgentSteps, agentTaskTokenCap, asrModelVersion, silenceMs, earlySilenceMs, mergeWindowMs, mergeWindowUnfinishedMs, mergeWindowCompleteMs
+        case anthropicAPIKey, intentModel, intentEffort, claudeDailyCapUSD, agentModel, agentEffort, agentFastMode, maxAgentSteps, agentTaskTokenCap, asrModelVersion, silenceMs, earlySilenceMs, mergeWindowMs, mergeWindowUnfinishedMs, mergeWindowCompleteMs
         case gridColumns, gridRows, moveStepPx, scrollStepLines, pointerGlideMs, labelSize, overlayOpacity, stopOnUserInput, takeoverPauseSeconds, earlyStart, speculativeStart
         case intentBackend, localModel, ollamaURL
         case maxTaskSteps, maxMediaTaskSteps, llmDeadlineMs, settleMs, settleQuietMs, maxObservedElements
@@ -226,6 +231,8 @@ public struct AppConfig: Codable, Equatable, Sendable {
         var d = AppConfig()
         d.anthropicAPIKey = try c.decodeIfPresent(String.self, forKey: .anthropicAPIKey)
         d.intentModel = try c.decodeIfPresent(String.self, forKey: .intentModel) ?? d.intentModel
+        // Lenient: a value that is not a number is off.
+        d.claudeDailyCapUSD = (try? c.decodeIfPresent(Double.self, forKey: .claudeDailyCapUSD)) ?? nil
         // Lenient: a value of the wrong type keeps the default.
         d.agentModel = (try? c.decodeIfPresent(String.self, forKey: .agentModel)) ?? d.agentModel
         d.agentEffort = (try? c.decodeIfPresent(String.self, forKey: .agentEffort)) ?? d.agentEffort
@@ -376,6 +383,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         config.maxAgentSteps = agent.settings.maxSteps
         config.agentTaskTokenCap = agent.settings.taskTokenCap
         config.agentNotes = agent.notes
+        if let cap = config.claudeDailyCapUSD, !(cap.isFinite && cap > 0) { config.claudeDailyCapUSD = nil }
         if let key = environment["ANTHROPIC_API_KEY"], !key.isEmpty {
             config.anthropicAPIKey = key
             config.anthropicKeySource = .environment
@@ -423,7 +431,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
     public var effectiveBackend: EffectiveBackend {
         let hasKey = !(anthropicAPIKey ?? "").isEmpty
         switch intentBackend {
-        case .auto: return hasKey ? .claude : .local
+        case .auto: return hasKey && !claudeCapped ? .claude : .local
         case .claude: return hasKey ? .claude : .off
         case .local: return .local
         case .off: return .off

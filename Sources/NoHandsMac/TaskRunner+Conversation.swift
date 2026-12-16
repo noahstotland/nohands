@@ -148,6 +148,11 @@ extension TaskRunner {
                 PipelineLog.info("task: token cap \(spend.cap) reached at \(Int(spend.tokens)) before turn \(n)")
                 return .ended(await finish(.failed(spend.stopLine)))
             }
+            // Today's spend cap (plan H2), checked at the same point: before the first request too.
+            if let line = dailyCapLine() {
+                PipelineLog.info("task: daily cap reached before turn \(n)")
+                return .ended(await finish(.failed(line)))
+            }
             // The turn boundary (NH-227): a takeover pauses here; the user's words go into the turn about to be sent. A
             // takeover during the re-read pauses again before the turn streams (nothing between here and the stream
             // waits).
