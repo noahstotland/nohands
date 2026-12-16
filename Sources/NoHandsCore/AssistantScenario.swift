@@ -19,6 +19,8 @@ public enum AssistantBench {
     public static let shipped: Set<String> = [
         "messages.send", "messages.open_thread", "contacts.find", "draftCard", "messages.read_thread", "read:messages",
         "mail.read_message", "mail.search", "mail.draft", "mail.draft_reply", "mail.send_draft", "read:mail-drafts",
+        "notes.create", "read:notes", "files.open", "browser.open", "browser.search", "browser.tab_list", "browser.page_text",
+        "clipboard.read", "clipboard.set", "app.open", "app.quit",
     ]
 
     /// Whether a name is a capability a scenario may need.

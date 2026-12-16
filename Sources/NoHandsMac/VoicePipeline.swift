@@ -1784,6 +1784,11 @@ import NoHandsCore
             let status = await runWriter(body: body, wording: wording, call: call)
             finishRouted(pending, status: status, kind: "write", began: began, clock: clock)
         case .runSkill(let call):
+            // The router is a model: a skill that is a guarded action (`app.quit`) needs the words a model step does.
+            if let blocked = ShortcutGuard.blocked([.skill(call)], goal: said) {
+                finishRouted(pending, status: .failed(blocked), kind: "skill(\(call.name))", began: began, clock: clock)
+                return nil
+            }
             overlay.report(id, text: text, status: .running(PipelineText.working))
             let result = await executor.skills.run(call, consent: skillConsent)
             let status: PromptStatus

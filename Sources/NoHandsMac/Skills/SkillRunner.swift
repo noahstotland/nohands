@@ -6,7 +6,9 @@ import NoHandsCore
 /// where a skill runs without passing the guard.
 public struct ClearedSkillCall: Sendable {
     public let call: SkillCall
-    fileprivate init(_ call: SkillCall) { self.call = call }
+    /// Where an adapted skill runs its action (`ActionSkill`): the executor that owns the runner. Nil outside one.
+    public let actions: (any SkillActionRunning)?
+    fileprivate init(_ call: SkillCall, actions: (any SkillActionRunning)? = nil) { self.call = call; self.actions = actions }
 }
 
 /// Runs one skill (plan S1). One executor per catalog name; it declares the grants it needs, and `SkillRunner` checks
@@ -71,6 +73,8 @@ extension SkillExecuting {
     /// Set for a `task-bench` run: every call passes it before grants, consent and the executor. Fixed for the runner's
     /// life, so a bench runner cannot drop it.
     public let bench: BenchSinkGate?
+    /// The executor whose action path adapted skills run on (plan S6); `ActionExecutor` sets itself here.
+    public weak var actions: (any SkillActionRunning)?
 
     public init(registry: SkillRegistry = .standard, grants: any GrantChecking = MacGrantChecker(),
                 catalog: [SkillDefinition] = SkillCatalog.all, policy: SkillPolicy = .safe, bench: BenchSinkGate? = nil) {
@@ -106,6 +110,6 @@ extension SkillExecuting {
             if let bench, let why = bench.refusal(cleared, effect: executor.effect(of: cleared)) { return .failed(why) }
         }
         if Task.isCancelled { return .failed(ActionExecutor.cancelled) }
-        return await executor.run(ClearedSkillCall(cleared))
+        return await executor.run(ClearedSkillCall(cleared, actions: actions))
     }
 }
