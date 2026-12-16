@@ -90,7 +90,7 @@ public struct RecipientQuestion: Equatable, Sendable {
         guard !said.isEmpty else { return .retry }
         let fits = options.indices.filter { i in
             let name = ContactMatch.words(options[i].label, possessive: false)
-            return said.allSatisfy { w in name.contains { (ContactMatch.wordScore(w, $0) ?? 0) >= RecipientResolution.resolveAt } }
+            return said.allSatisfy { w in name.contains { (ContactMatch.nameScore(w, $0) ?? 0) >= RecipientResolution.resolveAt } }
         }
         return fits.count == 1 ? pick(fits[0]) : .retry
     }

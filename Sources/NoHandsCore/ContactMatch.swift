@@ -78,7 +78,7 @@ public enum ContactMatch {
                 guard names.count == heard.count else { continue }
                 var worst = exact
                 for (h, n) in zip(heard, names) {
-                    guard let s = wordScore(h, n) else { worst = -1; break }
+                    guard let s = nameScore(h, n) else { worst = -1; break }
                     worst = min(worst, s)
                 }
                 // A family name or an organisation alone names the person only when it is exact.
@@ -115,31 +115,38 @@ public enum ContactMatch {
         }
     }
 
-    /// One heard word against one name word, or nil when they are not alike.
-    static func wordScore(_ heard: String, _ name: String) -> Int? {
+    /// One heard word against one word of a person's name, or nil when they are not alike: `wordScore`, except that a
+    /// different name that only looks or sounds close is at most weak. A letter slip that changes the sound ("Kiera"
+    /// and Kieran), and a sounded vowel closing one and not the other ("Margo" and Mark).
+    static func nameScore(_ heard: String, _ name: String) -> Int? {
         if heard == name { return exact }
-        guard let score = likeness(heard, name) else { return nil }
-        // A sounded vowel closes one and not the other: another name ("Margo" and Mark), at most weak.
-        return sameEnding(heard, name) ? score : min(score, weakSound)
+        guard let alike = likeness(heard, name) else { return nil }
+        return alike.keepsSound && sameEnding(heard, name) ? alike.score : min(alike.score, weakSound)
     }
 
-    private static func likeness(_ heard: String, _ name: String) -> Int? {
+    /// One heard word against one word, or nil when they are not alike, by letters and sound alone. Shortcut names and
+    /// event titles are matched this way ("plans" for "plants" is a slip there); a person's name goes by `nameScore`.
+    static func wordScore(_ heard: String, _ name: String) -> Int? {
+        heard == name ? exact : likeness(heard, name)?.score
+    }
+
+    /// The score, and false for a one-letter slip whose letter adds or changes a sounded consonant.
+    private static func likeness(_ heard: String, _ name: String) -> (score: Int, keepsSound: Bool)? {
         let h = Array(heard.utf8), n = Array(name.utf8)
         let edits = EditDistance.weighted(h, [UInt8](repeating: 2, count: h.count), n, [UInt8](repeating: 2, count: n.count)) / 2
         let hk = PhoneticKey.nameKeys(heard), nk = PhoneticKey.nameKeys(name)
         let shared = hk.intersection(nk)
         if h.count >= 5, n.count >= 5, edits <= (n.count <= 8 ? 1 : 2) {
-            // A slip keeps the sound; a letter that adds or changes a sounded consonant ("Kiera" and Kieran) is weak.
-            return !shared.isEmpty || consonants(heard) == consonants(name) ? spelling - 5 * (edits - 1) : weakSound
+            return (spelling - 5 * (edits - 1), !shared.isEmpty || consonants(heard) == consonants(name))
         }
         guard h.count >= 3, n.count >= 3 else { return nil }
         // Three sounds past a leading vowel's marker: "Emily" and "O'Neill" share `ANL`, which is too little.
-        if shared.contains(where: { $0.count - ($0.first == "A" ? 1 : 0) >= 3 }) { return sound - min(edits, 6) }
-        if shared.contains(where: { $0.count >= 2 }) { return weakSound }
+        if shared.contains(where: { $0.count - ($0.first == "A" ? 1 : 0) >= 3 }) { return (sound - min(edits, 6), true) }
+        if shared.contains(where: { $0.count >= 2 }) { return (weakSound, true) }
         // Keys one sound apart, and the letters no more than half changed.
         guard 2 * edits <= max(h.count, n.count) else { return nil }
         for a in hk where a.count >= 3 {
-            for b in nk where b.count >= 3 && EditDistance.withinOne(Array(a.utf8), Array(b.utf8)) == 1 { return weakSound }
+            for b in nk where b.count >= 3 && EditDistance.withinOne(Array(a.utf8), Array(b.utf8)) == 1 { return (weakSound, true) }
         }
         return nil
     }

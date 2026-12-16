@@ -30,7 +30,7 @@ public enum UserWords {
     /// naming them.
     static func soundsSaid(_ word: String, _ heard: [String]) -> Bool {
         guard let name = ContactMatch.words(word, possessive: false).first, word.contains(where: \.isLetter) else { return false }
-        return heard.contains { (ContactMatch.wordScore($0, name) ?? 0) >= RecipientResolution.resolveAt }
+        return heard.contains { (ContactMatch.nameScore($0, name) ?? 0) >= RecipientResolution.resolveAt }
     }
 
     /// The links, email addresses and phone numbers in `text` that `said` does not hold, in order: what a written
