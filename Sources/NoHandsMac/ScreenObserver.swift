@@ -1,6 +1,7 @@
 import Foundation
 import CoreGraphics
 import os
+import Carbon
 import NoHandsCore
 
 /// Builds a `ScreenObservation` of the frontmost app. Only collects; titles/URLs are untrusted and
@@ -212,8 +213,9 @@ public struct ScreenObserver: Sendable {
     /// The focused text area or field's text for the agent harness's element list (plan V5): withheld under secure
     /// input or a focused password field (`ConversationPicture.secretFocus`, the picture rule), nil when no text has
     /// focus. `AXQuery.focusedText` refuses a password field on its own too, so a focus that moved since `observation`
-    /// still reads nothing secret. Call off the main actor: it makes Accessibility calls.
-    public func focusRead(observation: ScreenObservation, secureInput: Bool) -> FocusRead? {
+    /// still reads nothing secret. `secureInput` defaults to the system's state. Call off the main actor: it makes
+    /// Accessibility calls.
+    public func focusRead(observation: ScreenObservation, secureInput: Bool = IsSecureEventInputEnabled()) -> FocusRead? {
         if let why = ConversationPicture.secretFocus(observation: observation, secureInput: secureInput) { return .withheld(why) }
         guard ax.isTextFocused(), let text = ax.focusedText() else { return nil }
         return .text(text.value, caret: text.selection.location)

@@ -38,6 +38,8 @@ import NoHandsCore
     var actCalls = 0
     /// The typed-address guard's state across the turn's calls, as across a classic step's actions (NH-217).
     var addresses = TypedAddressGuard.Batch()
+    /// The agent harness's element list for this turn (plan V5); nil on the classic loop.
+    var listing: ElementListing?
     var valid = 0
     var actMs = 0
     var checkMs = 0
@@ -93,8 +95,11 @@ extension TaskRunner {
         var request: StepRequest
         var results: [ToolResult]?
         var note: String?
+        /// The agent harness's element text (plan V5) in place of the classic list; nil on the classic loop.
+        var elements: String?
         var content: [OrderedJSON] {
-            results.map { ConversationTurns.results($0, request: request, note: note) } ?? ConversationTurns.first(request, note: note)
+            results.map { ConversationTurns.results($0, request: request, note: note, elements: elements) }
+                ?? ConversationTurns.first(request, note: note, elements: elements)
         }
         var hasPicture: Bool { if case .image? = request.vision { true } else { false } }
     }
@@ -112,7 +117,7 @@ extension TaskRunner {
                          labels firstLabels: [Int: UIElementInfo], settled firstSettle: Duration,
                          startStep: Int = 0) async -> ConversationEnd {
         inConversation = true
-        defer { inConversation = false; streaming = false; stopLiveView() }
+        defer { inConversation = false; streaming = false; stopLiveView(); turnNumbering = nil }
         await startLiveView()
         // The guards read the goal plus the words the user added while the task ran (NH-227).
         var goal = goal
@@ -120,6 +125,10 @@ extension TaskRunner {
         let builder = conversationBuilder(harness: taskHarness)
         // The agent harness's token cap (plan A3); the classic loop has none.
         var spend = agent?.taskSpend
+        // The agent harness sends the element list as a diff with stable numbers (plan V5); the classic loop, nil,
+        // sends the whole list every turn.
+        var ledger: ElementLedger? = agent == nil ? nil : ElementLedger()
+        var listing: ElementListing?
         var convo = Conversation()
         // Early start's picture, when the first screen is the one it photographed.
         var picture = startStep == 0 ? earlyPicture : nil
@@ -193,12 +202,24 @@ extension TaskRunner {
                 pending.note = ([said, pending.note].compactMap { $0 } + notes).joined(separator: "\n")
                 notes = []
             }
+            if let current = ledger {
+                // Numbered against what the model was last sent; committed below only once the turn is accepted.
+                let observer = self.observer, seen = observation
+                let focus = await Task.detached { observer.focusRead(observation: seen) }.value
+                let l = current.listing(observation, labels: labels, step: n, focus: focus)
+                (observation, labels) = (l.observation, l.labels)
+                pending.request.observation = observation
+                pending.elements = l.text
+                listing = l
+                turnNumbering = { l.numbering($0, labels: $1) }
+            }
             let observeMs = observedMs
             setPhase(.thinking)
             let confirming = claimed
             claimed = nil
             let turn = ConversationTurn(n: n, labels: labels, observation: observation, picture: picture,
                                         holding: confirming != nil, started: now())
+            turn.listing = listing
             let reply: TurnEnd
             let modelMs: Int
             switch await streamTurn(transport, builder: builder, convo: &convo, pending: &pending, turn: turn, goal: goal, mode: mode) {
@@ -306,6 +327,7 @@ extension TaskRunner {
                     continue
                 }
                 convo.commit(reply: reply.content)
+                if let listing { ledger?.commit(listing) }
                 pending = PendingTurn(request: screenRequest(goal, n + 1, maxSteps, observation, picture),
                                       results: turn.toolResults(calls: reply.calls),
                                       note: reply.calls.isEmpty ? builder.nudge : Self.voidedNote(reply, turn))
@@ -313,6 +335,7 @@ extension TaskRunner {
             }
             badReplies = 0
             convo.commit(reply: reply.content)
+            if let listing { ledger?.commit(listing) }
 
             stepsRun = n
             if turn.begun, turn.failure != ActionExecutor.cancelled {
@@ -549,6 +572,8 @@ extension TaskRunner {
         // the guard opened instead of typing is dropped.
         let actions = turn.addresses.rewrite(action, goal: goal)
         if actions.isEmpty { turn.answer(id, Self.droppedReturn); return }
+        // A number that went away from the agent harness's list is refused, never resolved to what holds its place.
+        if let why = turn.listing?.refusal(for: actions, overlay: overlay.state) { turn.fail(id, "FAILED: \(why)"); return }
         // The picture predates the batch: a point is only valid before anything else ran.
         if turn.actCalls > 0, ScreenshotGeometry.holdsPoint(actions) { turn.fail(id, ScreenshotGeometry.notFirstReason); return }
         // Name binding points the step's first click at the list the model read; a later call resolves live.

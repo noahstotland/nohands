@@ -69,6 +69,9 @@ public enum TaskOutcome: Equatable, Sendable {
     /// The agent harness's model and budget (plan A3), set from `config.agentSettings` when `agentHarness` is `agent`;
     /// nil runs the classic conversation loop exactly as before: `intentModel`, `intentEffort`, `maxTaskSteps`, no cap.
     public var agent: AgentSettings?
+    /// The agent harness's numbering for a screen read again inside a turn (plan V5, `ElementListing.numbering`): set
+    /// by the conversation loop for its turn, nil elsewhere, where the read's own numbers are the model's.
+    var turnNumbering: ((ScreenObservation, [Int: UIElementInfo]) -> [Int: UIElementInfo])?
     /// Claude's running totals (plan H2): a task on Claude starts the task sum, and each request first checks today's
     /// spend against `claudeDailyCapUSD`.
     var meter: ClaudeUsageMeter = .shared
@@ -749,7 +752,8 @@ public enum TaskOutcome: Equatable, Sendable {
             }
             confirmed = Set(verb.components(separatedBy: " and "))
             onStatus?(.running("step \(n) · \(intent)"))
-            let fresh = await observeTimed(mode: mode).result.labels
+            let read = await observeTimed(mode: mode).result
+            let fresh = turnNumbering?(read.observation, read.labels) ?? read.labels
             if isCancelled { return .end(.stopped, hud: nil) }
             // Only the verbs just confirmed may be on the new screen's buttons; a new one is asked about next step.
             let freshPoints = pointVerdict(actions, labels: fresh, goal: goal, pointer: pointer)

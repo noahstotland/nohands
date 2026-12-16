@@ -32,6 +32,18 @@ public struct ElementListing: Sendable {
     public var changed: [Int]
     public var gone: [Int]
     let state: ElementLedger.State
+
+    /// The ledger as it stands once this listing is sent: the numbers the model acts on during its turn.
+    var sent: ElementLedger { var l = ElementLedger(); l.state = state; return l }
+
+    /// `ElementLedger.refusal(for:overlay:)` against this listing, for the acts of the turn it was sent in.
+    public func refusal(for actions: [Action], overlay: OverlayState) -> String? { sent.refusal(for: actions, overlay: overlay) }
+
+    /// The labels of a screen read again during the turn (the re-read after a spoken yes), numbered as this listing
+    /// numbered its elements, so a number the model used still names the element it named.
+    public func numbering(_ o: ScreenObservation, labels: [Int: UIElementInfo]) -> [Int: UIElementInfo] {
+        sent.listing(o, labels: labels, step: state.step).labels
+    }
 }
 
 /// The element numbers and what the model was last sent, for one task of the agent harness (plan V5).

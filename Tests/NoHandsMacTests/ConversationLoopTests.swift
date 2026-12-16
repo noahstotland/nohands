@@ -471,3 +471,23 @@ private struct NoASR: Transcribing { func transcribe(_ samples: [Float]) async t
     #expect(bodies[1].contains(#""tool_use_id":"t1_2","content":"\#(ToolResult.notRun)","is_error":true"#))
     #expect(bodies[2].contains("click needs number, or x and y") && bodies[2].contains(#""tool_use_id":"t2_1","content":"\#(ToolResult.notRun)""#))
 }
+
+/// Plan V5: the agent harness sends the element list once and then only what changed, and refuses a number that is not
+/// on it; the classic loop sends the whole list every turn.
+@MainActor @Test func theAgentHarnessSendsTheElementListOnceAndRefusesANumberNotOnIt() async {
+    for agent in [false, true] {
+        // The agent harness's typed tools (plan A2), the classic loop's act.
+        let (type, stray) = agent ? ((name: "type_text", input: #"{"text":"alpha"}"#), (name: "click", input: #"{"number":5}"#))
+            : (typeA, (name: "act", input: #"{"kind":"click","target_kind":"label","target_number":5}"#))
+        let claude = ScriptedClaude([.calls([type]), .calls([stray]), .calls([done])])
+        let input = FakeInput()
+        _ = await runner(claude, input: input, harness: agent ? .agent : .classic).run(goal: "type alpha", mode: .command)
+        let bodies = await claude.bodies
+        #expect(bodies.count == 3 && bodies[0].contains(#"Visible elements:\n  1 [button] Reload"#), "agent \(agent)")
+        let second = bodies[1].dropFirst(bodies[0].count - 2)   // what turn 2 appended
+        #expect(second.contains("Elements: no change since step 1.") == agent, "agent \(agent)")
+        #expect(second.contains("Visible elements:") == !agent, "agent \(agent)")
+        #expect(bodies[2].contains("there is no element 5 in the list") == agent, "agent \(agent)")
+        #expect(!input.calls.contains { $0.hasPrefix("click") }, "agent \(agent)")
+    }
+}
