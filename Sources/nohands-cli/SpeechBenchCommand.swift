@@ -18,7 +18,9 @@ import os
 // `--scoring` overrides `acousticScoring` (NH-219; `shadow` scores every eligible file but never replaces its transcript)
 // and `--margins` its margins; each file is scored with its manifest `screenNames` as the screen and app names and a
 // task running (so stop phrases compete), and `--scores` writes each scored file's best candidates as JSON lines for
-// calibration.
+// calibration. `--sweep` (P3) scores in shadow, then decides every eligible file again under each setting of a grid of
+// `acousticMargin`, `acousticRunnerUpMargin` and the token bonus, and prints accuracy per setting with the current one
+// marked and a recommended one (`AcousticSweep`).
 
 func speechBench(_ args: [String]) async -> Int32 {
     guard let dir = args.first else { usage() }
@@ -27,7 +29,7 @@ func speechBench(_ args: [String]) async -> Int32 {
     var endOfTurnFlag: Bool?
     var measureOnly = false
     var enrollVoice: String?, systemVoice = "Samantha", phraseFile = defaultPhraseFile
-    var scoring: String?, margins: AcousticMargins?, scoresPath: String?
+    var scoring: String?, margins: AcousticMargins?, scoresPath: String?, sweep = false
     var jsonPath = (dir as NSString).appendingPathComponent("speech-bench.json")
     var rest = Array(args.dropFirst())
     while let flag = rest.first {
@@ -59,6 +61,7 @@ func speechBench(_ args: [String]) async -> Int32 {
             rest.removeFirst()
             margins = AcousticMargins(transcript: parts[0], runnerUp: parts[1])
         case "--scores": guard !rest.isEmpty else { usage() }; scoresPath = rest.removeFirst()
+        case "--sweep": sweep = true
         default: usage()
         }
     }
@@ -75,7 +78,10 @@ func speechBench(_ args: [String]) async -> Int32 {
     config.attentionWord = ""   // the corpus does not start with the attention word
     if let partials { config.partialTranscripts = partials }
     if let endOfTurnFlag { config.endOfTurnModel = endOfTurnFlag }
-    let scoringMode = scoring ?? (config.acousticScoring ? "on" : "off")
+    if sweep && scoring != nil { fail("speech-bench: --sweep sets the scoring itself; leave out --scoring") }
+    let scoringMode = sweep ? "shadow" : scoring ?? (config.acousticScoring ? "on" : "off")
+    let current = AcousticSetting(transcript: margins?.transcript ?? config.acousticMargin,
+                                  runnerUp: margins?.runnerUp ?? config.acousticRunnerUpMargin, tokenBonus: AcousticChoice.tokenBonus)
     var acousticMargins = margins ?? config.acousticMargins
     if scoringMode == "shadow" { acousticMargins.transcript = .infinity }   // scored, never accepted
     let grammar = CommandGrammar(config: config.grammarConfig)
@@ -103,7 +109,7 @@ func speechBench(_ args: [String]) async -> Int32 {
     var rescore: VoicePipeline.Rescore?
     if scoringMode != "off" {
         let rescorer = AcousticRescorer(margins: acousticMargins, grammar: { grammar }, macros: config.macros,
-                                        keepScores: scoresPath != nil, context: { _ in scoringContext.withLock { $0 } })
+                                        keepScores: scoresPath != nil || sweep, context: { _ in scoringContext.withLock { $0 } })
         guard await rescorer.load() else { fail("speech-bench: can't load the acoustic scoring model") }
         rescore = { text, audio, end in
             let (out, record) = await rescorer.rescore(text, audio: audio, end: end)
@@ -112,6 +118,7 @@ func speechBench(_ args: [String]) async -> Int32 {
         }
     }
     var dump: [String] = []
+    var sweepFiles: [AcousticSweep.File] = []
     print("files=\(entries.count) asr=\(config.asrModelVersion) silenceMs=\(config.silenceMs) earlySilenceMs=\(config.earlySilenceMs) "
           + "mergeWindowMs=\(config.mergeWindowMs) scoring=\(scoringMode) margins=\(acousticMargins.transcript),\(acousticMargins.runnerUp) partials=\(config.partialTranscripts ? "on" : "off") shortPauseMs=\(config.shortPauseMs) endOfTurn=\(endOfTurn == nil ? "off" : measureOnly ? "measure" : "on") mode=\(realTime ? "real-time" : "fast") config=\(userConfig ? "user" : "defaults") "
           + "load=\(ms(t0.duration(to: .now)))ms")
@@ -165,6 +172,14 @@ func speechBench(_ args: [String]) async -> Int32 {
             dump += scored.map { calibrationLine(entry, $0) { SpeechBench.verdict(expect: entry.expect, reference: reference, heard: outcomes([$0])) } }
         }
         let got = outcomes(heard)
+        if sweep {
+            let utterances = scored.map { r in
+                AcousticSweep.Utterance(heard: r.heard, transcript: r.transcriptScore, candidates: r.scored ?? [],
+                                        frames: r.frames, taskRunning: true)
+            }
+            sweepFiles.append(AcousticSweep.File(expect: entry.expect, short: SpeechCorpusPlan.isShortCommand(text: entry.text, expect: entry.expect),
+                                                 heard: replayFailed ? [] : heard, scored: replayFailed ? [] : utterances))
+        }
         if !replayFailed { await speakers?.score(entry, samples: clip, heard: heard, outcomes: got) }
         let verdict = replayFailed
             ? .invalid : SpeechBench.verdict(expect: entry.expect, reference: outcomes([entry.text]), heard: got)
@@ -251,6 +266,19 @@ func speechBench(_ args: [String]) async -> Int32 {
         let reasons = Dictionary(grouping: results.compactMap(\.acoustic), by: \.self).map { "\($0.key.rawValue)=\($0.value.count)" }
         print("acoustic reasons: \(reasons.sorted().joined(separator: " "))")
     }
+    if sweep {
+        // Invalid files (unreadable, or words that don't do what they expect) stay out, as in the tables above.
+        let invalid = Set(results.indices.filter { results[$0].verdict == .invalid })
+        printSweep(AcousticSweep.rows(sweepFiles, settings: AcousticSweep.grid(current: current)) { i, heard in
+            let entry = entries[i]
+            guard !invalid.contains(i) else { return .invalid }
+            func outcomes(_ texts: [String]) -> [SpeechOutcome] {
+                SpeechBench.outcomes(texts, mode: entry.mode ?? .command, after: entry.after ?? [], frontmost: entry.app,
+                                     focused: entry.focused ?? false, grammar: grammar, macros: config.macros)
+            }
+            return SpeechBench.verdict(expect: entry.expect, reference: outcomes([entry.text]), heard: outcomes(heard))
+        }, current: current, realVoice: results.contains(where: \.isRealVoice))
+    }
     if let scoresPath {
         do { try (dump.joined(separator: "\n") + "\n").write(toFile: scoresPath, atomically: true, encoding: .utf8) } catch {
             fail("speech-bench: can't write \(scoresPath): \(error.localizedDescription)")
@@ -325,6 +353,33 @@ private func printTable(_ title: String, rows: [(key: String, tally: SpeechTally
         print("   " + cell(sanitized(key), width) + cell("\(t.files)", 7) + cell(pct(t.accuracy), 10) + cell(falseAccepts, 11)
               + cell(toModel, 10) + cell(pct(t.wordErrorRate), 8) + cell(LatencyStats.format(t.totalP50Ms), 8)
               + LatencyStats.format(t.totalP95Ms))
+    }
+    print("")
+}
+
+/// The sweep's table: scoring off, the current setting, and the 12 best others by correct files, then the recommendation.
+private func printSweep(_ rows: [AcousticSweep.Row], current: AcousticSetting, realVoice: Bool) {
+    func pct(_ v: Double) -> String { String(format: "%.1f%%", v * 100) }
+    func label(_ s: AcousticSetting?) -> String {
+        s.map { String(format: "margin %+.2f  runner-up %.2f  bonus %.0f", $0.transcript, $0.runnerUp, $0.tokenBonus) } ?? "scoring off"
+    }
+    func line(_ r: AcousticSweep.Row) -> String {
+        let mark = r.setting == current ? "* " : "  "
+        return mark + label(r.setting).padding(toLength: 42, withPad: " ", startingAt: 0)
+            + "correct \(r.correct)/\(r.files) \(pct(r.accuracy))  short \(r.shortCorrect)/\(r.shortFiles) \(pct(r.shortAccuracy))  "
+            + "wrong \(r.wrong)  false accepts \(r.falseAccepts)  to model \(r.toModel)"
+    }
+    print("")
+    print("acoustic sweep over \(rows.count - 1) settings (\(realVoice ? "includes a real voice" : "SYNTHETIC voices only: do not retune on these")); * marks the current setting")
+    let ranked = rows.filter { $0.setting != nil && $0.setting != current }
+        .sorted { $0.correct != $1.correct ? $0.correct > $1.correct : $0.wrong < $1.wrong }
+    for r in rows.filter({ $0.setting == nil || $0.setting == current }) + ranked.prefix(12) { print(line(r)) }
+    if let best = AcousticSweep.recommend(rows, current: current), let s = best.setting {
+        print("recommended: acousticScoring true, acousticMargin \(s.transcript), acousticRunnerUpMargin \(s.runnerUp)"
+              + (s.tokenBonus == current.tokenBonus ? "" : ", AcousticChoice.tokenBonus \(s.tokenBonus) (a code change)"))
+        print(line(best))
+    } else {
+        print("recommended: keep acousticScoring false (no setting is more often correct without more wrong commands or false accepts)")
     }
     print("")
 }

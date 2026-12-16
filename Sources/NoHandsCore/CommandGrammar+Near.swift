@@ -213,7 +213,8 @@ extension CommandGrammar {
     /// Global and front-app phrases close to `heard`: those that sound close (`NearMatch.score`, the near-miss pass's
     /// own measure) first, then those sharing at least half their words by sound ("close the other taps" shares
     /// close, other, tabs). Destructive phrases are offered too: a chosen one runs through the grammar as if heard
-    /// right, so it still asks first where it would. Never a stop phrase, and nothing for an utterance over 8 words.
+    /// right, so it still asks first where it would. Never a stop phrase or a longer form of a one-syllable command (its
+    /// short phrase is offered, so the router's choices stay as they were), and nothing for an utterance over 8 words.
     public func routerCandidates(_ heard: String, frontmost bundleID: String?, limit: Int = RouterRequest.maxCandidates) -> [String] {
         let tokens = Self.normalize(heard)
         guard !tokens.isEmpty, tokens.count <= 8, limit > 0 else { return [] }
@@ -223,7 +224,8 @@ extension CommandGrammar {
         }
         let said = Set(keys(tokens))
         var scored: [String: Int] = [:]
-        for c in Self.globalNearCandidates + (bundleID.map(packNearCandidates) ?? []) where !StopWords.isStop(c.phrase.text) {
+        for c in Self.globalNearCandidates + (bundleID.map(packNearCandidates) ?? [])
+        where !StopWords.isStop(c.phrase.text) && ShortCommandForms.added[c.phrase.text] == nil {
             let score: Int
             if let s = NearMatch.score(h, c.phrase, .command) {
                 score = s

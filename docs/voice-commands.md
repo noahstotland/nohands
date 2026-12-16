@@ -7,8 +7,8 @@ Everything NoHands understands without a model. Anything else goes to Claude as 
 | `type <words>` | Types the words, spoken punctuation applied |
 | `spell <letters>` | Letters, NATO words (`kilo`, `x ray`), digits, `space`, `dash`, `dot`, `underscore`, `at sign` as one string; `capital` uppercases the next letter (`spell capital kilo nine x ray` types `K9x`) |
 | `press command shift s`, `command s`, `command plus s`, `Command-S` | Presses a key chord; `press` is optional when the words are modifiers and one key, and `plus` or a hyphen between them is fine |
-| `enter`, `tab`, `escape`, `delete`, arrow names | Presses that key |
-| `undo`, `redo`, `copy`, `paste`, `cut`, `select all`, `save`, `find` | Standard shortcuts |
+| `enter`, `tab`, `escape`, `delete`, arrow names; `next field` (Tab) | Presses that key. `press` before a key name works too (`press up`, `press end`), and is heard more surely; see [Short commands](#short-commands-say-the-longer-form) |
+| `undo`, `redo`, `copy`, `paste`, `cut`, `select all`, `save`, `find`; `save file` (command-S) | Standard shortcuts. `this` or `that` after one is fine (`cut this`, `copy that`) |
 | `select word`, `select line`, `select sentence`, `select paragraph`, `select the last word`, `select the last sentence` | Selects that unit at the caret in the focused text field (the last whole word or sentence that ends before the caret). The same with `delete` removes it (`delete the last sentence`, `delete line` takes the whole line and its newline). Without a text field the row says `no text field: click into one first` |
 | `select <words>`, `delete <words>`, `replace <words> with <words>`, `go before <words>`, `go after <words>` | Finds the words in the focused text field (case does not matter, whole words only, a leading `the`, `a`, `an` or `my` is optional) and selects, deletes, replaces or puts the caret next to them. The nearest match before the caret wins, else the nearest after it (with a selection, a match inside it does not count as after); no guess at near matches: a miss says `no "<words>" in the text`. `replace coffee with tea` splits at the first `with`; a replacement keeps a capital the old words started with. The words must be in a text field you have focused, so `select the second option` in a list still goes to the model |
 | `go to the end of the line`, `go to the start of the line` (`beginning`), `go to the end of the document`, `go to the start of the document` (`top`, `bottom`) | Moves the caret with the arrow keys, in any text field, with no read |
@@ -168,6 +168,26 @@ An answer to a question ("what did Emily say about Friday") shows on a panel in 
 | `close`, `close it`, `close the answer`, `dismiss`, `dismiss it`, `hide it`, `got it`, `thanks`, `thank you`, `stop` | Closes the panel (and stops a spoken answer) |
 
 Without a word the panel closes after 8 seconds plus about a second for every 16 characters, at most 45 seconds. A new answer replaces it.
+
+## Short commands: say the longer form
+
+A one-word command of one syllable is the easiest thing to mishear: `tab` comes out as "time", `save` as "say", `halt` as "hold" or even "pause". A misheard command goes to the model instead of pressing the key, or does nothing. Each of these has a longer form that does exactly the same and is heard more surely; the short form keeps working. When a short one was misheard and NoHands still worked out what you meant (a near miss, or the local model's repair), the row says so, for example `say "next field" for a surer match`.
+
+| Short | Surer | Clips right, short then surer (synthetic voices, 10 each) |
+|---|---|---|
+| `tab` | `next field` | 2 then 10 |
+| `save` | `save file` | 6 then 10 |
+| `cut` | `cut this` | 2 to 3 then 8 |
+| `up` | `press up` | 0 then 5 |
+| `end` | `press end` | 1 then 4 to 5 |
+| `home` | `press home` | 6 then 8 |
+| `pause` | `pause the music` | 6 then 9 |
+| `mute` | `mute sound` | 5 then 8 |
+| `grid` | `show grid` | 5 then 7 |
+| `click` | `left click` | 6 then 8 |
+| `halt` (stop) | `stop now`, `never mind`, `cancel that` | 4 to 5 then 10 |
+
+The numbers come from `say` voices with noise (`nohands-cli speech-bench`); your own voice may differ. `record-corpus --only short` records both forms, so `speech-bench` shows which suit you. A stop is never repaired from other words, so the row cannot teach it: say `stop now` instead of `halt`.
 
 ## Per-app commands
 

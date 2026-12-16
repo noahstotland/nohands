@@ -60,15 +60,17 @@ public enum AcousticChoice {
     /// Added per token before comparing; calibrated on the speech benchmark (see docs/configuration.md).
     public static let tokenBonus = 6.0
 
-    public static func normalized(_ score: AcousticScore, frames: Int) -> Double {
+    public static func normalized(_ score: AcousticScore, frames: Int, tokenBonus: Double = AcousticChoice.tokenBonus) -> Double {
         (score.raw + tokenBonus * Double(score.tokens)) / Double(max(frames, 1))
     }
 
+    /// `tokenBonus` other than the shipped one only for the speech benchmark's sweep (`speech-bench --sweep`).
     public static func decide(transcript: AcousticScore, candidates: [(AcousticCandidate, AcousticScore)], frames: Int,
-                              margins: AcousticMargins, taskRunning: Bool) -> AcousticVerdict {
-        let free = normalized(transcript, frames: frames)
+                              margins: AcousticMargins, taskRunning: Bool,
+                              tokenBonus: Double = AcousticChoice.tokenBonus) -> AcousticVerdict {
+        let free = normalized(transcript, frames: frames, tokenBonus: tokenBonus)
         let ranked = candidates.filter { $0.1.raw.isFinite }
-            .map { ($0.0, normalized($0.1, frames: frames)) }
+            .map { ($0.0, normalized($0.1, frames: frames, tokenBonus: tokenBonus)) }
             .sorted { $0.1 > $1.1 }
         var verdict = AcousticVerdict(reason: .noCandidate, transcriptScore: free)
         guard let (best, top) = ranked.first else { return verdict }
