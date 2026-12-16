@@ -57,6 +57,7 @@ Optional file `~/.config/nohands/config.json`; every key may be omitted. Changes
 | `autoPacks` | `true` | when an app with no pack comes to the front, look for its pack in the pack registry and install it with no question, or, when the registry has none, make one from the app's menus (worded by the local model when it is your backend); `false` fetches packs only from Packs > Browse… and the CLI; see [App packs](app-packs.md#get-packs-from-a-registry) |
 | `recentMemory` | `true` | `false` keeps no memory of recent commands: model requests are not told what ran before them, and the tab strip is not read after commands, so `open that tab` and `the new tab` rarely find a tab; see [Tasks](tasks.md#multi-step-tasks) and [Privacy](privacy.md) |
 | `commandLog` | `true` | `false` records no new commands; entries already in the log stay until you choose Clear Log. The menu's Recent commands > Keep Command Log changes it live and saves it here; see [Privacy](privacy.md) |
+| `correctionLog` | `false` | `true` keeps, on this Mac only, each time you correct what NoHands heard: the words it heard and the words you meant, in `~/.config/nohands/corrections.json`; read with `nohands-cli corrections`, delete with `nohands-cli corrections clear`; see [Privacy](privacy.md) |
 | `vocabulary` | `[]` | up to 200 entries; see Vocabulary |
 | `macros` | `{}` | up to 50 macros of 20 steps; see Macros |
 | `packRegistryURL` | the NoHands registry | an `https` address with a public host and no user or password; `""` turns the registry off; see the Pack registry note below |
