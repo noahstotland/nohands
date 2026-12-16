@@ -125,11 +125,24 @@ public enum ComposeChecks {
         var out: [String] = []
         for any in c.must where !any.contains(where: has) { out.append("missing \(any.joined(separator: " or "))") }
         for phrase in c.mustNot where has(phrase) { out.append("has \(phrase)") }
-        let name = RouterEval.normalize(c.recipient.split(separator: " ").first.map(String.init) ?? "")
-        let leaked = ["type", "write exactly", "dictate", "tell \(name)", "ask \(name)", "let \(name) know"]
-        if let cue = leaked.first(where: { padded.hasPrefix(" " + $0 + " ") }) { out.append("starts with the instruction \"\(cue)\"") }
+        if let cue = leakedCue(text, recipient: c.recipient) { out.append("starts with the instruction \"\(cue)\"") }
         let limit = c.maxWords ?? defaultMaxWords(request: c.request)
         if words(text) > limit { out.append("\(words(text)) words, limit \(limit)") }
         return out
+    }
+
+    /// Why a written message must not go out without the user saying so (L3): it is empty, or it starts with the
+    /// user's instruction ("Tell Emily that…"), which would be sent as written. Nil when it may count down.
+    public static func unsendable(_ text: String, recipient: String) -> String? {
+        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "empty" }
+        return leakedCue(text, recipient: recipient).map { "starts with the instruction \"\($0)\"" }
+    }
+
+    /// The instruction the message starts with, if any: the words the user said to NoHands rather than to the recipient.
+    static func leakedCue(_ text: String, recipient: String) -> String? {
+        let padded = " " + RouterEval.normalize(text) + " "
+        let name = RouterEval.normalize(recipient.split(separator: " ").first.map(String.init) ?? "")
+        let leaked = ["type", "write exactly", "dictate", "tell \(name)", "ask \(name)", "let \(name) know", "reply to \(name)"]
+        return leaked.first { padded.hasPrefix(" " + $0 + " ") }
     }
 }

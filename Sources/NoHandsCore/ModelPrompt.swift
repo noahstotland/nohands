@@ -26,13 +26,14 @@ public struct ModelPrompt: Sendable, Equatable {
 
     /// `num_ctx` and `keep_alive` equal a task step's, so a router call after a task step does not reload the model.
     /// `think` is off by default (see `OllamaThink`); nil leaves the field out, so a thinking model reasons first.
-    public func ollamaBody(model: String, think: OllamaThink? = .off) -> Data {
+    /// `stream` asks for the answer as it is generated, one JSON line per piece (the writer, L3).
+    public func ollamaBody(model: String, think: OllamaThink? = .off, stream: Bool = false) -> Data {
         var messages = [Self.message("system", system)]
         for e in examples { messages += [Self.message("user", e.user), Self.message("assistant", e.assistant)] }
         messages.append(Self.message("user", user))
         var fields: [(String, OrderedJSON)] = [
             ("model", .string(model)),
-            ("stream", .bool(false)),
+            ("stream", .bool(stream)),
             ("format", schema),
             ("options", OllamaRequestBuilder.options()),
             ("keep_alive", .string(OllamaRequestBuilder.ollamaKeepAlive)),
