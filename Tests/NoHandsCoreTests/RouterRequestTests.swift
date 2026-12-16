@@ -20,8 +20,18 @@ private func answer(_ json: String, offered: [String] = ["new tab"]) throws -> R
         (#"{"route":"command","command":"new tab"}"#, .runCommand("new tab")),
         (#"{"route":"not_supported","reason":"no skill deletes mail"}"#, .tell(RouterStep.notSupportedLine)),
         (#"{"route":"ignore"}"#, .nothing),
+        // A chain (L4): the router only says so, a second call plans it; a planned chain with a gap asks for it.
+        (#"{"route":"chain"}"#, .planChain),
+        (#"{"route":"chain","steps":[{"skill":"clipboard.read","fields":{}},{"skill":"messages.send","fields":{"body":{"from":1},"wording":"literal"}}]}"#,
+         .tell("say who it's for")),
+        (#"{"route":"chain","steps":[{"skill":"clipboard.read","fields":{}},{"skill":"fax.send","fields":{}}]}"#,
+         .tell(RouterStep.refusedLine("step 2: no skill called fax.send"))),
     ]
     for (json, want) in rows { #expect(RouterStep.from(try answer(json)) == want, "\(json)") }
+    // A skill that is only a step is never a route of its own.
+    #expect(throws: ModelAnswerError.invalid("files.find is only a step of a chain")) {
+        try answer(#"{"route":"skill","skill":"files.find","fields":{"type":"pdf"}}"#)
+    }
 }
 
 @Test func theGrammarOffersCloseCommandsNeverAStopAndNoneForLongRequests() {

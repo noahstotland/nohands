@@ -20,6 +20,10 @@ public struct SkillCall: Equatable, Hashable, Codable, Sendable {
 
     init(name: String, fields: [String: SkillValue]) { self.name = name; self.fields = fields }
 
+    /// The same call with `fields` set: how a chain (L4) puts an earlier step's result into a later step. Only
+    /// `NoHandsCore` makes calls without decoding one.
+    func setting(_ more: [String: SkillValue]) -> SkillCall { SkillCall(name: name, fields: fields.merging(more) { _, new in new }) }
+
     public func text(_ field: String) -> String? {
         if case .text(let s)? = fields[field] { s } else { nil }
     }
@@ -59,6 +63,7 @@ public struct SkillCall: Equatable, Hashable, Codable, Sendable {
         for (key, value) in raw {
             guard let field = skill.field(key) else { throw .unknownField(skill: name, field: SkillRejection.clean(key)) }
             if value is NSNull { continue }
+            if field.fromStepOnly { throw .fromStepOnly(skill: name, field: key) }
             switch field.kind {
             case .integer:
                 guard let n = value as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(), n.doubleValue.isFinite,
@@ -105,6 +110,8 @@ public enum SkillRejection: Error, Equatable, Sendable {
     case notAChoice(skill: String, field: String)
     case missingField(skill: String, field: String)
     case tooLong(skill: String, field: String)
+    /// A field only code fills from an earlier step's result (`SkillField.fromStepOnly`), given by a model.
+    case fromStepOnly(skill: String, field: String)
 
     public var reason: String {
         switch self {
@@ -115,6 +122,7 @@ public enum SkillRejection: Error, Equatable, Sendable {
         case .notAChoice(let s, let f): "\(f) of \(s) is not one of its values"
         case .missingField(let s, let f): "\(s) needs \(f)"
         case .tooLong(let s, let f): "\(f) of \(s) is too long"
+        case .fromStepOnly(let s, let f): "\(f) of \(s) comes only from an earlier step"
         }
     }
 

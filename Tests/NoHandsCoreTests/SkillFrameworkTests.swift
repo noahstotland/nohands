@@ -84,7 +84,8 @@ private func decode(_ action: String) -> Result<Action, IntentDecodeError> {
     for skill in SkillCatalog.all {
         guard case .object(let top) = SkillSchema.fields(skill), case .object(let props)? = top.first(where: { $0.0 == "properties" })?.1,
               case .array(let required)? = top.first(where: { $0.0 == "required" })?.1 else { Issue.record("shape"); continue }
-        #expect(props.map(\.0) == skill.fields.map(\.name), "\(skill.name)")
+        // A field only a chain's earlier step fills is never one a model is offered outside a chain.
+        #expect(props.map(\.0) == skill.fields.filter { !$0.fromStepOnly }.map(\.name), "\(skill.name)")
         #expect(required == skill.fields.filter(\.required).map { .string($0.name) }, "\(skill.name)")
         // Claude tool names: letters, digits, _ and - only, unique, and they map back.
         let name = SkillSchema.toolName(skill)

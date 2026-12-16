@@ -13,16 +13,26 @@ public enum RouterResult: Sendable, Equatable {
     case notSupported(reason: String)
     /// Speech not meant for the computer.
     case ignore
+    /// The router's answer for a request that needs two or three skills (L4): a second call plans the steps
+    /// (`ChainPrompt`), so the single route's schema and prompt stay small.
+    case plansChain
+    /// Two or three skills in order, a later one using an earlier one's result (L4), checked as a whole.
+    case chain(SkillChain)
+    /// A chain the code refused (`ChainRejection`): nothing of it runs. Counts as `not_supported`.
+    case refusedChain(String)
 
-    public enum Route: String, CaseIterable, Sendable { case skill, command, writeOnly = "write_only", notSupported = "not_supported", ignore }
+    public enum Route: String, CaseIterable, Sendable {
+        case skill, command, writeOnly = "write_only", notSupported = "not_supported", ignore, chain
+    }
 
     public var route: Route {
         switch self {
         case .skill: .skill
         case .command: .command
         case .writeOnly: .writeOnly
-        case .notSupported: .notSupported
+        case .notSupported, .refusedChain: .notSupported
         case .ignore: .ignore
+        case .chain, .plansChain: .chain
         }
     }
 
@@ -45,8 +55,15 @@ public enum RouterResult: Sendable, Equatable {
             catch { throw .invalid("write_only: \(error.reason)") }
             return .writeOnly(body: call.text("body") ?? "", wording: call.text("wording") ?? "")
         case .skill:
-            do throws(SkillRejection) { return .skill(try SkillCall.decode(o, catalog: catalog, complete: false)) }
+            let call: SkillCall
+            do throws(SkillRejection) { call = try SkillCall.decode(o, catalog: catalog, complete: false) }
             catch { throw .invalid(error.reason) }
+            if catalog.first(where: { $0.name == call.name })?.stepOnly == true { throw .invalid("\(call.name) is only a step of a chain") }
+            return .skill(call)
+        case .chain:
+            if o["steps"] == nil { return .plansChain }
+            do throws(ChainRejection) { return .chain(try SkillChain.decode(o["steps"], catalog: catalog)) }
+            catch { return .refusedChain(error.reason) }
         }
     }
 
@@ -59,14 +76,24 @@ public enum RouterResult: Sendable, Equatable {
 /// The router's one call: prompt, examples and schema. The system prompt and examples never change between requests,
 /// so Ollama's and Claude's prompt caches hold them; everything that varies is in the last user message.
 public enum RouterPrompt {
-    public static let system: String = {
-        let skills = SkillCatalog.all.map { s in
-            "- \(s.name)(\(s.fields.map { $0.name + ($0.required ? "*" : "") }.joined(separator: ", "))): \(s.about)"
+    /// The skills and fields as the prompts list them. `chain` lists the fields only an earlier step fills (the
+    /// planner's prompt); the router's leaves them out, as its schema does.
+    static func catalog(chain: Bool) -> (skills: String, fields: String) {
+        let skills = SkillCatalog.all.filter { chain || !$0.stepOnly }.map { s in
+            let shown = s.fields.filter { chain || !$0.fromStepOnly }
+            return "- \(s.name)(\(shown.map { $0.name + ($0.required ? "*" : "") }.joined(separator: ", "))): \(s.about)"
                 + (cues[s.name].map { " " + $0 } ?? "")
         }.joined(separator: "\n")
-        let fields = SkillCatalog.fieldUnion.map { f in
-            "- \(f.name): \(SkillCatalog.all.lazy.compactMap { $0.field(f.name) }.first!.about)"
+        let listed = SkillCatalog.all.filter { chain || !$0.stepOnly }
+        let fields = SkillCatalog.fieldUnion.compactMap { f -> String? in
+            guard let field = listed.lazy.compactMap({ $0.field(f.name) }).first(where: { chain || !$0.fromStepOnly }) else { return nil }
+            return "- \(f.name): \(field.about)"
         }.joined(separator: "\n")
+        return (skills, fields)
+    }
+
+    public static let system: String = {
+        let (skills, fields) = catalog(chain: false)
         return """
             You route spoken requests for a Mac voice assistant. Each request is speech the fast command grammar did not \
             match. Answer with exactly one route as JSON:
@@ -78,6 +105,10 @@ public enum RouterPrompt {
             text, email or reply. Give "fields" with "body" and "wording".
             - "not_supported": a request for the computer that no skill and no listed command covers, including deleting, \
             paying, buying, calling or FaceTime, searching text messages, and questions no skill can answer. Give a short "reason".
+            - "chain": the request asks to send, save or use content that another skill must first read or find, \
+            such as "this page", "my clipboard", "what emily said", "my schedule" or "the file I \
+            downloaded": "text emily what's on my clipboard", "remind me about this page tomorrow". Give only the \
+            route. Opening an app first ("open messages and…") is not a chain: route the rest.
             - "ignore": speech not meant for the computer: talk to someone else in the room, narration, thanks, filler, \
             or a fragment with no request in it. A remark about what someone did or said ("dad called earlier, he \
             sounded tired") is narration: only a question or a request is routed.
@@ -149,6 +180,7 @@ public enum RouterPrompt {
          #"{"route":"skill","skill":"mail.draft","fields":{"recipient":"priya","subject":"budget","body":"the numbers are in","wording":"reported"}}"#),
         (user(say: "make a note titled gate codes: north gate 4417", app: "Finder", candidates: []),
          #"{"route":"skill","skill":"notes.create","fields":{"title":"gate codes","body":"north gate 4417","wording":"literal"}}"#),
+        (user(say: "text dana the link on my clipboard", app: "Finder", candidates: []), #"{"route":"chain"}"#),
         (user(say: "delete every email from the bank", app: "Mail", candidates: []),
          #"{"route":"not_supported","reason":"No skill deletes mail."}"#),
         (user(say: "no I told him that already", app: "Finder", candidates: []),
@@ -160,25 +192,28 @@ public enum RouterPrompt {
     /// candidates (only when there are some), `write_only`, `not_supported` and `ignore`. Required fields are not
     /// required here: the router leaves out what the request does not say rather than guess it.
     public static func schema(candidates: [String]) -> OrderedJSON {
-        func branch(_ route: RouterResult.Route, _ rest: [(String, OrderedJSON)]) -> OrderedJSON {
-            let properties = [("route", OrderedJSON.object([("type", .string("string")), ("enum", .array([.string(route.rawValue)]))]))] + rest
-            return .object([
-                ("type", .string("object")), ("properties", .object(properties)),
-                ("required", .array(properties.map { .string($0.0) })), ("additionalProperties", .bool(false)),
-            ])
-        }
         let string: OrderedJSON = .object([("type", .string("string"))])
         var branches: [OrderedJSON] = []
         if !candidates.isEmpty {
             branches.append(branch(.command, [("command", .object([("type", .string("string")), ("enum", .array(candidates.map(OrderedJSON.string)))]))]))
         }
-        branches += SkillCatalog.all.map { SkillSchema.call($0, routeKey: true) }
+        branches += SkillCatalog.all.filter { !$0.stepOnly }.map { SkillSchema.call($0, routeKey: true) }
         branches += [
             branch(.writeOnly, [("fields", SkillSchema.fields(RouterResult.writeOnly))]),
+            branch(.chain, []),
             branch(.notSupported, [("reason", string)]),
             branch(.ignore, []),
         ]
         return .object([("anyOf", .array(branches))])
+    }
+
+    /// One answer shape: `route` fixed to `route`, then `rest`, all required, nothing else.
+    static func branch(_ route: RouterResult.Route, _ rest: [(String, OrderedJSON)]) -> OrderedJSON {
+        let properties = [("route", OrderedJSON.object([("type", .string("string")), ("enum", .array([.string(route.rawValue)]))]))] + rest
+        return .object([
+            ("type", .string("object")), ("properties", .object(properties)),
+            ("required", .array(properties.map { .string($0.0) })), ("additionalProperties", .bool(false)),
+        ])
     }
 
     public static func prompt(say: String, app: String, candidates: [String], note: String? = nil) -> ModelPrompt {

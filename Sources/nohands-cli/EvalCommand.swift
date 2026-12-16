@@ -75,7 +75,10 @@ func runEval(_ rest: [String]) async throws -> Int32 {
         for c in cases {
             for _ in 1...runs {
                 let (got, ms) = await timed {
-                    try RouterResult.decode(try ModelPrompt.object(try await runner.run(c.prompt(notes: notes))), candidates: c.candidates)
+                    let routed = try RouterResult.decode(try ModelPrompt.object(try await runner.run(c.prompt(notes: notes))), candidates: c.candidates)
+                    // A chain is planned by a second call (L4); the case's time includes it.
+                    guard routed == .plansChain else { return routed }
+                    return try c.decodePlan(try await runner.run(c.planPrompt))
                 }
                 let ok = (try? got.get()).map { RouterEval.matches($0, anyOf: c.accept) } ?? false
                 record(ok, ms, tags: c.tags)
@@ -208,5 +211,13 @@ private func describe(_ got: Result<RouterResult, any Error>) -> String {
     case .success(.writeOnly(let body, let wording)): return "write_only \(wording) \"\(sanitized(body))\""
     case .success(.notSupported(let reason)): return "not_supported (\(sanitized(reason)))"
     case .success(.ignore): return "ignore"
+    case .success(.plansChain): return "chain (not planned)"
+    case .success(.refusedChain(let reason)): return "refused chain (\(sanitized(reason)))"
+    case .success(.chain(let chain)):
+        return "chain " + chain.steps.enumerated().map { n, step in
+            let refs = step.references.map { "\($0.key)=@\($0.value)" }
+            let said = step.literal.strings.map { "\($0.key)=\"\(sanitized($0.value))\"" }
+            return "\(n + 1). \(step.skill) " + (said + refs).sorted().joined(separator: " ")
+        }.joined(separator: " ; ")
     }
 }

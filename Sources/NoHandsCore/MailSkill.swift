@@ -45,6 +45,14 @@ public enum MailSkill {
         return n.isEmpty ? "say who the email is to: an email address" : "don't know \(n)'s email address: say it"
     }
     public static let emptyLine = "nothing to write in the email"
+    public static let attachmentLine = "can't attach that file: it isn't there any more"
+
+    /// An absolute path with nothing to resolve: no `.` or `..` parts, no empty parts, no line breaks.
+    public static func isAttachablePath(_ path: String) -> Bool {
+        guard path.hasPrefix("/"), !path.contains(where: \.isNewline) else { return false }
+        return !path.split(separator: "/", omittingEmptySubsequences: false).dropFirst().contains { $0.isEmpty || $0 == "." || $0 == ".." }
+    }
+
     public static func draftedLine(to: String) -> String { "drafted an email to \(name(to)), not sent" }
     public static func draftedReplyLine(to: String) -> String { "drafted a reply to \(name(to)), not sent" }
     public static func sentLine(to: String) -> String { "sent the draft to \(name(to))" }

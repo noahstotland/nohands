@@ -31,13 +31,34 @@ public struct SkillField: Sendable, Equatable {
     public var required: Bool
     /// One short line for the prompt.
     public var about: String
+    /// Filled only by code from an earlier step's result in a chain (L4), never from the model's words: a mail's
+    /// attachment is a path a `files.find` step found, so no model can name a file on disk. Left out of the single
+    /// route's schema and Claude's tools, and refused by `SkillCall.decode`.
+    public var fromStepOnly: Bool
 
-    public init(_ name: String, _ kind: Kind, required: Bool = false, _ about: String) {
-        self.name = name; self.kind = kind; self.required = required; self.about = about
+    public init(_ name: String, _ kind: Kind, required: Bool = false, fromStepOnly: Bool = false, _ about: String) {
+        self.name = name; self.kind = kind; self.required = required; self.fromStepOnly = fromStepOnly; self.about = about
     }
 
     /// A text field.
-    public init(_ name: String, required: Bool = false, _ about: String) { self.init(name, .text, required: required, about) }
+    public init(_ name: String, required: Bool = false, fromStepOnly: Bool = false, _ about: String) {
+        self.init(name, .text, required: required, fromStepOnly: fromStepOnly, about)
+    }
+}
+
+/// What a skill's result holds for a later step of a chain (L4). Code maps it into a later field by kind
+/// (`ChainFit`); a skill with none ends in `done` and no step may use it.
+public enum ResultKind: String, Sendable, Equatable, CaseIterable {
+    /// Found files: `SkillData.candidates`, each `id` a path.
+    case file
+    /// A page or the clipboard: `SkillData.text`.
+    case text
+    /// Messages or a mail: `SkillData.turns`.
+    case thread
+    /// Lines (events, reminders, mails found, tabs): `SkillData.list`.
+    case items
+    /// Contacts: `SkillData.candidates`. No field takes one: a recipient is only ever what the user said.
+    case people
 }
 
 /// One typed, deterministic operation run by code (plan section 3). The model only chooses a skill and fills its fields.
@@ -51,9 +72,16 @@ public struct SkillDefinition: Sendable, Equatable {
     public var apps: [String]
     /// One line for the router prompt.
     public var about: String
+    /// What a later step of a chain can use from its result; nil when it only reports done.
+    public var produces: ResultKind?
+    /// Only as a step of a chain (L4), never a route of its own: `files.find` finds a file for a later step, and as a
+    /// route it would take "find the folder called invoices" from `files.open`.
+    public var stepOnly: Bool
 
-    public init(_ name: String, _ consequence: Consequence, apps: [String] = [], _ about: String, fields: [SkillField]) {
-        self.name = name; self.consequence = consequence; self.apps = apps; self.about = about; self.fields = fields
+    public init(_ name: String, _ consequence: Consequence, apps: [String] = [], _ about: String, produces: ResultKind? = nil,
+                stepOnly: Bool = false, fields: [SkillField]) {
+        self.name = name; self.consequence = consequence; self.apps = apps; self.about = about; self.produces = produces
+        self.stepOnly = stepOnly; self.fields = fields
     }
 
     public func field(_ name: String) -> SkillField? { fields.first { $0.name == name } }
@@ -88,24 +116,25 @@ public enum SkillCatalog {
     public static let all: [SkillDefinition] = [
         SkillDefinition("messages.send", .sends, apps: ["Messages"], "send a text message, or reply to a person in Messages",
                         fields: [recipient, body, wording]),
-        SkillDefinition("messages.read_thread", .readsPrivate, apps: ["Messages"], "read recent text messages with a person, to answer about them",
+        SkillDefinition("messages.read_thread", .readsPrivate, apps: ["Messages"], "read recent text messages with a person, to answer about them", produces: .thread,
                         fields: [recipient, SkillField("count", .integer, "how many messages, if said"),
                                  SkillField("about", "the topic asked about, if any")]),
         SkillDefinition("messages.open_thread", .none, apps: ["Messages"], "show the conversation with a person",
                         fields: [recipient]),
-        SkillDefinition("contacts.find", .readsPrivate, apps: ["Contacts"], "look up a person's contact card or number",
+        SkillDefinition("contacts.find", .readsPrivate, apps: ["Contacts"], "look up a person's contact card or number", produces: .people,
                         fields: [SkillField("name", required: true, "the person as spoken")]),
-        SkillDefinition("mail.read_message", .readsPrivate, apps: ["Mail"], "read an email",
+        SkillDefinition("mail.read_message", .readsPrivate, apps: ["Mail"], "read an email", produces: .thread,
                         fields: [SkillField("from", "the sender as spoken (\"hr\", \"sam\")"), SkillField("about", "subject words, if said")]),
-        SkillDefinition("mail.search", .readsPrivate, apps: ["Mail"], "find emails",
+        SkillDefinition("mail.search", .readsPrivate, apps: ["Mail"], "find emails", produces: .items,
                         fields: [query, SkillField("from", "the sender as spoken")]),
         SkillDefinition("mail.draft", .none, apps: ["Mail"], "write a new email to someone as an unsent draft",
-                        fields: [recipient, SkillField("subject", "the subject, if said"), body, wording]),
+                        fields: [recipient, SkillField("subject", "the subject, if said"), body, wording,
+                                 SkillField("attachment", fromStepOnly: true, "a file an earlier step found")]),
         SkillDefinition("mail.draft_reply", .readsPrivate, apps: ["Mail"], "reply to an email the user received, as an unsent draft",
                         fields: [optionalRecipient, SkillField("about", "subject words, if said"), body, wording]),
         SkillDefinition("mail.send_draft", .sends, apps: ["Mail"], "send a draft email that already exists",
                         fields: [optionalRecipient]),
-        SkillDefinition("calendar.list", .readsPrivate, apps: ["Calendar"], "list calendar events, or say whether the user is free at a time",
+        SkillDefinition("calendar.list", .readsPrivate, apps: ["Calendar"], "list calendar events, or say whether the user is free at a time", produces: .items,
                         fields: [when]),
         SkillDefinition("calendar.create", .none, apps: ["Calendar"], "add an event or appointment to the user's own calendar",
                         fields: [SkillField("title", required: true, "the event as spoken"), when,
@@ -114,7 +143,7 @@ public enum SkillCatalog {
         SkillDefinition("calendar.move", .sends, apps: ["Calendar"], "move an existing event to a new time",
                         fields: [SkillField("event", required: true, "the event as spoken"),
                                  SkillField("to", required: true, "the new date or time as spoken")]),
-        SkillDefinition("reminders.list", .readsPrivate, apps: ["Reminders"], "list reminders, or the items on a list (shopping, groceries)",
+        SkillDefinition("reminders.list", .readsPrivate, apps: ["Reminders"], "list reminders, or the items on a list (shopping, groceries)", produces: .items,
                         fields: [when, SkillField("list", "the list name, if said")]),
         SkillDefinition("reminders.create", .none, apps: ["Reminders"], "add a reminder or a to-do, or an item to a list (shopping, groceries)",
                         fields: [SkillField("title", required: true, "what to be reminded of"), when,
@@ -129,13 +158,18 @@ public enum SkillCatalog {
         SkillDefinition("files.open", .none, apps: ["Finder"], "open a file or folder by name",
                         fields: [SkillField("name", required: true, "the file or folder as spoken"),
                                  SkillField("kind", .choice(["document", "folder", "any"]), "document, folder or any")]),
+        SkillDefinition("files.find", .readsPrivate, "find a file without opening it, for a later step to use (the pdf I downloaded)",
+                        produces: .file, stepOnly: true,
+                        fields: [SkillField("name", "words of the file's name, if said"),
+                                 SkillField("type", "the file type as spoken (pdf, image, spreadsheet), if said"),
+                                 SkillField("folder", "the folder as spoken (downloads, desktop, documents), if said")]),
         SkillDefinition("browser.open", .none, "open a website", fields: [SkillField("url", required: true, "the site or address")]),
         SkillDefinition("browser.search", .none, "search the web, or one site",
                         fields: [query, SkillField("site", "the site to search on, if said")]),
-        SkillDefinition("browser.tab_list", .readsPrivate, "list the open browser tabs", fields: []),
-        SkillDefinition("browser.page_text", .readsPrivate, "read the page in front, to answer about it or summarize it",
+        SkillDefinition("browser.tab_list", .readsPrivate, "list the open browser tabs", produces: .items, fields: []),
+        SkillDefinition("browser.page_text", .readsPrivate, "read the page in front, to answer about it or summarize it", produces: .text,
                         fields: [SkillField("about", "the question asked about the page, if any")]),
-        SkillDefinition("clipboard.read", .readsPrivate, "read what is on the clipboard", fields: []),
+        SkillDefinition("clipboard.read", .readsPrivate, "read what is on the clipboard", produces: .text, fields: []),
         SkillDefinition("clipboard.set", .none, "put given text on the clipboard",
                         fields: [SkillField("text", required: true, "the exact text")]),
         SkillDefinition("shortcuts.run", .none, apps: ["Shortcuts"], "run a Shortcut the user names",

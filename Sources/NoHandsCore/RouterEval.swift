@@ -4,19 +4,42 @@ import Foundation
 /// must be present and equal one of them after `RouterEval.normalize`; a field given as `null` must be absent; a field
 /// not given is not checked.
 public struct RouterExpect: Sendable, Equatable, Decodable {
-    public enum Field: Sendable, Equatable { case absent, anyOf([String]) }
+    /// `from`: the field must be filled from that step of a chain, `{"from": n}`.
+    public enum Field: Sendable, Equatable { case absent, anyOf([String]), from(Int) }
+
+    /// One expected step of a chain: its skill and fields, checked as a single route's.
+    public struct Step: Sendable, Equatable, Decodable {
+        public var skill: String
+        public var fields: [String: Field]
+        private enum CodingKeys: String, CodingKey { case skill, fields }
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            skill = try c.decode(String.self, forKey: .skill)
+            fields = try (c.decodeIfPresent([String: FieldValue].self, forKey: .fields) ?? [:]).mapValues(\.value)
+            guard let def = SkillCatalog.named(skill) else {
+                throw DecodingError.dataCorruptedError(forKey: .skill, in: c, debugDescription: "unknown skill \(skill)")
+            }
+            if let bad = fields.keys.first(where: { def.field($0) == nil }) {
+                throw DecodingError.dataCorruptedError(forKey: .fields, in: c, debugDescription: "\(skill) has no field \(bad)")
+            }
+        }
+    }
 
     public var route: RouterResult.Route
     public var skill: String?
     public var command: String?
     public var fields: [String: Field]
+    /// A chain's steps, all of them, in order.
+    public var steps: [Step]?
 
-    private enum CodingKeys: String, CodingKey { case route, skill, command, fields }
-    private struct FieldValue: Decodable {
+    private enum CodingKeys: String, CodingKey { case route, skill, command, fields, steps }
+    private struct Ref: Decodable { var from: Int }
+    fileprivate struct FieldValue: Decodable {
         var value: Field
         init(from decoder: Decoder) throws {
             let c = try decoder.singleValueContainer()
             if c.decodeNil() { value = .absent }
+            else if let r = try? c.decode(Ref.self) { value = .from(r.from) }
             else if let s = try? c.decode(String.self) { value = .anyOf([s]) }
             else if let n = try? c.decode(Int.self) { value = .anyOf([String(n)]) }
             else { value = .anyOf(try c.decode([String].self)) }
@@ -33,6 +56,10 @@ public struct RouterExpect: Sendable, Equatable, Decodable {
         skill = try c.decodeIfPresent(String.self, forKey: .skill)
         command = try c.decodeIfPresent(String.self, forKey: .command)
         fields = try (c.decodeIfPresent([String: FieldValue].self, forKey: .fields) ?? [:]).mapValues(\.value)
+        steps = try c.decodeIfPresent([Step].self, forKey: .steps)
+        if route == .chain, (steps ?? []).count < 2 {
+            throw DecodingError.dataCorruptedError(forKey: .steps, in: c, debugDescription: "a chain expects two or three steps")
+        }
         // An expectation the router could never meet is a fixture bug: catch it when the file loads.
         if route == .skill {
             guard let name = skill, let def = SkillCatalog.named(name) else {
@@ -69,6 +96,11 @@ public struct RouterCase: Sendable, Decodable {
     public func prompt(notes: Bool = true) -> ModelPrompt {
         RouterPrompt.prompt(say: say, app: app, candidates: candidates, note: notes ? PackSet.builtIns.note(forAppNamed: app) : nil)
     }
+    /// The second call when the router answers `chain`.
+    public var planPrompt: ModelPrompt { ChainPrompt.prompt(say: say, app: app) }
+    public func decodePlan(_ payload: String) throws(ModelAnswerError) -> RouterResult {
+        try RouterRequest.plan(try ModelPrompt.object(payload), catalog: SkillCatalog.all)
+    }
 }
 
 public enum RouterEval {
@@ -80,16 +112,27 @@ public enum RouterEval {
         guard got.route == want.route else { return false }
         let fields: [String: String]
         switch got {
-        case .ignore, .notSupported: return true
+        case .ignore, .notSupported, .refusedChain: return true
+        case .plansChain: return false
+        case .chain(let chain):
+            guard let steps = want.steps, steps.count == chain.steps.count else { return false }
+            return zip(chain.steps, steps).allSatisfy { got, want in
+                got.skill == want.skill && fieldsMatch(got.literal.strings, refs: got.references, want.fields)
+            }
         case .command(let c): return want.command.map { normalize($0) == normalize(c) } ?? true
         case .writeOnly(let body, let wording): fields = ["body": body, "wording": wording]
         case .skill(let call):
             guard call.name == want.skill else { return false }
             fields = call.strings
         }
-        return want.fields.allSatisfy { key, expected in
+        return fieldsMatch(fields, refs: [:], want.fields)
+    }
+
+    static func fieldsMatch(_ fields: [String: String], refs: [String: Int], _ want: [String: RouterExpect.Field]) -> Bool {
+        want.allSatisfy { key, expected in
             switch expected {
-            case .absent: return fields[key] == nil
+            case .absent: return fields[key] == nil && refs[key] == nil
+            case .from(let n): return refs[key] == n
             case .anyOf(let values): return fields[key].map { got in values.contains { normalize($0) == normalize(got) } } ?? false
             }
         }

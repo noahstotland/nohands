@@ -1,7 +1,7 @@
 import Testing
 import Foundation
 import os
-import NoHandsCore
+@testable import NoHandsCore
 @testable import NoHandsMac
 
 /// Mail held in memory: records each script run and answers from a table.
@@ -14,6 +14,12 @@ private final class FakeMail: MailScripting {
         state.withLock { $0.append(([script.rawValue] + arguments).joined(separator: "|")) }
         return answers[script] ?? .exited(1, "not expected (1)")
     }
+}
+
+/// A draft with an attachment, as a chain's step makes one (a model cannot: `SkillCall.decode` refuses the field).
+private func attached(_ path: String) -> SkillCall {
+    (try! SkillCall.decode(["skill": "mail.draft", "fields": ["recipient": "sam@example.com", "subject": "Lunch", "body": "booked",
+                                                             "wording": "literal"]])).setting(["attachment": .text(path)])
 }
 
 private let (fs, gs) = (MailSkill.fieldSeparator, MailSkill.itemSeparator)
@@ -60,7 +66,7 @@ private func call(_ skill: String, _ fields: [String: Any]) -> SkillCall {
     // (name, drafts made earlier this session, call, Mail's answers, said yes, script runs, result line)
     let rows: [(String, [MailSkill.Draft], SkillCall, [MailScript: ChildResult], Bool, [String], String)] = [
         ("draft", [], draftCall("Sam@Example.com", "booked"), [.draft: drafted], true,
-         ["draft|sam@example.com|Lunch|booked"], "drafted an email to sam@example.com, not sent"),
+         ["draft|sam@example.com|Lunch|booked|"], "drafted an email to sam@example.com, not sent"),
         ("draft to a name", [], draftCall("sam", "booked"), [.draft: drafted], true, [], "don't know sam's email address: say it"),
         ("reply", [], call("mail.draft_reply", ["recipient": "sam", "about": "budget", "body": "approved", "wording": "literal"]),
          [.selected: selected, .reply: replied], true, ["selected", "reply|99|approved"], "drafted a reply to Sam Benchley, not sent"),
@@ -76,12 +82,18 @@ private func call(_ skill: String, _ fields: [String: Any]) -> SkillCall {
          call("mail.send_draft", [:]), [.send: .exited(0, "")], true, [], MailSkill.manyDraftsLine(2, to: nil)),
         ("send to a name", [MailSkill.Draft(id: 7, subject: "Lunch", to: ["sam@example.com"])], call("mail.send_draft", ["recipient": "sam"]),
          [.send: .exited(0, "")], true, [], "don't know sam's email address: say it"),
+        // An attachment from a chain's files.find step: attached only when it is still a regular file at a plain path.
+        ("attachment", [], attached("/Users/me/Downloads/invoice.pdf"), [.draft: drafted], true,
+         ["draft|sam@example.com|Lunch|booked|/Users/me/Downloads/invoice.pdf"], "drafted an email to sam@example.com, not sent"),
+        ("attachment gone", [], attached("/Users/me/Downloads/gone.pdf"), [.draft: drafted], true, [], MailSkill.attachmentLine),
+        ("attachment path not plain", [], attached("/Users/me/Downloads/../invoice.pdf"), [.draft: drafted], true, [], MailSkill.attachmentLine),
     ] + hostile.map { ("hostile body", [], draftCall("sam@example.com", $0), [.draft: drafted], true,
-                       ["draft|sam@example.com|Lunch|\($0)"], "drafted an email to sam@example.com, not sent") }
+                       ["draft|sam@example.com|Lunch|\($0)|"], "drafted an email to sam@example.com, not sent") }
     for (name, earlier, skillCall, answers, yes, runs, line) in rows {
         let mail = FakeMail(answers), ledger = MailDraftLedger()
         earlier.forEach(ledger.record)
-        let runner = SkillRunner(registry: SkillRegistry([MailDraft(app: mail, ledger: ledger), MailDraftReply(app: mail, ledger: ledger),
+        let runner = SkillRunner(registry: SkillRegistry([MailDraft(app: mail, ledger: ledger, isRegularFile: { $0.hasSuffix("invoice.pdf") }),
+                                                          MailDraftReply(app: mail, ledger: ledger),
                                                           MailSendDraft(app: mail, ledger: ledger)]), grants: FakeGrants())
         let consent = FakeConsent(yes: yes)
         let result = await runner.run(skillCall, consent: consent)
