@@ -55,6 +55,9 @@ public actor AcousticRescorer {
         return scorer != nil
     }
 
+    /// The scoring model once loaded, for scoring names (plan P2); nil until then or when it cannot load.
+    public func loadedScorer() -> AcousticScorer? { scorer }
+
     /// The words to act on for `heard`, decoded from `audio` (16 kHz) whose voice ended at `end`, and the scoring record
     /// when it was scored.
     public func rescore(_ heard: String, audio: [Float], end: ContinuousClock.Instant) async -> (text: String, record: AcousticRecord?) {

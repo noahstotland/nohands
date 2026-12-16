@@ -1,8 +1,17 @@
 import CoreML
 import FluidAudio
 import Foundation
+import NoHandsCore
 
-public protocol Transcribing: Sendable { func transcribe(_ samples: [Float]) async throws -> String }
+public protocol Transcribing: Sendable {
+    func transcribe(_ samples: [Float]) async throws -> String
+    /// The transcript with a confidence per word (plan P2). A transcriber that has none gives the text alone.
+    func heard(_ samples: [Float]) async throws -> Heard
+}
+
+extension Transcribing {
+    public func heard(_ samples: [Float]) async throws -> Heard { Heard(text: try await transcribe(samples)) }
+}
 
 /// Parakeet TDT batch ASR (FluidAudio). Downloads models to FluidAudio's cache on first use.
 public actor ParakeetTranscriber: Transcribing {
@@ -39,8 +48,11 @@ public actor ParakeetTranscriber: Transcribing {
         decoderLayers = v.decoderLayers
     }
 
-    public func transcribe(_ samples: [Float]) async throws -> String {
-        guard !samples.isEmpty else { return "" }
+    public func transcribe(_ samples: [Float]) async throws -> String { try await heard(samples).text }
+
+    /// The transcript and each word's confidence: the least sure of its tokens, as the TDT joint gave them.
+    public func heard(_ samples: [Float]) async throws -> Heard {
+        guard !samples.isEmpty else { return Heard(text: "") }
         // FluidAudio rejects audio shorter than ASRConstants.minimumAudioDurationSeconds (0.3 s); pad with silence.
         var samples = samples
         let minimum = ASRConstants.minimumRequiredSamples(forSampleRate: ASRConstants.sampleRate)
@@ -50,7 +62,8 @@ public actor ParakeetTranscriber: Transcribing {
         if let m = result.performanceMetrics {
             lastBreakdown = String(format: "pre=%.0fms enc=%.0fms dec=%.0fms", m.preprocessorTime * 1000, m.encoderTime * 1000, m.decoderTime * 1000)
         }
-        return result.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return Heard(text: text, tokens: (result.tokenTimings ?? []).map { ($0.token, Double($0.confidence)) })
     }
 }
 

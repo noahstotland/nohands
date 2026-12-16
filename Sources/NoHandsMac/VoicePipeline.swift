@@ -70,6 +70,11 @@ import NoHandsCore
     private let transcriber: any Transcribing
     /// Acoustic scoring of short commands (NH-219), when `acousticScoring` is on.
     private var acoustic: AcousticRescorer?
+    /// Names fixed by sound and the recipient word the recognizer was unsure of (plan P2); nil with the model off.
+    private var nameRescorer: NameRescorer?
+    /// The last request's unsure recipient word, for the router's `Unsure:` line; the words must still be in what is
+    /// routed (`UnsureWord.line`), so a stale one says nothing.
+    private let unsureWords = OSAllocatedUnfairLock<[UnsureWord]>(initialState: [])
     /// nil when there is no resolver (LLM off): such utterances only show a hint.
     /// A `var` so the app can change backend live (see `switchBackend`). While a task runs it stays the runner running
     /// it, so a stop phrase always reaches that runner; a new one waits in `pendingRunner`.
@@ -500,6 +505,13 @@ import NoHandsCore
                 context: { [weak self] end in await self?.acousticContext(end: end) ?? AcousticContext(mode: .sleep) },
                 notice: { [weak self] message in Task { @MainActor in self?.onNotice?(message) } })
         }
+        if config.intentBackend != .off {
+            // Names come from Contacts only when it is already granted, and from local memory (plan P2). Scoring uses
+            // the acoustic model when `acousticScoring` loaded it; without it only the unsure word is told.
+            let acoustic = self.acoustic
+            let source = KnownNameSource(memory: { MemoryStore.readDefault() })
+            nameRescorer = NameRescorer(scorer: { await acoustic?.loadedScorer() }, names: { await source.names() })
+        }
     }
 
     /// What acoustic scoring chooses among now: the mode, the front app, the kept read's names while it may serve,
@@ -634,6 +646,8 @@ import NoHandsCore
 
     /// Acoustic scoring of a closed utterance (NH-219): the words, the audio, and when the voice ended.
     public typealias Rescore = @Sendable (String, [Float], ContinuousClock.Instant) async -> String
+    /// Fixes a misheard recipient name by sound and keeps what the recognizer was unsure of (plan P2).
+    public typealias NameFix = @Sendable (String, Heard, [Float]) async -> String
 
     /// The ASR loop: transcribes jobs one at a time, so an early pass always finishes before the full pass of its
     /// segment. Internal so tests can drive it with a fake transcriber. Every transcript goes through `vocabulary`
@@ -645,7 +659,7 @@ import NoHandsCore
     nonisolated static func runASR(_ jobs: PipelineQueue<ASRJob>, transcriber: any Transcribing, merge: MergeBuffer,
                                    vocabulary: Vocabulary = Vocabulary(), attention: AttentionGate = .off,
                                    cadence: OSAllocatedUnfairLock<PartialCadence>? = nil, partials: Bool = true,
-                                   rescore: Rescore? = nil,
+                                   rescore: Rescore? = nil, names: NameFix? = nil,
                                    onPartial: @escaping @Sendable (PartialTranscript, LatencyTrace) -> Void = { _, _ in }) async {
         func corrected(_ heard: String) -> String { vocabulary.rewrite(heard, attention: attention) }
         var ledger = EarlyCloseLedger()
@@ -704,12 +718,15 @@ import NoHandsCore
                     continue
                 }
                 do {
-                    var text = corrected(try await transcriber.transcribe(audio))
+                    let heard = try await transcriber.heard(audio)
+                    var text = corrected(heard.text)
                     // Acoustic scoring (NH-219) judges one utterance alone: not words that join held ones (the merged
                     // command may need the exact words), and not with an attention word (no candidate carries it).
                     if let rescore, !text.isEmpty, !attention.isOn, !(await merge.isHolding) {
                         text = await rescore(text, audio, trace.utteranceEnd ?? .now)
                     }
+                    // A request that names a person, in command mode (plan P2): the name may be fixed by sound.
+                    if let names, !text.isEmpty, await merge.inCommandMode { text = await names(text, heard, audio) }
                     trace.asrDone = .now
                     if text.isEmpty {
                         await merge.speechAbandoned()
@@ -846,6 +863,17 @@ import NoHandsCore
             rescore = nil
         }
 
+        let nameFix: NameFix?
+        if let nameRescorer {
+            let unsure = self.unsureWords
+            nameFix = { @Sendable text, heard, audio in
+                let out = await nameRescorer.fix(text, heard: heard, audio: audio)
+                unsure.withLock { $0 = out.unsure.map { [$0] } ?? [] }
+                return out.text
+            }
+        } else {
+            nameFix = nil
+        }
         let shortPauseMs = config.shortPauseMs
         let speakerTap = self.speakerTap
         let cadence = OSAllocatedUnfairLock(initialState: PartialCadence())
@@ -884,7 +912,7 @@ import NoHandsCore
         }
         let asrTask = Task.detached {
             await Self.runASR(utterances, transcriber: transcriber, merge: merge, vocabulary: vocabulary, attention: attention,
-                              cadence: cadence, partials: partials, rescore: rescore, onPartial: { [weak self] partial, trace in
+                              cadence: cadence, partials: partials, rescore: rescore, names: nameFix, onPartial: { [weak self] partial, trace in
                                   Task { @MainActor in self?.partialHeard(partial, trace: trace) }
                               })
             jobs.finish()
@@ -2002,8 +2030,9 @@ import NoHandsCore
         overlay.report(id, text: text, status: .running(PipelineText.routing))
         var said = text
         if case .addressed(let rest) = attention.check(text) { said = rest }
-        let request = RouterRequest(say: said, app: ax.frontmostAppName() ?? "Finder",
+        var request = RouterRequest(say: said, app: ax.frontmostAppName() ?? "Finder",
                                     grammar: mergeGrammar.withLock { $0 }, frontmost: frontmostBundleID())
+        request.unsure = UnsureWord.line(unsureWords.withLock { $0 }, said: said)
         let result: RouterResult
         do {
             var routed: RouterResult

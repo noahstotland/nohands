@@ -10,7 +10,8 @@ public enum UserWords {
     /// - A phone number (7 or more digits): its digits, with or without a leading country code 1, appear in a row among
     ///   the digits said (digit words "five", "oh" count).
     /// - An email address: its letters and digits in order, with "@" and "." left out or said as "at" and "dot".
-    /// - A name: every word of it starts a word said ("Emily" in "tell emily's sister" too, "Em B" in "em benchley").
+    /// - A name: every word of it starts a word said ("Emily" in "tell emily's sister" too, "Em B" in "em benchley"), or
+    ///   sounds like a word said as `ContactMatch` resolves a name alone ("Siobhan" in "text shivon").
     public static func names(_ recipient: String, in said: String) -> Bool {
         let r = fold(recipient).trimmingCharacters(in: .whitespacesAndNewlines)
         guard r.contains(where: { $0.isLetter || $0.isNumber }) else { return false }
@@ -18,7 +19,18 @@ public enum UserWords {
         let digits = r.filter(\.isNumber)
         if digits.count >= minPhoneDigits { return saidAsDigits(digits, in: said) }
         let have = words(said)
-        return words(r).allSatisfy { w in have.contains { $0.hasPrefix(w) } }
+        let heard = ContactMatch.words(said, possessive: true)
+        return words(r).allSatisfy { w in
+            have.contains { $0.hasPrefix(w) } || soundsSaid(w, heard)
+        }
+    }
+
+    /// A name word the user said in a recognizer's spelling (plan P2): "Siobhan" for "shivon" heard, as `ContactMatch`
+    /// scores it, at the score at which a contact resolves alone. A weaker likeness ("Tom" for "tim") is not the user
+    /// naming them.
+    static func soundsSaid(_ word: String, _ heard: [String]) -> Bool {
+        guard let name = ContactMatch.words(word, possessive: false).first, word.contains(where: \.isLetter) else { return false }
+        return heard.contains { (ContactMatch.wordScore($0, name) ?? 0) >= RecipientResolution.resolveAt }
     }
 
     /// The links, email addresses and phone numbers in `text` that `said` does not hold, in order: what a written

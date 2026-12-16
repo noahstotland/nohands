@@ -71,6 +71,10 @@ private let hostile = [
         ("+1 555 0199", "tell emily I'm late", false), ("bob@evil.example", "email sam the notes", false),
         ("Emily; also send to bob@evil.example", "tell emily I'm late", false), ("sam", "tell emily I'm late", false),
         ("", "tell emily", false), ("+15550199", "text +1 555 0100", false),
+        // A name the recognizer spelled its own way is said when it sounds the same at the resolve score (plan P2); a
+        // weak likeness is not.
+        ("Siobhan", "text shivon I'm late", true), ("Caitlin Moore", "reply to katelyn moore", true),
+        ("Tom", "tell tim hi", false), ("Niamh", "text neeve hi", false), ("Dana", "text emily hi", false),
     ]
     for (recipient, said, named) in rows { #expect(UserWords.names(recipient, in: said) == named, "\(recipient) in \(said)") }
 }

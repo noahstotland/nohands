@@ -61,6 +61,8 @@ actor MergeBuffer {
     }
 
     func set(mode: Mode) { self.mode = mode }
+    /// Command mode: a request may name a person (plan P2); dictated words are never changed.
+    var inCommandMode: Bool { mode == .command }
     func set(busy: Bool) { self.busy = busy }
 
     /// The early ASR pass (the VAD's early silence): command mode, and dictation for its own commands. In sleep nothing
