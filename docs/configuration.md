@@ -19,6 +19,7 @@ Optional file `~/.config/nohands/config.json`; every key may be omitted. Changes
 | `intentBackend` | `auto` | `auto` (the local model first; with a Claude key, Claude gets only what the local side cannot do), `claudeFirst` (Claude for every request when a key is set, else local: what `auto` meant before plan L6), `claude`, `local` (never Claude), `off`; see [Tasks](tasks.md#when-the-local-side-cannot-do-it) |
 | `localModel` | by RAM (see [Local model](#local-model-no-api-key)) | any Ollama model |
 | `ollamaURL` | `http://127.0.0.1:11434` | loopback `http` only |
+| `localAPI` | `ollama` | the API the server at `ollamaURL` speaks: `ollama` (Ollama's own) or `openai` (any OpenAI-compatible server on loopback: LM Studio, llama.cpp's server, vLLM, Ollama's `/v1`); an unknown value is `ollama`; see [Other local servers](#other-local-servers-localapi-openai) |
 | `asrModelVersion` | `v2` | |
 | `silenceMs` | `1000` | |
 | `earlySilenceMs` | `350` | `0` turns off |
@@ -168,3 +169,17 @@ On first install `scripts/bundle.sh` asks `Set up Ollama and the local model aft
 - **Backend:** `intentBackend` is `auto` (the default: the local model first, and with a key Claude gets what the local side cannot do), `claudeFirst` (Claude for everything when a key is set, else local; `auto` meant this before plan L6), `claude`, `local` (nothing goes to Claude) or `off`; the rewrite commands use the backend requests go to first (the local model on `auto`) and say `rewrite is off` when it is `off`. The menu's **Model: …** item has three rows, **Local first, then Claude** (`auto`), **Claude** and **Local model only**, switched with no restart; the rows that use Claude are greyed out until a key is in effect. `claudeFirst` and `off` are file-only. Details: `docs/superpowers/specs/2026-11-09-nh-116-backend-toggle-design.md`.
 - **Server:** `localModel` and `ollamaURL` (`127.0.0.1`, `localhost` or `::1` over `http` only).
 - **If it fails:** `local model not running: start Ollama` or `local model not downloaded: see the NoHands menu`.
+
+### Other local servers (`localAPI` `openai`)
+
+With `"localAPI": "openai"` NoHands talks to any OpenAI-compatible server instead of Ollama's own API: LM Studio (`"ollamaURL": "http://127.0.0.1:1234"`), llama.cpp's `llama-server` (`http://127.0.0.1:8080`), vLLM, or Ollama's own `/v1` (the default URL). `ollamaURL` stays the one URL key, with the same check (`127.0.0.1`, `localhost` or `::1`, `http` only); NoHands appends `/v1/chat/completions` and `/v1/models`. Set `localModel` to the model id the server lists at `/v1/models` (for example `qwen/qwen3-8b` in LM Studio); it is matched exactly.
+
+Carried over: the router, chains, answers, short tasks, the writer (streamed as server-sent events) and the rewrite commands. Each request sends the same messages with the schema as `response_format` `json_schema` (strict) and `temperature` 0, with no token cap, as with Ollama; Ollama's `"think": false` becomes `"reasoning_effort": "none"`, which Ollama's `/v1` reads as thinking off (a server that refuses that value refuses every request; use `ollama` mode there). The menu's status line asks `/v1/models` whether the model is listed. Answers still go through the same decoders and guards.
+
+Not carried over, since they are Ollama's alone:
+
+- **The download.** The Setup Assistant and the menu do not install a server or download a model: load the model in the other server first. The menu says `Local server not running` or `Load <model> in your local server`, and the Setup Assistant says to start the server and load the model.
+- **`keep_alive`** and **the context-size options** (`num_ctx`, `num_batch`): set the context length and how long the model stays loaded in the server itself.
+- **The warm-up.** NoHands does not preload the model, so the first request after the server unloads it is slow.
+- **The experimental classic loop** (`localTasks` `experimental`, and a task the router hands to it for a name it did not find): it says `this needs Ollama: set localAPI to ollama`.
+- **Pack making.** A pack made for an app with no pack is the plain menu draft, without the model's other wordings.

@@ -43,6 +43,34 @@ public struct ModelPrompt: Sendable, Equatable {
         return OrderedJSON.object(fields).data
     }
 
+    /// The same call as an OpenAI `/v1/chat/completions` body (NH-389): the schema goes in `response_format` (key order
+    /// kept), `think` off is `reasoning_effort` `none` (Ollama's `/v1` reads it as thinking off), `on` or nil sends none.
+    /// `num_ctx`, `num_batch` and `keep_alive` have no OpenAI equivalent and are left out; so is `max_tokens`, which the
+    /// Ollama body has no cap for either (`maxTokens` is Claude's).
+    public func openAIBody(model: String, think: OllamaThink? = .off, stream: Bool = false) -> Data {
+        var messages = [Self.message("system", system)]
+        for e in examples { messages += [Self.message("user", e.user), Self.message("assistant", e.assistant)] }
+        messages.append(Self.message("user", user))
+        let format: OrderedJSON = schema == .string("json") ? .object([("type", .string("json_object"))])
+            : .object([("type", .string("json_schema")), ("json_schema", .object([
+                ("name", .string("answer")), ("schema", schema), ("strict", .bool(true)),
+            ]))])
+        var fields: [(String, OrderedJSON)] = [
+            ("model", .string(model)),
+            ("stream", .bool(stream)),
+            ("temperature", .int(0)),
+            ("response_format", format),
+        ]
+        if let think, think != .on { fields.append(("reasoning_effort", .string(think == .off ? "none" : think.rawValue))) }
+        fields.append(("messages", .array(messages)))
+        return OrderedJSON.object(fields).data
+    }
+
+    /// The body for the local server's API (`AppConfig.localAPI`).
+    public func localBody(_ api: LocalAPI, model: String, think: OllamaThink? = .off, stream: Bool = false) -> Data {
+        api == .ollama ? ollamaBody(model: model, think: think, stream: stream) : openAIBody(model: model, think: think, stream: stream)
+    }
+
     /// The system prompt is cached; examples follow as earlier turns so the prefix stays the same between requests.
     public func claudeBody(model: String, effort: String) -> Data {
         func turn(_ role: String, _ text: String) -> OrderedJSON {
@@ -71,6 +99,19 @@ public struct ModelPrompt: Sendable, Equatable {
         guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let message = root["message"] as? [String: Any], let content = message["content"] as? String else { throw .noAnswer }
         return content
+    }
+
+    /// The JSON text the model answered with, from an OpenAI `/v1/chat/completions` response: `choices[0].message.content`.
+    public static func payload(fromOpenAI data: Data) throws(ModelAnswerError) -> String {
+        guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let message = (root["choices"] as? [[String: Any]])?.first?["message"] as? [String: Any],
+              let content = message["content"] as? String else { throw .noAnswer }
+        return content
+    }
+
+    /// The answer from the local server's API.
+    public static func payload(from api: LocalAPI, _ data: Data) throws(ModelAnswerError) -> String {
+        api == .ollama ? try payload(fromOllama: data) : try payload(fromOpenAI: data)
     }
 
     /// The JSON text the model answered with, from a Claude Messages response. A refusal is no answer.

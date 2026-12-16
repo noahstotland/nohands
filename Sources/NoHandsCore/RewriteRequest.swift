@@ -61,6 +61,14 @@ public enum RewriteRequestBuilder {
         ]).data
     }
 
+    /// The local server's body for `api` (NH-389); Ollama's is `ollamaBody`.
+    public static func localBody(_ api: LocalAPI, model: String, subject: String, instruction: RewriteInstruction,
+                                 system: String = systemPrompt) -> Data {
+        guard api == .openai else { return ollamaBody(model: model, subject: subject, instruction: instruction, system: system) }
+        return ModelPrompt(system: system, user: userMessage(subject: subject, instruction: instruction), schema: schema,
+                           maxTokens: maxTokens).openAIBody(model: model)
+    }
+
     /// `model`, `num_ctx` and `keep_alive` equal a task step's, or Ollama reloads the model.
     public static func ollamaBody(model: String, subject: String, instruction: RewriteInstruction,
                                   system: String = systemPrompt) -> Data {
@@ -93,6 +101,13 @@ public enum RewriteResult {
     public static func decode(fromOllama data: Data) throws(RewriteError) -> String {
         guard let root = object(data), let message = root["message"] as? [String: Any],
               let content = message["content"] as? String else { throw .noAnswer }
+        return try decode(payload: content)
+    }
+
+    /// The local server's answer for `api` (NH-389).
+    public static func decode(from api: LocalAPI, _ data: Data) throws(RewriteError) -> String {
+        guard api == .openai else { return try decode(fromOllama: data) }
+        guard let content = try? ModelPrompt.payload(fromOpenAI: data) else { throw .noAnswer }
         return try decode(payload: content)
     }
 

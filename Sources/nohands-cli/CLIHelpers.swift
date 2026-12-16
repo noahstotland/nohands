@@ -11,11 +11,12 @@ import NoHandsMac
 /// the Claude settings; on the local backend `model` picks the Ollama model when `modelOnLocal`, and is an error otherwise.
 /// `tasks`: the caller runs whole tasks, so on the agent harness `model` sets `agentModel` and the model returned is the
 /// one the harness runs (plan A2); a one-shot caller (eval) keeps `intentModel`.
-func loadResolver(model: String? = nil, effort: String? = nil, backend: IntentBackend? = nil,
+func loadResolver(model: String? = nil, effort: String? = nil, backend: IntentBackend? = nil, localAPI: LocalAPI? = nil,
                   modelOnLocal: Bool = false, tasks: Bool = false) throws -> (config: AppConfig, resolver: any IntentResolving, model: String) {
     let cfgURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config/nohands/config.json")
     var config = try AppConfig.load(from: try? Data(contentsOf: cfgURL), environment: ProcessInfo.processInfo.environment)
     if let backend { config.intentBackend = backend }
+    if let localAPI { config.localAPI = localAPI }
     if config.effectiveBackend == .local {
         if effort != nil || (model != nil && !modelOnLocal) { fail("error: --model and --effort apply to the Claude backend") }
         if let model { config.localModel = model }

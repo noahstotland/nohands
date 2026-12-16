@@ -243,6 +243,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             localModelItem.title = LocalModelMenu.text(localStatus, model: config.resolvedLocalModel,
                                                        ollamaInstalled: OllamaClient.installedAppURL() != nil)
             localModelItem.isEnabled = LocalModelMenu.actionable(localStatus)
+            // An OpenAI-compatible server (NH-389): NoHands can't start it or download into it.
+            if config.localAPI == .openai, localStatus != .ready {
+                localModelItem.title = localStatus == .notRunning ? "Local server not running"
+                    : "Load \(config.resolvedLocalModel) in your local server"
+                localModelItem.isEnabled = false
+            }
         }
         localOfferItem.isHidden = !isLocal || localOffer == nil || pullTask != nil
         if let localOffer { localOfferItem.title = LocalModelMenu.offerText(localOffer) }
@@ -967,7 +973,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: - local model
 
-    private var ollama: OllamaClient { OllamaClient(baseURL: config.ollamaBaseURL) }
+    private var ollama: OllamaClient { OllamaClient(config: config) }
 
     /// Re-checks Ollama (never while a pull runs), launches it once if installed, and keeps the model warm.
     private func refreshLocalModel() {
@@ -977,13 +983,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let installed = await ollama.installedModels()
             statusInFlight = false
             guard pullTask == nil, config.effectiveBackend == .local else { return }
-            if let installed { useLocalModel(installed: installed) }
+            let api = config.localAPI
+            if let installed, api == .ollama { useLocalModel(installed: installed) }
             let model = config.resolvedLocalModel
-            let status: LocalModelStatus = installed.map { LocalModelChoice.isInstalled(model, in: $0) ? .ready : .modelMissing } ?? .notRunning
+            let status: LocalModelStatus = installed.map { api.lists(model, in: $0) ? .ready : .modelMissing } ?? .notRunning
             // A failed download stays visible until the user retries or the model turns up.
             localStatus = (pullFailed && status == .modelMissing) ? .downloadFailed : status
             if status == .ready { pullFailed = false }
-            if status == .notRunning, !launchedOllama, let app = OllamaClient.installedAppURL() {
+            if status == .notRunning, api == .ollama, !launchedOllama, let app = OllamaClient.installedAppURL() {
                 launchedOllama = true
                 NSWorkspace.shared.open(app)
             }
@@ -1027,6 +1034,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func localModelClicked() {
+        guard config.localAPI == .ollama else { return }
         switch localStatus {
         case .notRunning:
             if let app = OllamaClient.installedAppURL() {

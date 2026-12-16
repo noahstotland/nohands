@@ -10,6 +10,8 @@ public enum IntentError: Error {
     case cancelled
     case localUnavailable
     case modelMissing
+    /// The request has an Ollama-only body and `localAPI` is `openai` (the classic loop, NH-389).
+    case needsOllama
 }
 
 extension IntentError {
@@ -19,7 +21,7 @@ extension IntentError {
         case .timeout: .timeout
         case .network: .connection
         case .http(let code, _): .http(code)
-        case .noAPIKey, .decode, .cancelled, .localUnavailable, .modelMissing: .other
+        case .noAPIKey, .decode, .cancelled, .localUnavailable, .modelMissing, .needsOllama: .other
         }
     }
 }

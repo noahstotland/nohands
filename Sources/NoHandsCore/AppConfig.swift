@@ -73,6 +73,8 @@ public struct AppConfig: Codable, Equatable, Sendable {
     public var intentBackend: IntentBackend = .auto
     public var localModel: String?
     public var ollamaURL: String = AppConfig.defaultOllamaURL
+    /// The API the server at `ollamaURL` speaks: Ollama's own, or an OpenAI-compatible one (NH-389).
+    public var localAPI: LocalAPI = .ollama
     /// Task loop: maximum observe→act steps per task.
     public var maxTaskSteps: Int = 12
     /// Task loop: the step cap for a goal about playing media (a stream site throws overlays and pop-unders first).
@@ -223,7 +225,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case anthropicAPIKey, intentModel, intentEffort, claudeDailyCapUSD, agentModel, agentEffort, agentFastMode, maxAgentSteps, agentTaskTokenCap, agentPixelTools, asrModelVersion, silenceMs, earlySilenceMs, mergeWindowMs, mergeWindowUnfinishedMs, mergeWindowCompleteMs
         case gridColumns, gridRows, moveStepPx, scrollStepLines, pointerGlideMs, labelSize, overlayOpacity, stopOnUserInput, pressFirst, takeoverPauseSeconds, earlyStart, speculativeStart
-        case intentBackend, localModel, ollamaURL
+        case intentBackend, localModel, ollamaURL, localAPI
         case maxTaskSteps, maxMediaTaskSteps, llmDeadlineMs, settleMs, settleQuietMs, maxObservedElements
         case localLlmDeadlineMs, localMaxObservedElements
         case desktopHarness, agentDesktopPath, agentDesktopTimeoutMs, agentDesktopSnapshotMs, agentDesktopHeadedFallback, agentDesktopTrace
@@ -275,6 +277,8 @@ public struct AppConfig: Codable, Equatable, Sendable {
         d.intentBackend = (try c.decodeIfPresent(String.self, forKey: .intentBackend)).flatMap(IntentBackend.init(rawValue:)) ?? .auto
         d.localModel = try c.decodeIfPresent(String.self, forKey: .localModel)
         d.ollamaURL = try c.decodeIfPresent(String.self, forKey: .ollamaURL) ?? d.ollamaURL
+        // Lenient: a missing key, an unknown string or a non-string is `ollama`.
+        d.localAPI = ((try? c.decodeIfPresent(String.self, forKey: .localAPI)) ?? nil).flatMap(LocalAPI.init(rawValue:)) ?? .ollama
         d.maxTaskSteps = try c.decodeIfPresent(Int.self, forKey: .maxTaskSteps) ?? d.maxTaskSteps
         d.maxMediaTaskSteps = try c.decodeIfPresent(Int.self, forKey: .maxMediaTaskSteps) ?? d.maxMediaTaskSteps
         d.llmDeadlineMs = try c.decodeIfPresent(Int.self, forKey: .llmDeadlineMs) ?? d.llmDeadlineMs

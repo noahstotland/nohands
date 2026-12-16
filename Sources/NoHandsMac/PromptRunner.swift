@@ -56,9 +56,11 @@ public struct OllamaPromptRunner: PromptRunning {
     }
 
     public func run(_ prompt: ModelPrompt) async throws -> String {
-        let data = try await OllamaIntentResolver.send(prompt.ollamaBody(model: config.resolvedLocalModel, think: think), config: config,
-                                                       session: session, deadline: .milliseconds(config.localLlmDeadlineMs))
-        return try ModelPrompt.payload(fromOllama: data)
+        let api = config.localAPI
+        let data = try await OllamaIntentResolver.send(prompt.localBody(api, model: config.resolvedLocalModel, think: think),
+                                                       config: config, session: session,
+                                                       deadline: .milliseconds(config.localLlmDeadlineMs))
+        return try ModelPrompt.payload(from: api, data)
     }
 }
 
@@ -83,7 +85,8 @@ extension PromptRunners {
 }
 
 /// `OllamaPromptRunner` with `"stream": true`: the same loopback URL, model, `think` off and deadline
-/// (`localLlmDeadlineMs` for the whole answer). Each line Ollama sends holds the next piece of the answer.
+/// (`localLlmDeadlineMs` for the whole answer). Each line Ollama sends holds the next piece of the answer; with
+/// `localAPI` `openai`, each server-sent event does.
 public struct OllamaStreamingPromptRunner: PromptStreaming {
     let config: AppConfig
     let session: URLSession
@@ -98,14 +101,15 @@ public struct OllamaStreamingPromptRunner: PromptStreaming {
 
     public func run(_ prompt: ModelPrompt, partial: @escaping @Sendable (String) async -> Void) async throws -> String {
         let deadline = Duration.milliseconds(config.localLlmDeadlineMs)
-        var request = URLRequest(url: config.ollamaBaseURL.appendingPathComponent("api/chat"))
+        let api = config.localAPI
+        var request = URLRequest(url: config.ollamaBaseURL.appendingPathComponent(api.chatPath))
         request.httpMethod = "POST"
         request.timeoutInterval = TimeInterval(deadline.components.seconds) + 2
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = prompt.ollamaBody(model: config.resolvedLocalModel, think: think, stream: true)
+        request.httpBody = prompt.localBody(api, model: config.resolvedLocalModel, think: think, stream: true)
         let session = self.session, sent = request
         return try await withThrowingTaskGroup(of: String?.self) { group in
-            group.addTask { try await Self.read(sent, session: session, partial: partial) }
+            group.addTask { try await Self.read(sent, api: api, session: session, partial: partial) }
             group.addTask { try await Task.sleep(for: deadline); return nil }
             defer { group.cancelAll() }
             guard let first = try await group.next(), let answer = first else { throw IntentError.timeout }
@@ -113,21 +117,20 @@ public struct OllamaStreamingPromptRunner: PromptStreaming {
         }
     }
 
-    private static func read(_ request: URLRequest, session: URLSession,
+    private static func read(_ request: URLRequest, api: LocalAPI, session: URLSession,
                              partial: @escaping @Sendable (String) async -> Void) async throws -> String {
         var answer = ""
         do {
             for try await piece in IntentHTTP.lines(request, session: session) {
-                guard case .line(let line) = piece, !line.isEmpty else { continue }
-                guard let object = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any] else { continue }
-                if let error = object["error"] as? String {
+                guard case .line(let line) = piece, let got = api.streamPiece(line) else { continue }
+                if let error = got.error {
                     throw IntentError.http(500, String(error.prefix(OllamaIntentResolver.bodyPrefixLimit)))
                 }
-                if let more = (object["message"] as? [String: Any])?["content"] as? String, !more.isEmpty {
-                    answer += more
+                if !got.text.isEmpty {
+                    answer += got.text
                     await partial(answer)
                 }
-                if object["done"] as? Bool == true { break }
+                if got.done { break }
             }
         } catch let e as IntentError {
             switch e {

@@ -6,6 +6,7 @@ public enum PipelineText {
     public static let didntCatch = "didn't catch that"
     public static let localNotRunning = "local model not running: start Ollama"
     public static let localNotDownloaded = "local model not downloaded: see the NoHands menu"
+    public static let needsOllama = "this needs Ollama: set localAPI to ollama"
     public static let llmDisabled = "LLM off (intentBackend is off)"
     public static let llmOff = "LLM off: choose Set Claude API key… in the menu"
     public static let stopped = "stopped"
@@ -53,6 +54,7 @@ public enum PipelineText {
         case .decode: didntCatch
         case .localUnavailable: localNotRunning
         case .modelMissing: localNotDownloaded
+        case .needsOllama: needsOllama
         }
     }
 

@@ -23,7 +23,8 @@ public enum ModelPackMaker {
             return nil
         }
         var answer: String?
-        if config.effectiveBackend == .local {
+        // Ollama only: with `localAPI` `openai` the plain draft is the pack (NH-389).
+        if config.effectiveBackend == .local, config.localAPI == .ollama {
             let started = ContinuousClock.now
             do {
                 let body = PackWording.ollamaBody(model: config.resolvedLocalModel, appName: name, draft: draft)

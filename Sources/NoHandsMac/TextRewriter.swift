@@ -87,10 +87,10 @@ public actor OllamaTextRewriter: TextRewriting {
 
     private func rewrite(_ text: String, _ instruction: RewriteInstruction, system: String) async throws -> String {
         let started = ContinuousClock.now
-        let body = RewriteRequestBuilder.ollamaBody(model: config.resolvedLocalModel, subject: text, instruction: instruction,
-                                                    system: system)
+        let body = RewriteRequestBuilder.localBody(config.localAPI, model: config.resolvedLocalModel, subject: text,
+                                                   instruction: instruction, system: system)
         let data = try await OllamaIntentResolver.send(body, config: config, session: session, deadline: deadline)
-        let answer = try RewriteResult.decode(fromOllama: data)
+        let answer = try RewriteResult.decode(from: config.localAPI, data)
         let ms = Int(started.duration(to: .now) / .milliseconds(1))
         PipelineLog.info("ollama: rewrite \(instruction.kind) \(text.count)->\(answer.count) chars \(ms)ms")
         return answer
